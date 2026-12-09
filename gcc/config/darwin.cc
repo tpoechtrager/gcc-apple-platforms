@@ -3487,39 +3487,51 @@ darwin_asm_output_dwarf_offset (FILE *file, int size, const char * lab,
 void
 darwin_file_start (void)
 {
-#ifdef HAVE_AS_MMACOSX_VERSION_MIN_OPTION
-  /* The build version of the other platforms is not emitted yet.  */
-  if (darwin_platform != DARWIN_PLATFORM_MACOS)
-    return;
+  const char *directive = NULL;
+  const char *version = darwin_platform_version_min;
 
   /* This should not happen with a well-formed command line, but the user could
      invoke cc1* directly without it.  */
-  if (!darwin_macosx_version_min)
+  if (!version)
     return;
+
+  /* The other platforms are known to need the build version directive.  The
+     assembler has no equivalent of the macosx_version_min directive for
+     them.  */
+  if (darwin_platform == DARWIN_PLATFORM_IOS)
+    directive = "build_version ios, ";
+  else if (darwin_platform == DARWIN_PLATFORM_IOS_SIMULATOR)
+    directive = "build_version iossimulator, ";
+#ifdef HAVE_AS_MMACOSX_VERSION_MIN_OPTION
+  else
+    {
+#ifdef HAVE_AS_MACOS_BUILD_VERSION
+      /* We only handle macos here.  */
+      if (generating_for_darwin_version >= 18)
+	directive = "build_version macos, ";
+      else
+#endif
+	directive = "macosx_version_min ";
+    }
+#endif
+  if (!directive)
+    return;
+
   /* This assumes that the version passed has been validated in the driver.  */
   unsigned maj, min, tiny;
-  int count = sscanf (darwin_macosx_version_min, "%u.%u.%u", &maj, &min, &tiny);
+  int count = sscanf (version, "%u.%u.%u", &maj, &min, &tiny);
   if (count < 0)
     return;
   if (count < 3)
     tiny = 0;
   if (count < 2)
     min = 0;
-  const char *directive;
-#ifdef HAVE_AS_MACOS_BUILD_VERSION
-  /* We only handle macos, so far.  */
-  if (generating_for_darwin_version >= 18)
-    directive = "build_version macos, ";
-  else
-#endif
-    directive = "macosx_version_min ";
   if (count > 2 && tiny != 0)
     fprintf (asm_out_file, "\t.%s %u, %u, %u\n", directive, maj, min, tiny);
   else if (count > 1)
     fprintf (asm_out_file, "\t.%s %u, %u\n", directive, maj, min);
   else
-     fprintf (asm_out_file, "\t.%s %u, 0\n", directive, maj);
-#endif
+    fprintf (asm_out_file, "\t.%s %u, 0\n", directive, maj);
 }
 
 /* Called for the TARGET_ASM_FILE_END hook.
