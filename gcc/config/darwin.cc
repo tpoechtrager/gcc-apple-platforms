@@ -3509,13 +3509,16 @@ darwin_file_start (void)
   if (!version)
     return;
 
-  /* The other platforms are known to need the build version directive.  The
-     assembler has no equivalent of the macosx_version_min directive for
-     them.  */
+  /* iOS needs the build version directive, there is no equivalent of the
+     macosx_version_min directive for it.  The iOS Simulator has none: the
+     assembler of LLVM warns about the build version directive for
+     iossimulator whatever its target is.  It takes the platform of the object
+     from the version option of the driver, which ASM_MMACOSX_VERSION_MIN_SPEC
+     passes.  */
   if (darwin_platform == DARWIN_PLATFORM_IOS)
     directive = "build_version ios, ";
   else if (darwin_platform == DARWIN_PLATFORM_IOS_SIMULATOR)
-    directive = "build_version iossimulator, ";
+    return;
 #ifdef HAVE_AS_MMACOSX_VERSION_MIN_OPTION
   else
     {
