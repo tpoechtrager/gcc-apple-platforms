@@ -25810,7 +25810,9 @@ values supported for @var{version} include @code{13}, @code{9.3} and
 passes to the assembler and the linker, and the value of the macros
 @code{__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__} and
 @code{__ENVIRONMENT_OS_VERSION_MIN_REQUIRED__}, in place of
-@code{__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__}.
+@code{__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__}.  The
+@code{availability} attributes for @code{ios} are evaluated for this
+version, and the ones for @code{macos} are ignored.
 
 If none of the platform options is on the command line, the environment
 variable @env{IPHONEOS_DEPLOYMENT_TARGET} selects iOS and its version, unless

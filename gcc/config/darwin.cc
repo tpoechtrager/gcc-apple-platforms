@@ -2333,8 +2333,10 @@ version_from_version_array (unsigned vers[3])
   if (vers[0] == 100000)
     return 999999;
 
-  /* Here, we follow the 'modern' / 'legacy' numbering scheme for versions.  */
-  if (vers[0] > 10 || vers[1] >= 10)
+  /* Here, we follow the 'modern' / 'legacy' numbering scheme for versions.
+     The legacy scheme is for macOS 10.9 and earlier only.  */
+  if (darwin_platform != DARWIN_PLATFORM_MACOS
+      || vers[0] > 10 || vers[1] >= 10)
     res = vers[0] * 10000 + vers[1] * 100 + vers[2];
   else
     {
@@ -2449,7 +2451,19 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
 		"attribute", platform);
       return NULL_TREE;
     }
-  else if (plat_num > 1) /* We only compile for macos so far.  */
+
+  /* Only the attributes for the platform that we compile for have an effect.
+     "macos" and "macosx" are the same platform, "ios" is the iOS device and
+     the iOS Simulator.  */
+  bool for_target;
+  if (plat_num < 2)
+    for_target = darwin_platform == DARWIN_PLATFORM_MACOS;
+  else if (plat_num == 2)
+    for_target = (darwin_platform == DARWIN_PLATFORM_IOS
+		  || darwin_platform == DARWIN_PLATFORM_IOS_SIMULATOR);
+  else
+    for_target = false;
+  if (!for_target)
     return NULL_TREE;
 
   /* We might be dealing with an object or type.  */
@@ -3795,6 +3809,17 @@ darwin_override_options (void)
       darwin_platform_version_min = darwin_ios_version_min
 				    ? darwin_ios_version_min
 				    : darwin_ios_simulator_version_min;
+    }
+
+  /* The OS version in the availability attributes is the one of the
+     platform.  */
+  if (darwin_platform != DARWIN_PLATFORM_MACOS)
+    {
+      unsigned vers[3] = {0,0,0};
+      if (!parse_version (vers, darwin_platform_version_min))
+	error_at (UNKNOWN_LOCATION, "how did we get a bad OS version? (%s)",
+		  darwin_platform_version_min);
+      current_os_version = version_from_version_array (vers);
     }
 
   /* Some codegen needs to account for the capabilities of the target
