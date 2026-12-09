@@ -67,6 +67,20 @@ along with GCC; see the file COPYING3.  If not see
 #define DARWIN_NOPIE_SPEC \
 " %<no-pie %<fno-pie %<fno-PIE "
 
+/* The default CPU of the configuration is the one of the oldest Mac with
+   arm64, which has instructions that older iPhones do not.  Like Clang, build
+   for the oldest iPhone that the iOS versions of the platform support, unless
+   the user chooses a CPU or architecture, and for the iOS Simulator, which
+   runs on a Mac, with the A12 as the oldest CPU.  */
+#undef OPTION_DEFAULT_SPECS
+#define OPTION_DEFAULT_SPECS						\
+  {"arch", "%{!march=*:%{!mcpu=*:-march=%(VALUE)}}" },			\
+  {"cpu",  "%{!march=*:%{!mcpu=*:"					\
+	   "%{mios-version-min=*:-mcpu=generic;"			\
+	   "mios-simulator-version-min=*:-mcpu=apple-a12;"		\
+	   ":-mcpu=%(VALUE)}}}" },					\
+  CONFIG_TUNE_SPEC
+
 /* Force the default endianness and ABI flags onto the command line
    in order to make the other specs easier to write.  Match clang in
    silently ignoring mdynamic-no-pic */
