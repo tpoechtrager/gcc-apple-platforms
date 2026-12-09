@@ -651,9 +651,11 @@ version_as_legacy_macro (const unsigned long *version)
    the modern __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ macro.  If VERSION
    is invalid, return NULL.
 
-   The modern format is a six-character string -- two chars for each component,
-   with zero-padding if necessary (for example, {10,10,1} produces "101001"). If
-   VERSION contains numbers greater than 99, it is rejected.  */
+   The modern format is a string with two chars for the minor and tiny number,
+   with zero-padding if necessary (for example, {10,10,1} produces "101001").
+   The major number is not padded, since a leading zero would make the macro
+   an octal constant (for example, {9,3,0} produces "90300").  If VERSION
+   contains numbers greater than 99, it is rejected.  */
 
 static const char *
 version_as_modern_macro (const unsigned long *version)
@@ -668,35 +670,38 @@ version_as_modern_macro (const unsigned long *version)
   if (major > 99 || minor > 99 || tiny > 99)
     return NULL;
 
-  if (sprintf (result, "%02lu%02lu%02lu", major, minor, tiny) != 6)
+  if (sprintf (result, "%lu%02lu%02lu", major, minor, tiny) < 5)
     return NULL;
 
   return result;
 }
 
-/* Return the value of darwin_macosx_version_min, suitably formatted for the
-   __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ macro.  Values representing
-   macOS 10.9 and earlier are encoded using the legacy four-character format,
-   while 10.10 and later use a modern six-character format.  (For example,
-   "10.9" produces "1090", and "10.10.1" produces "101001".)  If
-   darwin_macosx_version_min is invalid and cannot be coerced into a valid
-   form, print a warning and return "1000".  */
+/* Return VERSION, the deployment target for the platform of the compilation,
+   suitably formatted for the __ENVIRONMENT_*_VERSION_MIN_REQUIRED__ macro.
+   OPTION is the name of the option that provided VERSION.  For macOS, values
+   representing macOS 10.9 and earlier are encoded using the legacy
+   four-character format, while 10.10 and later use a modern six-character
+   format.  (For example, "10.9" produces "1090", and "10.10.1" produces
+   "101001".)  The other platforms always use the modern format.  If VERSION is
+   invalid and cannot be coerced into a valid form, print a warning and return
+   "1000".  */
 
 static const char *
-macosx_version_as_macro (void)
+version_as_macro (const char *version, const char *option)
 {
   const unsigned long *version_array;
   const char *version_macro;
+  bool macos = darwin_platform == DARWIN_PLATFORM_MACOS;
 
-  version_array = parse_version (darwin_macosx_version_min);
+  version_array = parse_version (version);
   if (!version_array)
     goto fail;
 
   /* System tools accept up to 99 as a major version.  */
-  if (version_array[MAJOR] < 10 || version_array[MAJOR] > 99)
+  if (version_array[MAJOR] < (macos ? 10 : 1) || version_array[MAJOR] > 99)
     goto fail;
 
-  if (version_array[MAJOR] == 10 && version_array[MINOR] < 10)
+  if (macos && version_array[MAJOR] == 10 && version_array[MINOR] < 10)
     version_macro = version_as_legacy_macro (version_array);
   else
     version_macro = version_as_modern_macro (version_array);
@@ -707,8 +712,7 @@ macosx_version_as_macro (void)
   return version_macro;
 
  fail:
-  error ("unknown value %qs of %<-mmacosx-version-min%>",
-         darwin_macosx_version_min);
+  error ("unknown value %qs of %qs", version, option);
   return "1000";
 }
 
@@ -729,8 +733,25 @@ darwin_cpp_builtins (cpp_reader *pfile)
   if (darwin_constant_cfstrings)
     builtin_define ("__CONSTANT_CFSTRINGS__");
 
-  builtin_define_with_value ("__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__",
-			     macosx_version_as_macro(), false);
+  if (darwin_platform == DARWIN_PLATFORM_MACOS)
+    builtin_define_with_value ("__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__",
+			       version_as_macro (darwin_macosx_version_min,
+						 "-mmacosx-version-min"),
+			       false);
+  else
+    {
+      const char *vers
+	= version_as_macro (darwin_platform_version_min,
+			    darwin_platform == DARWIN_PLATFORM_IOS
+			    ? "-mios-version-min"
+			    : "-mios-simulator-version-min");
+      builtin_define_with_value
+	("__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__", vers, false);
+      builtin_define_with_value ("__ENVIRONMENT_OS_VERSION_MIN_REQUIRED__",
+				 vers, false);
+      if (darwin_platform == DARWIN_PLATFORM_IOS_SIMULATOR)
+	builtin_define ("__APPLE_EMBEDDED_SIMULATOR__");
+    }
 
   /* Since we do not (at 4.6) support ObjC gc for the NeXT runtime, the
      following will cause a syntax error if one tries to compile gc attributed

@@ -132,6 +132,19 @@ extern void darwin_patch_builtins (void);
 extern void darwin_rename_builtins (void);
 extern bool darwin_libc_has_function (enum function_class fn_class, tree);
 
+/* The Mach-O platforms that we can generate code for.  The values are the
+   platform numbers in LC_BUILD_VERSION.  */
+enum darwin_platform_type {
+  DARWIN_PLATFORM_MACOS = 1,
+  DARWIN_PLATFORM_IOS = 2,
+  DARWIN_PLATFORM_IOS_SIMULATOR = 7
+};
+
+/* The platform of the output and the earliest version of it on which the
+   output will run.  For macOS, the version is darwin_macosx_version_min.  */
+extern enum darwin_platform_type darwin_platform;
+extern const char *darwin_platform_version_min;
+
 /* For this port, there are several possible sources for external toolchain
    components (e.g. as, ld, dsymutil) and we have to alter the allowable
    output in response to which version and source is in use.  */

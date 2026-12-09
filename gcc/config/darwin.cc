@@ -107,6 +107,12 @@ int darwin_running_cxx;
 int generating_for_darwin_version ;
 unsigned long current_os_version = 0;
 
+/* The platform that we generate code for, and its deployment target.
+   darwin_macosx_version_min stays the macOS level that decides about the
+   features of the system, also for the other platforms.  */
+enum darwin_platform_type darwin_platform = DARWIN_PLATFORM_MACOS;
+const char *darwin_platform_version_min = NULL;
+
 /* For older linkers we need to emit special sections (marked 'coalesced') for
    for weak or single-definition items.  */
 static bool ld_uses_coal_sects = false;
@@ -3482,6 +3488,10 @@ void
 darwin_file_start (void)
 {
 #ifdef HAVE_AS_MMACOSX_VERSION_MIN_OPTION
+  /* The build version of the other platforms is not emitted yet.  */
+  if (darwin_platform != DARWIN_PLATFORM_MACOS)
+    return;
+
   /* This should not happen with a well-formed command line, but the user could
      invoke cc1* directly without it.  */
   if (!darwin_macosx_version_min)
@@ -3763,6 +3773,17 @@ darwin_override_options (void)
     }
   else
     current_os_version = 1058;
+
+  darwin_platform = DARWIN_PLATFORM_MACOS;
+  darwin_platform_version_min = darwin_macosx_version_min;
+  if (darwin_ios_version_min || darwin_ios_simulator_version_min)
+    {
+      darwin_platform = darwin_ios_version_min ? DARWIN_PLATFORM_IOS
+					       : DARWIN_PLATFORM_IOS_SIMULATOR;
+      darwin_platform_version_min = darwin_ios_version_min
+				    ? darwin_ios_version_min
+				    : darwin_ios_simulator_version_min;
+    }
 
   /* Some codegen needs to account for the capabilities of the target
      linker.  */

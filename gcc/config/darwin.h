@@ -302,17 +302,24 @@ extern GTY(()) int darwin_ms_struct;
 #endif
 
 #if LD64_HAS_MACOS_VERSION_MIN
-# define DARWIN_PLATFORM_ID \
+# define DARWIN_PLATFORM_ID_MACOS \
   "%{mmacosx-version-min=*:-macos_version_min %*} "
 #else
 # if LD64_HAS_PLATFORM_VERSION
-#  define DARWIN_PLATFORM_ID \
+#  define DARWIN_PLATFORM_ID_MACOS \
   "%{mmacosx-version-min=*: -platform_version macos %* 0.0} "
 # else
-#  define DARWIN_PLATFORM_ID \
+#  define DARWIN_PLATFORM_ID_MACOS \
   "%{mmacosx-version-min=*:-macosx_version_min %*} "
 # endif
 #endif
+
+/* The platform options of the other platforms need the -platform_version
+   option of ld64, there is no older spelling for the simulators.  */
+#define DARWIN_PLATFORM_ID \
+  "%{mios-version-min=*: -platform_version ios %* 0.0; \
+     mios-simulator-version-min=*: -platform_version ios-simulator %* 0.0; \
+     :" DARWIN_PLATFORM_ID_MACOS "} "
 
 /* Code built with mdynamic-no-pic does not support PIE/PIC, so  we disallow
    these combinations; we also ensure that the no_pie option is passed to
@@ -660,12 +667,20 @@ extern GTY(()) int darwin_ms_struct;
 
 #ifdef HAVE_AS_MMACOSX_VERSION_MIN_OPTION
 /* Emit macosx version (but only major).  */
-#define ASM_MMACOSX_VERSION_MIN_SPEC \
-"%{asm_macosx_version_min=*: -mmacosx-version-min=%* } \
-   %<asm_macosx_version_min=* "
+# define ASM_MACOSX_VERSION_MIN_ARG \
+"%{asm_macosx_version_min=*: -mmacosx-version-min=%* }"
 #else
-#define ASM_MMACOSX_VERSION_MIN_SPEC " %<asm_macosx_version_min=* "
+# define ASM_MACOSX_VERSION_MIN_ARG ""
 #endif
+
+/* The version of another platform is passed with its full name.  The
+   assembler needs to know the platform of the build version directive in
+   the output.  */
+#define ASM_MMACOSX_VERSION_MIN_SPEC \
+"%{mios-version-min=*: -mios-version-min=%* ; \
+   mios-simulator-version-min=*: -mios-simulator-version-min=%* ; \
+   : " ASM_MACOSX_VERSION_MIN_ARG "} \
+   %<asm_macosx_version_min=* "
 
 #if HAVE_GNU_AS
 /* The options are added in gcc.cc for this case.  */

@@ -74,6 +74,21 @@ mmacosx-version-min=
 Target RejectNegative Joined Var(darwin_macosx_version_min) Init(DEF_MIN_OSX_VERSION)
 The earliest macOS version on which this program will run.
 
+; The platform options select the Mach-O platform.  The driver validates the
+; version and passes it on in the form "major.minor.tiny".  With one of them,
+; -mmacosx-version-min= does not set the deployment target of the output,
+; only the macOS level of the compiler and linker features that depend on it.
+mios-version-min=
+Target RejectNegative Joined Var(darwin_ios_version_min)
+The earliest iOS version on which this program will run.
+
+miphoneos-version-min=
+Target RejectNegative Joined Alias(mios-version-min=)
+
+mios-simulator-version-min=
+Target RejectNegative Joined Var(darwin_ios_simulator_version_min)
+The earliest iOS Simulator version on which this program will run.
+
 ; Really, only relevant to PowerPC which has a 4 byte bool by default.
 mone-byte-bool
 Target RejectNegative Var(darwin_one_byte_bool)
