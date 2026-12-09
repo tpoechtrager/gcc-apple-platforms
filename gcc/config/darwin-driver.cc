@@ -260,6 +260,45 @@ maybe_get_sysroot_from_sdkroot ()
   return xstrndup (maybe_sysroot, strlen (maybe_sysroot));
 }
 
+/* Return the version of the SDK in the directory SYSROOT, from the "Version"
+   key of its SDKSettings.json, or NULL if there is none.  Clang reads the
+   version of the SDK from the same file.  */
+
+static const char *
+darwin_sdk_version (const char *sysroot)
+{
+  char *path = concat (sysroot, "/SDKSettings.json", NULL);
+  FILE *file = fopen (path, "r");
+  free (path);
+  if (file == NULL)
+    return NULL;
+
+  /* The file of an SDK is a few kilobytes up to some ten kilobytes.  */
+  char *buf = XNEWVEC (char, 1 << 20);
+  size_t len = fread (buf, 1, (1 << 20) - 1, file);
+  fclose (file);
+  buf[len] = '\0';
+
+  const char *version = NULL;
+  const char *key = "\"Version\":\"";
+  const char *start = strstr (buf, key);
+  if (start != NULL)
+    {
+      start += strlen (key);
+      size_t version_len = strspn (start, "0123456789.");
+      if (version_len > 0 && start[version_len] == '"')
+	{
+	  char *copy = xstrndup (start, version_len);
+	  version = validate_version_min (copy, false);
+	  if (version == copy)
+	    copy = NULL;
+	  free (copy);
+	}
+    }
+  free (buf);
+  return version;
+}
+
 /* Handle the deduction of m32/m64 from -arch flags and the interactions
    between them (i.e. try to warn a user who thinks that they have a driver
    that can produce multi-slice "FAT" outputs with more than one arch).
@@ -290,6 +329,8 @@ darwin_driver_init (unsigned int *decoded_options_count,
   int platform_opt = 0;
   bool seen_version_min = false;
   bool seen_sysroot_p = false;
+  const char *isysroot = NULL;
+  const char *sysroot = NULL;
   bool noexport_p = true;
 
   for (i = 1; i < *decoded_options_count; i++)
@@ -396,8 +437,13 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  break;
 
 	case OPT__sysroot_:
+	  seen_sysroot_p = true;
+	  sysroot = (*decoded_options)[i].arg;
+	  break;
+
 	case OPT_isysroot:
 	  seen_sysroot_p = true;
+	  isysroot = (*decoded_options)[i].arg;
 	  break;
 
 	case OPT_Xlinker:
@@ -518,6 +564,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
 					 *decoded_options_count);
 	  generate_option (OPT__sysroot_, sdkroot, 1, CL_DRIVER,
 			   &(*decoded_options)[*decoded_options_count - 1]);
+	  sysroot = sdkroot;
 	}
     }
 
@@ -551,6 +598,20 @@ darwin_driver_init (unsigned int *decoded_options_count,
 				     *decoded_options_count);
       generate_option (platform_opt, platform_vers_string, 1, CL_DRIVER,
 		       &(*decoded_options)[*decoded_options_count - 1]);
+
+      /* The linker records the version of the SDK next to the deployment
+	 target.  Like Clang, take it from the SDK.  */
+      const char *sdk_dir = isysroot ? isysroot : sysroot;
+      const char *sdk_version = sdk_dir ? darwin_sdk_version (sdk_dir) : NULL;
+      if (sdk_version != NULL)
+	{
+	  ++*decoded_options_count;
+	  *decoded_options = XRESIZEVEC (struct cl_decoded_option,
+					 *decoded_options,
+					 *decoded_options_count);
+	  generate_option (OPT_target_sdk_version_, sdk_version, 1, CL_DRIVER,
+			   &(*decoded_options)[*decoded_options_count - 1]);
+	}
     }
 
   /* We will need to know the macOS version we're trying to build for here

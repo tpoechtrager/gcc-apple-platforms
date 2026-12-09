@@ -25819,6 +25819,12 @@ variable @env{IPHONEOS_DEPLOYMENT_TARGET} selects iOS and its version, unless
 @env{MACOSX_DEPLOYMENT_TARGET} is also set.  The tools that link, for example
 libtool, may drop the compiler options, but keep the environment.
 
+The linker also gets the version of the SDK, which it records in the
+output next to the deployment target.  The compiler reads it from the file
+@file{SDKSettings.json} in the directory that @option{-isysroot},
+@option{--sysroot} or the environment variable @env{SDKROOT} names, as
+Clang does.  Without that file, the version is unknown (0.0).
+
 The option does not change the code generation.  The target must be
 @code{aarch64} Darwin, where the compiler generates code for the arm64 iOS
 devices.  The linker needs to support @option{-platform_version}.

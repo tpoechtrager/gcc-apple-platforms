@@ -314,11 +314,16 @@ extern GTY(()) int darwin_ms_struct;
 # endif
 #endif
 
+/* The driver finds the version of the SDK for the platforms that have a
+   platform option.  0.0 means that it is not known.  */
+#define DARWIN_SDK_VERSION "%{target_sdk_version=*:%*; :0.0}"
+
 /* The platform options of the other platforms need the -platform_version
    option of ld64, there is no older spelling for the simulators.  */
 #define DARWIN_PLATFORM_ID \
-  "%{mios-version-min=*: -platform_version ios %* 0.0; \
-     mios-simulator-version-min=*: -platform_version ios-simulator %* 0.0; \
+  "%{mios-version-min=*: -platform_version ios %* " DARWIN_SDK_VERSION "; \
+     mios-simulator-version-min=*: -platform_version ios-simulator %* " \
+       DARWIN_SDK_VERSION "; \
      :" DARWIN_PLATFORM_ID_MACOS "} "
 
 /* Code built with mdynamic-no-pic does not support PIE/PIC, so  we disallow
