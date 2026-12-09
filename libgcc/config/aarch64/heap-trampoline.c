@@ -10,9 +10,11 @@
 #include <stdio.h>
 #include <string.h>
 
-#if __APPLE__
+/* The iOS SDKs do not have pthread_jit_write_protect_np.  */
+#if __APPLE__ && !defined (__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+# define HAVE_JIT_WRITE_PROTECT 1
 /* For pthread_jit_write_protect_np */
-#include <pthread.h>
+# include <pthread.h>
 #endif
 
 /* HEAP_T_ATTR is provided to allow targets to build the exported functions
@@ -137,7 +139,7 @@ __gcc_nested_func_ptr_created (void *chain, void *func, void *dst)
     = &tramp_ctrl_curr->trampolines[get_trampolines_per_page ()
 				    - tramp_ctrl_curr->free_trampolines];
 
-#if __APPLE__
+#ifdef HAVE_JIT_WRITE_PROTECT
   /* Disable write protection for the MAP_JIT regions in this thread (see
      https://developer.apple.com/documentation/apple-silicon/porting-just-in-time-compilers-to-apple-silicon) */
   pthread_jit_write_protect_np (0);
@@ -148,7 +150,7 @@ __gcc_nested_func_ptr_created (void *chain, void *func, void *dst)
   trampoline->func_ptr = func;
   trampoline->chain_ptr = chain;
 
-#if __APPLE__
+#ifdef HAVE_JIT_WRITE_PROTECT
   /* Re-enable write protection.  */
   pthread_jit_write_protect_np (1);
 #endif
