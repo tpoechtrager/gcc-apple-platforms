@@ -260,13 +260,17 @@ maybe_get_sysroot_from_sdkroot ()
   return xstrndup (maybe_sysroot, strlen (maybe_sysroot));
 }
 
-/* Return the version of the SDK in the directory SYSROOT, from the "Version"
-   key of its SDKSettings.json, or NULL if there is none.  Clang reads the
-   version of the SDK from the same file.  */
+/* Read the SDKSettings.json of the SDK in the directory SYSROOT.  Return the
+   "Version" of the SDK, or NULL if there is none, and set *SIMULATOR to
+   whether the "CanonicalName" is that of an SDK of the iOS Simulator, such as
+   iphonesimulator27.2.  Clang reads the version of the SDK from the same
+   file.  */
 
 static const char *
-darwin_sdk_version (const char *sysroot)
+darwin_read_sdk_settings (const char *sysroot, bool *simulator)
 {
+  *simulator = false;
+
   char *path = concat (sysroot, "/SDKSettings.json", NULL);
   FILE *file = fopen (path, "r");
   free (path);
@@ -278,6 +282,11 @@ darwin_sdk_version (const char *sysroot)
   size_t len = fread (buf, 1, (1 << 20) - 1, file);
   fclose (file);
   buf[len] = '\0';
+
+  const char *name = strstr (buf, "\"CanonicalName\":\"");
+  if (name != NULL)
+    *simulator = startswith (name + strlen ("\"CanonicalName\":\""),
+			     "iphonesimulator");
 
   const char *version = NULL;
   const char *key = "\"Version\":\"";
@@ -592,6 +601,19 @@ darwin_driver_init (unsigned int *decoded_options_count,
 
   if (platform_opt)
     {
+      /* The linker records the version of the SDK next to the deployment
+	 target.  Like Clang, take it from the SDK.  Unlike Clang, the SDK of
+	 the iOS Simulator selects the simulator for -mios-version-min= and
+	 IPHONEOS_DEPLOYMENT_TARGET.  The device platform cannot link against
+	 that SDK anyway, and the tools that link without the compiler options
+	 get the platform from SDKROOT.  */
+      const char *sdk_dir = isysroot ? isysroot : sysroot;
+      bool simulator = false;
+      const char *sdk_version
+	= sdk_dir ? darwin_read_sdk_settings (sdk_dir, &simulator) : NULL;
+      if (simulator)
+	platform_opt = OPT_mios_simulator_version_min_;
+
       ++*decoded_options_count;
       *decoded_options = XRESIZEVEC (struct cl_decoded_option,
 				     *decoded_options,
@@ -599,10 +621,6 @@ darwin_driver_init (unsigned int *decoded_options_count,
       generate_option (platform_opt, platform_vers_string, 1, CL_DRIVER,
 		       &(*decoded_options)[*decoded_options_count - 1]);
 
-      /* The linker records the version of the SDK next to the deployment
-	 target.  Like Clang, take it from the SDK.  */
-      const char *sdk_dir = isysroot ? isysroot : sysroot;
-      const char *sdk_version = sdk_dir ? darwin_sdk_version (sdk_dir) : NULL;
       if (sdk_version != NULL)
 	{
 	  ++*decoded_options_count;
