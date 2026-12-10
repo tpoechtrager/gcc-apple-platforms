@@ -133,10 +133,16 @@ along with GCC; see the file COPYING3.  If not see
 #undef SUBTARGET_OVERRIDE_OPTIONS
 #define SUBTARGET_OVERRIDE_OPTIONS					\
   do {									\
+    bool darwin_pic_set = OPTION_SET_P (flag_pic);			\
     target_flags &= ~MASK_MACHO_DYNAMIC_NO_PIC;				\
     if (!global_options_set.x_flag_section_anchors)			\
       flag_section_anchors = 0;						\
     SUBSUBTARGET_OVERRIDE_OPTIONS;					\
+    /* The driver makes -fPIC the default unless -static is given.	\
+       darwin_override_options turns the absence of the option into	\
+       -fPIC, which is only right for the kernel.  */			\
+    if (!darwin_pic_set)						\
+      flag_pic = 0;							\
   } while (0)
 
 #define SUBTARGET_ENCODE_SECTION_INFO darwin_encode_section_info
