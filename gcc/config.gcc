@@ -807,8 +807,16 @@ case ${target} in
         macos_min=`expr $darwin_maj - 4`
         ;;
       *-*-darwin2*)
-        # Darwin 20 corresponds to macOS 11, Darwin 21 to macOS 12.
-        macos_maj=`expr $darwin_maj - 9`
+	# Darwin 20 corresponds to macOS 11, Darwin 21 to macOS 12 and so on
+	# up to Darwin 24 and macOS 15.  Darwin 25 corresponds to macOS 26,
+	# Darwin 26 to macOS 27, and the numbers are the same from Darwin 27.
+	if test $darwin_maj -ge 27; then
+	  macos_maj=$darwin_maj
+	elif test $darwin_maj -ge 25; then
+	  macos_maj=`expr $darwin_maj + 1`
+	else
+	  macos_maj=`expr $darwin_maj - 9`
+	fi
         def_ld64=609.0
         ;;
       *-*-darwin)
