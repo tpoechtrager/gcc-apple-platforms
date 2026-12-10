@@ -55,3 +55,12 @@ DEF_DARWIN_PLATFORM (TVOS_SIMULATOR, 8, "tvos", "simulator",
 		     darwin_tvos_simulator_version_min,
 		     NULL, "appletvsimulator",
 		     "__ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__", NULL)
+DEF_DARWIN_PLATFORM (XROS, 11, "xros", "", "-mxros-version-min",
+		     mxros_version_min_, darwin_xros_version_min,
+		     "XROS_DEPLOYMENT_TARGET", "xros", NULL,
+		     "build_version xros, ")
+DEF_DARWIN_PLATFORM (XROS_SIMULATOR, 12, "xros", "simulator",
+		     "-mxros-simulator-version-min",
+		     mxros_simulator_version_min_,
+		     darwin_xros_simulator_version_min,
+		     NULL, "xrsimulator", NULL, NULL)

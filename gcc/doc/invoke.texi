@@ -25880,6 +25880,15 @@ driver replaces the option with the option of the platform, so that
 @option{-mtvos-simulator-version-min=15.2}.  The last platform option on the
 command line wins.
 
+For visionOS, which Clang selects with this option only, the environment
+variable @env{XROS_DEPLOYMENT_TARGET} selects the platform and its version in
+the same way as the variables of the other platforms.  The compiler defines
+@code{__ENVIRONMENT_OS_VERSION_MIN_REQUIRED__}, which is the only macro for
+the version that Clang defines for it, evaluates the @code{availability}
+attributes for @code{xros} and @code{visionos}, and tells the linker
+@code{xros} (platform 11) and @code{xros-simulator} (platform 12).  An SDK of
+the visionOS Simulator selects the simulator.
+
 @opindex mone-byte-bool
 @item -mone-byte-bool
 Override the defaults for @code{bool} so that @code{sizeof(bool)==1}.

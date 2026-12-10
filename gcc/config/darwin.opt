@@ -103,6 +103,15 @@ The earliest tvOS Simulator version on which this program will run.
 mappletvsimulator-version-min=
 Target RejectNegative Joined Alias(mtvos-simulator-version-min=)
 
+; Clang has no option for visionOS besides -mtargetos=.  The driver turns it
+; into these options, because the specs can only choose by the name of an
+; option, not by the end of its argument.
+mxros-version-min=
+Target RejectNegative Joined Var(darwin_xros_version_min) Undocumented
+
+mxros-simulator-version-min=
+Target RejectNegative Joined Var(darwin_xros_simulator_version_min) Undocumented
+
 ; Handled in the driver, which turns it into the option of the platform.
 mtargetos=
 Driver RejectNegative Joined

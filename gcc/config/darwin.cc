@@ -2470,8 +2470,10 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
     for_target = darwin_platform == DARWIN_PLATFORM_MACOS;
   else
     for_target = (darwin_platform_info
-		  && strcmp (availability_os[plat_num],
-			     darwin_platform_info->os) == 0);
+		  && (strcmp (availability_os[plat_num],
+			      darwin_platform_info->os) == 0
+		      || (strcmp (availability_os[plat_num], "visionos") == 0
+			  && strcmp (darwin_platform_info->os, "xros") == 0)));
   if (!for_target)
     return NULL_TREE;
 

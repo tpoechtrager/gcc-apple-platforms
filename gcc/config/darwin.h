@@ -327,6 +327,9 @@ extern GTY(()) int darwin_ms_struct;
      mtvos-version-min=*: -platform_version tvos %* " DARWIN_SDK_VERSION "; \
      mtvos-simulator-version-min=*: -platform_version tvos-simulator %* " \
        DARWIN_SDK_VERSION "; \
+     mxros-version-min=*: -platform_version xros %* " DARWIN_SDK_VERSION "; \
+     mxros-simulator-version-min=*: -platform_version xros-simulator %* " \
+       DARWIN_SDK_VERSION "; \
      :" DARWIN_PLATFORM_ID_MACOS "} "
 
 /* Code built with mdynamic-no-pic does not support PIE/PIC, so  we disallow
@@ -683,12 +686,14 @@ extern GTY(()) int darwin_ms_struct;
 
 /* The version of another platform is passed with its full name.  The
    assembler needs to know the platform of the build version directive in
-   the output.  */
+   the output.  For visionOS, Clang's assembler only has -mtargetos=.  */
 #define ASM_MMACOSX_VERSION_MIN_SPEC \
 "%{mios-version-min=*: -mios-version-min=%* ; \
    mios-simulator-version-min=*: -mios-simulator-version-min=%* ; \
    mtvos-version-min=*: -mtvos-version-min=%* ; \
    mtvos-simulator-version-min=*: -mtvos-simulator-version-min=%* ; \
+   mxros-version-min=*: -mtargetos=xros%* ; \
+   mxros-simulator-version-min=*: -mtargetos=xros%*-simulator ; \
    : " ASM_MACOSX_VERSION_MIN_ARG "} \
    %<asm_macosx_version_min=* "
 
