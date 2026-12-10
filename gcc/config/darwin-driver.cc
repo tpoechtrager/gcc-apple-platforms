@@ -342,11 +342,13 @@ maybe_get_sysroot_from_sdkroot ()
    "Version" of the SDK, or NULL if there is none, and set *SIMULATOR to the
    simulator platform whose SDK it is according to the "CanonicalName", such as
    iphonesimulator27.2, or to NULL.  Clang reads the version of the SDK from
-   the same file.  */
+   the same file.  With CATALYST, the SDK is one of macOS, and the version
+   that Mac Catalyst has for it is the one that "VersionMap" maps it to.  */
 
 static const char *
 darwin_read_sdk_settings (const char *sysroot,
-			  const struct darwin_driver_platform **simulator)
+			  const struct darwin_driver_platform **simulator,
+			  bool catalyst)
 {
   *simulator = NULL;
 
@@ -382,6 +384,24 @@ darwin_read_sdk_settings (const char *sysroot,
       if (version_len > 0 && start[version_len] == '"')
 	{
 	  char *copy = xstrndup (start, version_len);
+	  if (catalyst)
+	    {
+	      /* "macOS_iOSMac":{"15.0":"18.0",...}  */
+	      const char *map = strstr (buf, "\"macOS_iOSMac\":{");
+	      char *key_str = concat ("\"", copy, "\":\"", NULL);
+	      const char *mapped = map ? strstr (map, key_str) : NULL;
+	      if (mapped != NULL)
+		{
+		  mapped += strlen (key_str);
+		  size_t mapped_len = strspn (mapped, "0123456789.");
+		  if (mapped_len > 0 && mapped[mapped_len] == '"')
+		    {
+		      free (copy);
+		      copy = xstrndup (mapped, mapped_len);
+		    }
+		}
+	      free (key_str);
+	    }
 	  version = validate_version_min (copy, false);
 	  if (version == copy)
 	    copy = NULL;
@@ -737,8 +757,12 @@ darwin_driver_init (unsigned int *decoded_options_count,
       const char *sdk_dir = isysroot ? isysroot : sysroot;
       const darwin_driver_platform *simulator = NULL;
       const char *sdk_version
-	= sdk_dir ? darwin_read_sdk_settings (sdk_dir, &simulator) : NULL;
-      if (simulator && strcmp (simulator->os, platform->os) == 0)
+	= sdk_dir ? darwin_read_sdk_settings (sdk_dir, &simulator,
+					      strcmp (platform->environment,
+						      "macabi") == 0)
+		  : NULL;
+      if (simulator && platform->environment[0] == '\0'
+	  && strcmp (simulator->os, platform->os) == 0)
 	platform = simulator;
 
       ++*decoded_options_count;

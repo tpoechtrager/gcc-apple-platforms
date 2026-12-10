@@ -331,6 +331,8 @@ extern GTY(()) int darwin_ms_struct;
        DARWIN_SDK_VERSION "; \
      mwatchos-simulator-version-min=*: " \
        "-platform_version watchos-simulator %* " DARWIN_SDK_VERSION "; \
+     mios-macabi-version-min=*: -platform_version mac-catalyst %* " \
+       DARWIN_SDK_VERSION "; \
      mxros-version-min=*: -platform_version xros %* " DARWIN_SDK_VERSION "; \
      mxros-simulator-version-min=*: -platform_version xros-simulator %* " \
        DARWIN_SDK_VERSION "; \
@@ -690,7 +692,8 @@ extern GTY(()) int darwin_ms_struct;
 
 /* The version of another platform is passed with its full name.  The
    assembler needs to know the platform of the build version directive in
-   the output.  For visionOS, Clang's assembler only has -mtargetos=.  */
+   the output.  For visionOS and Mac Catalyst, Clang's assembler only has
+   -mtargetos=.  */
 #define ASM_MMACOSX_VERSION_MIN_SPEC \
 "%{mios-version-min=*: -mios-version-min=%* ; \
    mios-simulator-version-min=*: -mios-simulator-version-min=%* ; \
@@ -698,6 +701,7 @@ extern GTY(()) int darwin_ms_struct;
    mtvos-simulator-version-min=*: -mtvos-simulator-version-min=%* ; \
    mwatchos-version-min=*: -mwatchos-version-min=%* ; \
    mwatchos-simulator-version-min=*: -mwatchos-simulator-version-min=%* ; \
+   mios-macabi-version-min=*: -mtargetos=ios%*-macabi ; \
    mxros-version-min=*: -mtargetos=xros%* ; \
    mxros-simulator-version-min=*: -mtargetos=xros%*-simulator ; \
    : " ASM_MACOSX_VERSION_MIN_ARG "} \

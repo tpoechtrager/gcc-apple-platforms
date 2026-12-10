@@ -2411,6 +2411,29 @@ const char *availability_clause[NUM_AV_CLAUSES]
   = { "unavailable", "introduced", "deprecated", "obsoleted", "message",
       "replacement" };
 
+/* Return true if an availability attribute for the OS NAME applies to the
+   platform that we compile for, which is not macOS.  "ios" applies to the iOS
+   Simulator and to Mac Catalyst as well, which also has attributes of its own.
+   "visionos" is another name of "xros".  */
+
+static bool
+darwin_availability_for_platform (const char *name)
+{
+  if (!darwin_platform_info)
+    return false;
+
+  if (strcmp (name, darwin_platform_info->os) == 0)
+    return true;
+
+  if (strcmp (name, "visionos") == 0)
+    return strcmp (darwin_platform_info->os, "xros") == 0;
+
+  if (strcmp (name, "maccatalyst") == 0 || strcmp (name, "macCatalyst") == 0)
+    return strcmp (darwin_platform_info->environment, "macabi") == 0;
+
+  return false;
+}
+
 /* Validate and act upon the arguments to an 'availability' attribute.  */
 
 tree
@@ -2469,11 +2492,7 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
   if (plat_num < 2)
     for_target = darwin_platform == DARWIN_PLATFORM_MACOS;
   else
-    for_target = (darwin_platform_info
-		  && (strcmp (availability_os[plat_num],
-			      darwin_platform_info->os) == 0
-		      || (strcmp (availability_os[plat_num], "visionos") == 0
-			  && strcmp (darwin_platform_info->os, "xros") == 0)));
+    for_target = darwin_availability_for_platform (availability_os[plat_num]);
   if (!for_target)
     return NULL_TREE;
 

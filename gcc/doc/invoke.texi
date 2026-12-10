@@ -25882,6 +25882,16 @@ driver replaces the option with the option of the platform, so that
 @option{-mtvos-simulator-version-min=15.2}.  The last platform option on the
 command line wins.
 
+With the environment @code{macabi}, @option{-mtargetos=ios14.1-macabi} selects
+Mac Catalyst, the iOS version of a program that runs on macOS.  Clang has no
+other option for it.  The compiler defines the macros of iOS, evaluates the
+@code{availability} attributes for @code{ios}, @code{maccatalyst} and
+@code{macCatalyst}, tells the linker @code{mac-catalyst} (platform 6), and
+uses the macOS SDK.  The version of the SDK that it passes to the linker is the
+one that the @code{macOS_iOSMac} map of the file @file{SDKSettings.json} gives
+for the version of the macOS SDK.  The compiler does not add the directories of
+the iOS frameworks and headers in @file{System/iOSSupport} of the SDK.
+
 For visionOS, which Clang selects with this option only, the environment
 variable @env{XROS_DEPLOYMENT_TARGET} selects the platform and its version in
 the same way as the variables of the other platforms.  The compiler defines

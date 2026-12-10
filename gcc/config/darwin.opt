@@ -114,9 +114,12 @@ The earliest watchOS Simulator version on which this program will run.
 mwatchsimulator-version-min=
 Target RejectNegative Joined Alias(mwatchos-simulator-version-min=)
 
-; Clang has no option for visionOS besides -mtargetos=.  The driver turns it
-; into these options, because the specs can only choose by the name of an
-; option, not by the end of its argument.
+; Clang has no option for visionOS and Mac Catalyst besides -mtargetos=.  The
+; driver turns it into these options, because the specs can only choose by
+; the name of an option, not by the end of its argument.
+mios-macabi-version-min=
+Target RejectNegative Joined Var(darwin_ios_macabi_version_min) Undocumented
+
 mxros-version-min=
 Target RejectNegative Joined Var(darwin_xros_version_min) Undocumented
 
