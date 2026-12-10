@@ -13184,9 +13184,16 @@ simd_valid_immediate (rtx op, machine_mode mode, int inverse,
 /* Return TRUE if rtx X is legal for use as either a Neon or MVE VMOV (or,
    implicitly, VMVN) immediate.  Write back width per element to *ELEMENTWIDTH
    (or zero for float elements), and a modified constant (whatever should be
-   output for a VMOV) in *MODCONST.  "neon_immediate_valid_for_move" function is
-   modified to "simd_immediate_valid_for_move" as this function will be used
-   both by neon and mve.  */
+   output for a VMOV, or for a VMVN if the function returns 2) in *MODCONST.
+   "neon_immediate_valid_for_move" function is modified to
+   "simd_immediate_valid_for_move" as this function will be used both by neon
+   and mve.
+
+   The return value is 0 if the constant is not valid, 1 if it is a VMOV
+   immediate and 2 if it is a VMVN immediate.  In the second case *MODCONST
+   is the immediate that VMVN takes, the inverse of the constant: not every
+   assembler turns "vmov.i32 d0, #0xfffffffd" into "vmvn.i32 d0, #2" as GNU as
+   does.  */
 int
 simd_immediate_valid_for_move (rtx op, machine_mode mode,
 			       rtx *modconst, int *elementwidth)
@@ -13194,17 +13201,26 @@ simd_immediate_valid_for_move (rtx op, machine_mode mode,
   rtx tmpconst;
   int tmpwidth;
   int retval = simd_valid_immediate (op, mode, 0, &tmpconst, &tmpwidth);
+  bool vmvn = (retval >= 6 && retval <= 11) || retval == 13 || retval == 15;
 
   if (retval == -1)
     return 0;
 
   if (modconst)
-    *modconst = tmpconst;
+    {
+      if (vmvn)
+	{
+	  unsigned HOST_WIDE_INT mask
+	    = (HOST_WIDE_INT_1U << tmpwidth) - 1;
+	  tmpconst = GEN_INT (~UINTVAL (tmpconst) & mask);
+	}
+      *modconst = tmpconst;
+    }
 
   if (elementwidth)
     *elementwidth = tmpwidth;
 
-  return 1;
+  return vmvn ? 2 : 1;
 }
 
 /* Return TRUE if rtx X is legal for use in a VORR or VBIC instruction.  If

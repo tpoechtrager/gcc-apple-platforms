@@ -55,7 +55,8 @@
       if (width == 0)
         return "vmov.f32\t%P0, %1  @ <mode>";
       else
-        sprintf (templ, "vmov.i%d\t%%P0, %%x1  @ <mode>", width);
+	sprintf (templ, "%s.i%d\t%%P0, %%x1  @ <mode>",
+		 is_valid == 2 ? "vmvn" : "vmov", width);
 
       return templ;
     }
@@ -102,7 +103,8 @@
       if (width == 0)
         return "vmov.f32\t%q0, %1  @ <mode>";
       else
-        sprintf (templ, "vmov.i%d\t%%q0, %%1  @ <mode>", width);
+	sprintf (templ, "%s.i%d\t%%q0, %%x1  @ <mode>",
+		 is_valid == 2 ? "vmvn" : "vmov", width);
 
       return templ;
     }
