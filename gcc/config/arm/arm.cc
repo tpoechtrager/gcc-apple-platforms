@@ -23277,6 +23277,10 @@ arm_compute_initial_elimination_offset (unsigned int from, unsigned int to)
       switch (to)
 	{
 	case THUMB_HARD_FRAME_POINTER_REGNUM:
+	  /* ARM mode uses this register as the hard frame pointer if
+	     HARD_FRAME_POINTER_REGNUM says so, as on Darwin.  */
+	  if (TARGET_ARM)
+	    return offsets->frame - offsets->saved_args - 4;
 	  return 0;
 
 	case FRAME_POINTER_REGNUM:
@@ -23303,6 +23307,8 @@ arm_compute_initial_elimination_offset (unsigned int from, unsigned int to)
       switch (to)
 	{
 	case THUMB_HARD_FRAME_POINTER_REGNUM:
+	  if (TARGET_ARM)
+	    return offsets->frame - offsets->soft_frame;
 	  return 0;
 
 	case ARM_HARD_FRAME_POINTER_REGNUM:
@@ -23345,8 +23351,9 @@ arm_can_eliminate (const int from, const int to)
 {
   return ((to == FRAME_POINTER_REGNUM && from == ARG_POINTER_REGNUM) ? false :
           (to == STACK_POINTER_REGNUM && frame_pointer_needed) ? false :
-          (to == ARM_HARD_FRAME_POINTER_REGNUM && TARGET_THUMB) ? false :
-          (to == THUMB_HARD_FRAME_POINTER_REGNUM && TARGET_ARM) ? false :
+	  ((to == ARM_HARD_FRAME_POINTER_REGNUM
+	    || to == THUMB_HARD_FRAME_POINTER_REGNUM)
+	   && to != HARD_FRAME_POINTER_REGNUM) ? false :
            true);
 }
 

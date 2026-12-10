@@ -43,6 +43,12 @@ along with GCC; see the file COPYING3.  If not see
 #define DARWIN_DEFAULT_PLATFORM_OS "ios"
 #define DARWIN_DEFAULT_PLATFORM_VERSION "6.0"
 
+/* r7 is the frame pointer in ARM mode as well as in Thumb mode: the buffer
+   of __builtin_setjmp holds it and the SJLJ unwinder of libSystem restores
+   r7 from there.  */
+#undef HARD_FRAME_POINTER_REGNUM
+#define HARD_FRAME_POINTER_REGNUM THUMB_HARD_FRAME_POINTER_REGNUM
+
 /* Little-endian only.  */
 #undef TARGET_ENDIAN_DEFAULT
 #define TARGET_ENDIAN_DEFAULT 0
