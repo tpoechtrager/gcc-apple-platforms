@@ -239,7 +239,9 @@ static void arm_unwind_emit (FILE *, rtx_insn *);
 static bool arm_output_ttype (rtx);
 static void arm_asm_emit_except_personality (rtx);
 #endif
+#if !TARGET_MACHO
 static void arm_asm_init_sections (void);
+#endif
 static rtx arm_dwarf_register_span (rtx);
 
 static tree arm_cxx_guard_type (void);
@@ -323,10 +325,12 @@ static unsigned HOST_WIDE_INT arm_asan_shadow_offset (void);
 static void arm_sched_fusion_priority (rtx_insn *, int, int *, int*);
 static bool arm_can_output_mi_thunk (const_tree, HOST_WIDE_INT, HOST_WIDE_INT,
 				     const_tree);
+#if !TARGET_MACHO
 static section *arm_function_section (tree, enum node_frequency, bool, bool);
 static bool arm_asm_elf_flags_numeric (unsigned int flags, unsigned int *num);
 static unsigned int arm_elf_section_type_flags (tree decl, const char *name,
 						int reloc);
+#endif
 static void arm_expand_divmod_libfunc (rtx, machine_mode, rtx, rtx, rtx *, rtx *);
 static opt_scalar_float_mode arm_floatn_mode (int, bool);
 static unsigned int arm_hard_regno_nregs (unsigned int, machine_mode);
@@ -651,8 +655,10 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 
 #endif /* ARM_UNWIND_INFO */
 
+#if !TARGET_MACHO
 #undef TARGET_ASM_INIT_SECTIONS
 #define TARGET_ASM_INIT_SECTIONS arm_asm_init_sections
+#endif
 
 #undef TARGET_DWARF_REGISTER_SPAN
 #define TARGET_DWARF_REGISTER_SPAN arm_dwarf_register_span
@@ -804,6 +810,7 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 #undef TARGET_SCHED_FUSION_PRIORITY
 #define TARGET_SCHED_FUSION_PRIORITY arm_sched_fusion_priority
 
+#if !TARGET_MACHO
 #undef  TARGET_ASM_FUNCTION_SECTION
 #define TARGET_ASM_FUNCTION_SECTION arm_function_section
 
@@ -812,6 +819,7 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 
 #undef TARGET_SECTION_TYPE_FLAGS
 #define TARGET_SECTION_TYPE_FLAGS arm_elf_section_type_flags
+#endif
 
 #undef TARGET_EXPAND_DIVMOD_LIBFUNC
 #define TARGET_EXPAND_DIVMOD_LIBFUNC arm_expand_divmod_libfunc
@@ -28899,7 +28907,7 @@ arm_encode_section_info (tree decl, rtx rtl, int first)
   if (optimize > 0 && TREE_CONSTANT (decl))
     SYMBOL_REF_FLAG (XEXP (rtl, 0)) = 1;
 
-  default_encode_section_info (decl, rtl, first);
+  SUBTARGET_ENCODE_SECTION_INFO (decl, rtl, first);
 }
 
 static void
@@ -30329,6 +30337,7 @@ arm_asm_emit_except_personality (rtx personality)
 
 /* Implement TARGET_ASM_INITIALIZE_SECTIONS.  */
 
+#if !TARGET_MACHO
 static void
 arm_asm_init_sections (void)
 {
@@ -30342,6 +30351,7 @@ arm_asm_init_sections (void)
     text_section->unnamed.data = "\t.section .text,\"0x20000006\",%progbits";
 #endif
 }
+#endif
 
 /* Output unwind directives for the start/end of a function.  */
 
@@ -34103,6 +34113,7 @@ arm_gen_unlikely_cbranch (enum rtx_code code, machine_mode cc_mode,
    For pure-code sections there is no letter code for this attribute, so
    output all the section flags numerically when this is needed.  */
 
+#if !TARGET_MACHO
 static bool
 arm_asm_elf_flags_numeric (unsigned int flags, unsigned int *num)
 {
@@ -34133,12 +34144,14 @@ arm_asm_elf_flags_numeric (unsigned int flags, unsigned int *num)
 
   return false;
 }
+#endif
 
 /* Implement the TARGET_ASM_FUNCTION_SECTION hook.
 
    If pure-code is passed as an option, make sure all functions are in
    sections that have the SHF_ARM_PURECODE attribute.  */
 
+#if !TARGET_MACHO
 static section *
 arm_function_section (tree decl, enum node_frequency freq,
 		      bool startup, bool exit)
@@ -34186,6 +34199,7 @@ arm_function_section (tree decl, enum node_frequency freq,
 
   return sec;
 }
+#endif
 
 /* Implements the TARGET_SECTION_FLAGS hook.
 
@@ -34194,6 +34208,7 @@ arm_function_section (tree decl, enum node_frequency freq,
    section's name and RELOC indicates whether the declarations initializer may
    contain runtime relocations.  */
 
+#if !TARGET_MACHO
 static unsigned int
 arm_elf_section_type_flags (tree decl, const char *name, int reloc)
 {
@@ -34204,6 +34219,7 @@ arm_elf_section_type_flags (tree decl, const char *name, int reloc)
 
   return flags;
 }
+#endif
 
 /* Generate call to __aeabi_[mode]divmod (op0, op1).  */
 

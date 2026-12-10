@@ -113,6 +113,11 @@ extern tree arm_bf16_ptr_type_node;
 #define SUBTARGET_CPP_SPEC      ""
 #endif
 
+/* The default of the target for TARGET_ENCODE_SECTION_INFO to call.  */
+#ifndef SUBTARGET_ENCODE_SECTION_INFO
+#define SUBTARGET_ENCODE_SECTION_INFO default_encode_section_info
+#endif
+
 /* Whether the target uses Mach-O.  arm/darwin.h sets it to 1.  */
 #define TARGET_MACHO 0
 
