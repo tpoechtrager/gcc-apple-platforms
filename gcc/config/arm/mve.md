@@ -49,7 +49,8 @@
 	    const int templ_size = 40;
 	    static char templ[templ_size];
 	    if (snprintf (templ, templ_size,
-			  "vmov.i%d\t%%q0, %%x1  %%@ <mode>", width)
+			  "%s.i%d\t%%q0, %%x1  %%@ <mode>",
+			  is_valid == 2 ? "vmvn" : "vmov", width)
 		> templ_size)
 	      abort ();
 	    return templ;
