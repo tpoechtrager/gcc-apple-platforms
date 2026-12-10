@@ -53,6 +53,10 @@ along with GCC; see the file COPYING3.  If not see
 #undef SUBTARGET_CONDITIONAL_REGISTER_USAGE
 #define SUBTARGET_CONDITIONAL_REGISTER_USAGE call_used_regs[9] = 1;
 
+/* The aligned attribute without a value is 16 bytes, as in Clang.  */
+#undef ATTRIBUTE_ALIGNED_VALUE
+#define ATTRIBUTE_ALIGNED_VALUE 128
+
 /* Little-endian only.  */
 #undef TARGET_ENDIAN_DEFAULT
 #define TARGET_ENDIAN_DEFAULT 0
