@@ -10,8 +10,9 @@
 #include <stdio.h>
 #include <string.h>
 
-/* The iOS SDKs do not have pthread_jit_write_protect_np.  */
-#if __APPLE__ && !defined (__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+/* Only the macOS SDKs have pthread_jit_write_protect_np.  The SDKs of the
+   other platforms mark it as unavailable.  */
+#if __APPLE__ && defined (__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)
 # define HAVE_JIT_WRITE_PROTECT 1
 /* For pthread_jit_write_protect_np */
 # include <pthread.h>
