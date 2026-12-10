@@ -1,7 +1,7 @@
-/* Target definitions for Arm64/Aarch64 running on macOS/iOS.
+/* Target definitions for 32-bit ARM running on iOS.
 
 Copyright The GNU Toolchain Authors.
-Contributed by Iain Sandoe.
+Based on aarch64/darwin.h, contributed by Iain Sandoe.
 
 This file is part of GCC.
 

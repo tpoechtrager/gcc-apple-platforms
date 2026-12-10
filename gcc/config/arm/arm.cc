@@ -34155,14 +34155,12 @@ arm_asm_elf_flags_numeric (unsigned int flags, unsigned int *num)
 
   return false;
 }
-#endif
 
 /* Implement the TARGET_ASM_FUNCTION_SECTION hook.
 
    If pure-code is passed as an option, make sure all functions are in
    sections that have the SHF_ARM_PURECODE attribute.  */
 
-#if !TARGET_MACHO
 static section *
 arm_function_section (tree decl, enum node_frequency freq,
 		      bool startup, bool exit)
@@ -34210,7 +34208,6 @@ arm_function_section (tree decl, enum node_frequency freq,
 
   return sec;
 }
-#endif
 
 /* Implements the TARGET_SECTION_FLAGS hook.
 
@@ -34219,7 +34216,6 @@ arm_function_section (tree decl, enum node_frequency freq,
    section's name and RELOC indicates whether the declarations initializer may
    contain runtime relocations.  */
 
-#if !TARGET_MACHO
 static unsigned int
 arm_elf_section_type_flags (tree decl, const char *name, int reloc)
 {
