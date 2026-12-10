@@ -466,7 +466,8 @@ AC_DEFUN([gcc_GAS_FLAGS],
 [AC_CACHE_CHECK([assembler flags], gcc_cv_as_flags,
 [ case "$target:$gas" in
   *-*-darwin*:*)
-    dnl Darwin with the native assembler uses -arch i386/x86_64/ppc/ppc64.
+    dnl Darwin with the native assembler uses -arch i386/x86_64/ppc/ppc64
+    dnl and arm64/armv7.
     dnl
     dnl Old cctools versions of the Darwin assembler identify as "GNU
     dnl assembler version 1.38", but still accept the same options as later
@@ -483,6 +484,12 @@ AC_DEFUN([gcc_GAS_FLAGS],
 	;;
       x86_64-*-*)
 	gcc_cv_as_flags="-arch x86_64"
+	;;
+      aarch64*-*-*)
+	gcc_cv_as_flags="-arch arm64"
+	;;
+      arm*-*-*)
+	gcc_cv_as_flags="-arch armv7"
 	;;
     esac
     case "$target" in

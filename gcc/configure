@@ -26241,6 +26241,12 @@ else
       x86_64-*-*)
 	gcc_cv_as_flags="-arch x86_64"
 	;;
+      aarch64*-*-*)
+	gcc_cv_as_flags="-arch arm64"
+	;;
+      arm*-*-*)
+	gcc_cv_as_flags="-arch armv7"
+	;;
     esac
     case "$target" in
       i?86-*-* | x86_64-*-*)
