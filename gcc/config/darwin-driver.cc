@@ -57,6 +57,53 @@ darwin_driver_platform_for_option (int opt_index)
   return NULL;
 }
 
+/* Parse the argument of -mtargetos=, which has the form <os><version> or
+   <os><version>-<environment>, such as ios13.1, tvos15-simulator or
+   xros2-simulator.  Return the version, and set *PLATFORM to the platform
+   besides macOS that it selects, or to NULL for macOS.  Return NULL if the
+   argument is not valid.  Clang spells the OS of visionOS xros or
+   visionos.  */
+
+static const char *
+darwin_parse_targetos (const char *arg,
+		       const struct darwin_driver_platform **platform)
+{
+  size_t os_len = 0;
+  while (ISALPHA (arg[os_len]))
+    os_len++;
+
+  size_t vers_len = os_len;
+  while (ISDIGIT (arg[vers_len]) || arg[vers_len] == '.')
+    vers_len++;
+  if (os_len == 0 || vers_len == os_len)
+    return NULL;
+
+  const char *environment = "";
+  if (arg[vers_len] == '-')
+    environment = arg + vers_len + 1;
+  else if (arg[vers_len] != '\0')
+    return NULL;
+
+  char *os = xstrndup (arg, os_len);
+  if (strcmp (os, "visionos") == 0)
+    os = xstrdup ("xros");
+
+  *platform = NULL;
+  bool found = false;
+  if (strcmp (os, "macos") == 0 || strcmp (os, "macosx") == 0)
+    found = *environment == '\0';
+  else
+    for (const darwin_driver_platform &p : darwin_driver_platforms)
+      if (strcmp (p.os, os) == 0 && strcmp (p.environment, environment) == 0)
+	{
+	  *platform = &p;
+	  found = true;
+	  break;
+	}
+  free (os);
+  return found ? xstrndup (arg + os_len, vers_len - os_len) : NULL;
+}
+
 /* Validate a version string (either given on the command line or, perhaps
    as MACOSX_DEPLOYMENT_TARGET or IPHONEOS_DEPLOYMENT_TARGET).  MACOS is true
    for a macOS version, which has the major numbers 10 to 99 and, for 10, a
@@ -446,6 +493,41 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  }
 	  --i;
 	  --*decoded_options_count;
+	  break;
+
+	case OPT_mtargetos_:
+	  {
+	    const darwin_driver_platform *p;
+	    const char *vers
+	      = darwin_parse_targetos ((*decoded_options)[i].arg, &p);
+	    if (vers == NULL)
+	      {
+		error ("invalid value %qs of %<-mtargetos%>",
+		       (*decoded_options)[i].arg);
+		/* Drop the option.  */
+		if (*decoded_options_count > i)
+		  memmove (*decoded_options + i,
+			   *decoded_options + i + 1,
+			   ((*decoded_options_count - i - 1)
+			    * sizeof (struct cl_decoded_option)));
+		--*decoded_options_count;
+	      }
+	    else
+	      {
+		/* The option of macOS does not select the platform of the
+		   earlier options, so -mtargetos=macos has to.  */
+		if (!p)
+		  {
+		    platform = NULL;
+		    platform_vers_string = NULL;
+		  }
+		/* Handle the option that Clang has for the platform
+		   instead.  */
+		generate_option (p ? p->opt_index : OPT_mmacosx_version_min_,
+				 vers, 1, CL_DRIVER, &(*decoded_options)[i]);
+	      }
+	    --i;
+	  }
 	  break;
 
 	case OPT__sysroot_:

@@ -1053,6 +1053,7 @@ Objective-C and Objective-C++ Dialects}.
 -mfix-and-continue  -mios-simulator-version-min=@var{version}
 -mios-version-min=@var{version}  -mkernel  -mmacosx-version-min=@var{version}
 -mone-byte-bool  -msymbol-stubs  -mtarget-linker@r{[}=@r{]}@var{version}
+-mtargetos=@var{os}@var{version}@r{[}-@var{environment}@r{]}
 -mtvos-simulator-version-min=@var{version}  -mtvos-version-min=@var{version}
 -nodefaultexport  -nodefaultrpaths
 -pagezero_size  -preload  -read_only_relocs
@@ -25867,6 +25868,17 @@ Like @option{-mtvos-version-min}, but for the tvOS Simulator, as
 @option{-mios-simulator-version-min} is for the iOS Simulator.  An SDK of the
 tvOS Simulator selects it for @option{-mtvos-version-min} and
 @env{TVOS_DEPLOYMENT_TARGET}.
+
+@opindex mtargetos
+@item -mtargetos=@var{os}@var{version}@r{[}-@var{environment}@r{]}
+Generate code for another OS, as Clang does.  @var{os} is @code{macos},
+@code{ios}, @code{tvos}, @code{watchos} or @code{xros} (or @code{visionos}),
+@var{version} is the earliest version of it that the executable will run on,
+and @var{environment} is @code{simulator} for the simulator of the OS.  The
+driver replaces the option with the option of the platform, so that
+@option{-mtargetos=tvos15.2-simulator} is the same as
+@option{-mtvos-simulator-version-min=15.2}.  The last platform option on the
+command line wins.
 
 @opindex mone-byte-bool
 @item -mone-byte-bool

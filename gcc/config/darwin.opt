@@ -103,6 +103,11 @@ The earliest tvOS Simulator version on which this program will run.
 mappletvsimulator-version-min=
 Target RejectNegative Joined Alias(mtvos-simulator-version-min=)
 
+; Handled in the driver, which turns it into the option of the platform.
+mtargetos=
+Driver RejectNegative Joined
+Generate code for the given OS, version and environment.
+
 ; Really, only relevant to PowerPC which has a 4 byte bool by default.
 mone-byte-bool
 Target RejectNegative Var(darwin_one_byte_bool)
