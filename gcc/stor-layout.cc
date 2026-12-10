@@ -743,7 +743,8 @@ layout_decl (tree decl, unsigned int known_align)
 	     occupying a complete byte or bytes on proper boundary.  */
 	  if (TYPE_SIZE (type) != 0
 	      && TREE_CODE (TYPE_SIZE (type)) == INTEGER_CST
-	      && GET_MODE_CLASS (TYPE_MODE (type)) == MODE_INT)
+	      && GET_MODE_CLASS (TYPE_MODE (type)) == MODE_INT
+	      && targetm.ordinary_bit_field_p (decl))
 	    {
 	      machine_mode xmode;
 	      if (mode_for_size_tree (DECL_SIZE (decl),

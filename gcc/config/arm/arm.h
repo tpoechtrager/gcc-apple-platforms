@@ -118,6 +118,13 @@ extern tree arm_bf16_ptr_type_node;
 #define SUBTARGET_ENCODE_SECTION_INFO default_encode_section_info
 #endif
 
+/* Whether a bit-field as wide as an integer mode is laid out as an ordinary
+   field of that mode, with the alignment of the mode.  The APCS ABI of
+   Darwin does not.  */
+#ifndef ARM_ORDINARY_BIT_FIELDS
+#define ARM_ORDINARY_BIT_FIELDS 1
+#endif
+
 /* Whether the target uses Mach-O.  arm/darwin.h sets it to 1.  */
 #define TARGET_MACHO 0
 

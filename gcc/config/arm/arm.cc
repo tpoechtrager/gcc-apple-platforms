@@ -223,6 +223,7 @@ static void arm_darwin_file_start (void);
 static void arm_file_start (void);
 #endif
 static void arm_insert_attributes (tree, tree *);
+static bool arm_ordinary_bit_field_p (const_tree);
 
 static void arm_setup_incoming_varargs (cumulative_args_t,
 					const function_arg_info &, int *, int);
@@ -415,6 +416,9 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 #else
 #define TARGET_ASM_FILE_START arm_file_start
 #endif
+#undef TARGET_ORDINARY_BIT_FIELD_P
+#define TARGET_ORDINARY_BIT_FIELD_P arm_ordinary_bit_field_p
+
 #undef TARGET_ASM_FILE_END
 #if TARGET_MACHO
 #define TARGET_ASM_FILE_END darwin_file_end
@@ -28935,6 +28939,14 @@ arm_encode_section_info (tree decl, rtx rtl, int first)
     SYMBOL_REF_FLAG (XEXP (rtl, 0)) = 1;
 
   SUBTARGET_ENCODE_SECTION_INFO (decl, rtl, first);
+}
+
+/* Implement TARGET_ORDINARY_BIT_FIELD_P.  */
+
+static bool
+arm_ordinary_bit_field_p (const_tree)
+{
+  return ARM_ORDINARY_BIT_FIELDS;
 }
 
 static void

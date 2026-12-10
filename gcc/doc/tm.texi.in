@@ -1318,6 +1318,8 @@ pattern needs to support both a 32- and a 64-bit mode.
 
 @hook TARGET_MS_BITFIELD_LAYOUT_P
 
+@hook TARGET_ORDINARY_BIT_FIELD_P
+
 @hook TARGET_DECIMAL_FLOAT_SUPPORTED_P
 
 @hook TARGET_FIXED_POINT_SUPPORTED_P

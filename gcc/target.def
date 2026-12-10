@@ -2400,6 +2400,20 @@ may affect its placement.",
  bool, (const_tree record_type),
  hook_bool_const_tree_false)
 
+/* Return true if a bit-field whose size is that of an integer mode may be
+   laid out as an ordinary field of that mode.  */
+DEFHOOK
+(ordinary_bit_field_p,
+ "This target hook returns @code{true} if a bit-field whose width is the\n\
+size of an integer mode, such as @code{int a : 32}, may be laid out as an\n\
+ordinary field of that mode, which gives it the alignment of the mode,\n\
+if the position allows it.  If it returns @code{false}, the bit-field is\n\
+laid out like any other bit-field: it does not get the alignment of the\n\
+mode, and the alignment of the type is not used unless\n\
+@code{PCC_BITFIELD_TYPE_MATTERS} says so.  The default is @code{true}.",
+ bool, (const_tree field),
+ hook_bool_const_tree_true)
+
 /* For now this is only an interface to WORDS_BIG_ENDIAN for
    target-independent code like the front ends, need performance testing
    before switching completely to the target hook.  */

@@ -57,6 +57,10 @@ along with GCC; see the file COPYING3.  If not see
 #undef ATTRIBUTE_ALIGNED_VALUE
 #define ATTRIBUTE_ALIGNED_VALUE 128
 
+/* A bit-field is not an ordinary field, whatever its width.  */
+#undef ARM_ORDINARY_BIT_FIELDS
+#define ARM_ORDINARY_BIT_FIELDS 0
+
 /* Little-endian only.  */
 #undef TARGET_ENDIAN_DEFAULT
 #define TARGET_ENDIAN_DEFAULT 0
