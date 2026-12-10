@@ -96,6 +96,10 @@ along with GCC; see the file COPYING3.  If not see
 #undef DWARF2_UNWIND_INFO
 #define DWARF2_UNWIND_INFO 0
 
+/* Structures are not padded to a multiple of 4 bytes.  */
+#undef DEFAULT_STRUCTURE_SIZE_BOUNDARY
+#define DEFAULT_STRUCTURE_SIZE_BOUNDARY 8
+
 #undef DEFAULT_SIGNED_CHAR
 #define DEFAULT_SIGNED_CHAR 1
 
