@@ -68,16 +68,26 @@ along with GCC; see the file COPYING3.  If not see
 " %<no-pie %<fno-pie %<fno-PIE "
 
 /* The default CPU of the configuration is the one of the oldest Mac with
-   arm64, which has instructions that older iPhones do not.  Like Clang, build
-   for the oldest iPhone that the iOS versions of the platform support, unless
-   the user chooses a CPU or architecture, and for the iOS Simulator, which
-   runs on a Mac, with the A12 as the oldest CPU.  */
+   arm64, which has instructions that older iPhones, Apple TVs and Apple
+   Watches do not.  Like Clang, build for the oldest device that the versions
+   of the platform support, unless the user chooses a CPU or architecture.
+   GCC has no CPU for the A7 that Clang uses for the iOS and tvOS devices, nor
+   for the S9 of watchOS, so use the generic one.  The simulators, which run on
+   a Mac, and visionOS get the A12 as the oldest CPU, as in Clang.  Mac
+   Catalyst keeps the CPU of the Mac.  */
+#define DARWIN_GENERIC_CPU_PLATFORMS \
+  "mios-version-min=*|mtvos-version-min=*|mwatchos-version-min=*"
+#define DARWIN_A12_CPU_PLATFORMS \
+  "mios-simulator-version-min=*|mtvos-simulator-version-min=*|" \
+  "mwatchos-simulator-version-min=*|mxros-version-min=*|" \
+  "mxros-simulator-version-min=*"
+
 #undef OPTION_DEFAULT_SPECS
 #define OPTION_DEFAULT_SPECS						\
   {"arch", "%{!march=*:%{!mcpu=*:-march=%(VALUE)}}" },			\
   {"cpu",  "%{!march=*:%{!mcpu=*:"					\
-	   "%{mios-version-min=*:-mcpu=generic;"			\
-	   "mios-simulator-version-min=*:-mcpu=apple-a12;"		\
+	   "%{" DARWIN_GENERIC_CPU_PLATFORMS ":-mcpu=generic;"		\
+	   DARWIN_A12_CPU_PLATFORMS ":-mcpu=apple-a12;"			\
 	   ":-mcpu=%(VALUE)}}}" },					\
   CONFIG_TUNE_SPEC
 
