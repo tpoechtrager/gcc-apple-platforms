@@ -740,16 +740,13 @@ darwin_cpp_builtins (cpp_reader *pfile)
 			       false);
   else
     {
-      const char *vers
-	= version_as_macro (darwin_platform_version_min,
-			    darwin_platform == DARWIN_PLATFORM_IOS
-			    ? "-mios-version-min"
-			    : "-mios-simulator-version-min");
-      builtin_define_with_value
-	("__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__", vers, false);
+      const char *vers = version_as_macro (darwin_platform_version_min,
+					   darwin_platform_info->option);
+      if (darwin_platform_info->macro)
+	builtin_define_with_value (darwin_platform_info->macro, vers, false);
       builtin_define_with_value ("__ENVIRONMENT_OS_VERSION_MIN_REQUIRED__",
 				 vers, false);
-      if (darwin_platform == DARWIN_PLATFORM_IOS_SIMULATOR)
+      if (strcmp (darwin_platform_info->environment, "simulator") == 0)
 	builtin_define ("__APPLE_EMBEDDED_SIMULATOR__");
     }
 

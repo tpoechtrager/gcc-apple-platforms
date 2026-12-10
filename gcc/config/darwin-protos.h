@@ -136,13 +136,30 @@ extern bool darwin_libc_has_function (enum function_class fn_class, tree);
    platform numbers in LC_BUILD_VERSION.  */
 enum darwin_platform_type {
   DARWIN_PLATFORM_MACOS = 1,
-  DARWIN_PLATFORM_IOS = 2,
-  DARWIN_PLATFORM_IOS_SIMULATOR = 7
+#define DEF_DARWIN_PLATFORM(ID, NUMBER, OS, ENVIRONMENT, OPTION, OPT, VAR, \
+			    DEPLOY_ENV, SDK, MACRO, BUILD_VERSION) \
+  DARWIN_PLATFORM_##ID = NUMBER,
+#include "darwin-platforms.def"
+#undef DEF_DARWIN_PLATFORM
+};
+
+/* The platforms besides macOS, from darwin-platforms.def.  VERSION_MIN points
+   to the variable of the option that selects the platform.  */
+struct darwin_platform_desc {
+  enum darwin_platform_type platform;
+  const char *os;
+  const char *environment;
+  const char *option;
+  const char *macro;
+  const char *build_version;
+  const char **version_min;
 };
 
 /* The platform of the output and the earliest version of it on which the
-   output will run.  For macOS, the version is darwin_macosx_version_min.  */
+   output will run.  For macOS, the version is darwin_macosx_version_min and
+   darwin_platform_info is NULL.  */
 extern enum darwin_platform_type darwin_platform;
+extern const struct darwin_platform_desc *darwin_platform_info;
 extern const char *darwin_platform_version_min;
 
 /* For this port, there are several possible sources for external toolchain

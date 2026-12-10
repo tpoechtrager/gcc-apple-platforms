@@ -26,6 +26,37 @@ along with GCC; see the file COPYING3.  If not see
 #include "opts.h"
 #include "diagnostic-core.h"
 
+/* The platforms besides macOS, from darwin-platforms.def.  */
+struct darwin_driver_platform
+{
+  const char *os;
+  const char *environment;
+  const char *option;
+  int opt_index;
+  const char *deploy_env;
+  const char *sdk;
+};
+
+static const struct darwin_driver_platform darwin_driver_platforms[] = {
+#define DEF_DARWIN_PLATFORM(ID, NUMBER, OS, ENVIRONMENT, OPTION, OPT, VAR, \
+			    DEPLOY_ENV, SDK, MACRO, BUILD_VERSION) \
+  { OS, ENVIRONMENT, OPTION, OPT_##OPT, DEPLOY_ENV, SDK },
+#include "darwin-platforms.def"
+#undef DEF_DARWIN_PLATFORM
+};
+
+/* Return the platform that OPT_INDEX selects, or NULL if it is not the option
+   of a platform.  */
+
+static const struct darwin_driver_platform *
+darwin_driver_platform_for_option (int opt_index)
+{
+  for (const darwin_driver_platform &p : darwin_driver_platforms)
+    if (p.opt_index == opt_index)
+      return &p;
+  return NULL;
+}
+
 /* Validate a version string (either given on the command line or, perhaps
    as MACOSX_DEPLOYMENT_TARGET or IPHONEOS_DEPLOYMENT_TARGET).  MACOS is true
    for a macOS version, which has the major numbers 10 to 99 and, for 10, a
@@ -261,15 +292,16 @@ maybe_get_sysroot_from_sdkroot ()
 }
 
 /* Read the SDKSettings.json of the SDK in the directory SYSROOT.  Return the
-   "Version" of the SDK, or NULL if there is none, and set *SIMULATOR to
-   whether the "CanonicalName" is that of an SDK of the iOS Simulator, such as
-   iphonesimulator27.2.  Clang reads the version of the SDK from the same
-   file.  */
+   "Version" of the SDK, or NULL if there is none, and set *SIMULATOR to the
+   simulator platform whose SDK it is according to the "CanonicalName", such as
+   iphonesimulator27.2, or to NULL.  Clang reads the version of the SDK from
+   the same file.  */
 
 static const char *
-darwin_read_sdk_settings (const char *sysroot, bool *simulator)
+darwin_read_sdk_settings (const char *sysroot,
+			  const struct darwin_driver_platform **simulator)
 {
-  *simulator = false;
+  *simulator = NULL;
 
   char *path = concat (sysroot, "/SDKSettings.json", NULL);
   FILE *file = fopen (path, "r");
@@ -285,8 +317,13 @@ darwin_read_sdk_settings (const char *sysroot, bool *simulator)
 
   const char *name = strstr (buf, "\"CanonicalName\":\"");
   if (name != NULL)
-    *simulator = startswith (name + strlen ("\"CanonicalName\":\""),
-			     "iphonesimulator");
+    {
+      name += strlen ("\"CanonicalName\":\"");
+      for (const darwin_driver_platform &p : darwin_driver_platforms)
+	if (strcmp (p.environment, "simulator") == 0
+	    && startswith (name, p.sdk))
+	  *simulator = &p;
+    }
 
   const char *version = NULL;
   const char *key = "\"Version\":\"";
@@ -331,11 +368,11 @@ darwin_driver_init (unsigned int *decoded_options_count,
   bool appendM64 = false;
 #endif
   const char *vers_string = NULL;
-  /* The deployment target of an iOS platform, and the option to generate for
-     it.  A -mmacosx-version-min= still sets the macOS level that the specs
-     compare against, but the platform options select the platform.  */
+  /* The deployment target of a platform besides macOS, and the platform.  A
+     -mmacosx-version-min= still sets the macOS level that the specs compare
+     against, but the platform options select the platform.  */
   const char *platform_vers_string = NULL;
-  int platform_opt = 0;
+  const struct darwin_driver_platform *platform = NULL;
   bool seen_version_min = false;
   bool seen_sysroot_p = false;
   const char *isysroot = NULL;
@@ -411,40 +448,6 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  --*decoded_options_count;
 	  break;
 
-	case OPT_mios_version_min_:
-	case OPT_mios_simulator_version_min_:
-	  {
-	    const char *opt_name = ((*decoded_options)[i].opt_index
-				    == OPT_mios_version_min_
-				    ? "-mios-version-min"
-				    : "-mios-simulator-version-min");
-	    const char *checked
-	      = validate_version_min ((*decoded_options)[i].arg, false);
-	    if (checked == NULL)
-	      {
-		warning (0, "%qs is not valid for %qs",
-			 (*decoded_options)[i].arg, opt_name);
-		platform_vers_string = NULL;
-		platform_opt = 0;
-	      }
-	    else
-	      {
-		/* The last platform option wins.  */
-		platform_vers_string = xstrdup (checked);
-		platform_opt = (*decoded_options)[i].opt_index;
-	      }
-	    /* Like -mmacosx-version-min=, put the option to one side and
-	       append the normalized version later.  */
-	    if (*decoded_options_count > i)
-	      memmove (*decoded_options + i,
-		       *decoded_options + i + 1,
-		       ((*decoded_options_count - i - 1)
-			* sizeof (struct cl_decoded_option)));
-	    --i;
-	    --*decoded_options_count;
-	  }
-	  break;
-
 	case OPT__sysroot_:
 	  seen_sysroot_p = true;
 	  sysroot = (*decoded_options)[i].arg;
@@ -473,6 +476,35 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  break;
 
 	default:
+	  if (const darwin_driver_platform *p
+	      = darwin_driver_platform_for_option
+		  ((*decoded_options)[i].opt_index))
+	    {
+	      const char *checked
+		= validate_version_min ((*decoded_options)[i].arg, false);
+	      if (checked == NULL)
+		{
+		  warning (0, "%qs is not valid for %qs",
+			   (*decoded_options)[i].arg, p->option);
+		  platform_vers_string = NULL;
+		  platform = NULL;
+		}
+	      else
+		{
+		  /* The last platform option wins.  */
+		  platform_vers_string = xstrdup (checked);
+		  platform = p;
+		}
+	      /* Like -mmacosx-version-min=, put the option to one side and
+		 append the normalized version later.  */
+	      if (*decoded_options_count > i)
+		memmove (*decoded_options + i,
+			 *decoded_options + i + 1,
+			 ((*decoded_options_count - i - 1)
+			  * sizeof (struct cl_decoded_option)));
+	      --i;
+	      --*decoded_options_count;
+	    }
 	  break;
 	}
     }
@@ -577,48 +609,52 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	}
     }
 
-  /* Like the Apple tools, let IPHONEOS_DEPLOYMENT_TARGET select iOS when the
-     command line names no platform.  This is needed for tools like libtool,
-     that do not pass the compiler flags on to the link step.  A
+  /* Like the Apple tools, let the deployment target in the environment select
+     the platform when the command line names none.  This is needed for tools
+     like libtool, that do not pass the compiler flags on to the link step.  A
      MACOSX_DEPLOYMENT_TARGET in the environment keeps the default macOS.  */
-  if (!platform_opt && !seen_version_min)
+  if (!platform && !seen_version_min)
     {
-      const char *ios_target = getenv ("IPHONEOS_DEPLOYMENT_TARGET");
       const char *macos_target = getenv ("MACOSX_DEPLOYMENT_TARGET");
-      if (ios_target && ios_target[0]
-	  && !(macos_target && macos_target[0]))
-	{
-	  const char *checked = validate_version_min (ios_target, false);
-	  if (checked == NULL)
-	    warning (0, "could not understand version %qs", ios_target);
-	  else
-	    {
-	      platform_vers_string = xstrdup (checked);
-	      platform_opt = OPT_mios_version_min_;
-	    }
-	}
+      if (!(macos_target && macos_target[0]))
+	for (const darwin_driver_platform &p : darwin_driver_platforms)
+	  {
+	    const char *target = p.deploy_env ? getenv (p.deploy_env) : NULL;
+	    if (!target || !target[0])
+	      continue;
+
+	    const char *checked = validate_version_min (target, false);
+	    if (checked == NULL)
+	      warning (0, "could not understand version %qs", target);
+	    else
+	      {
+		platform_vers_string = xstrdup (checked);
+		platform = &p;
+	      }
+	    break;
+	  }
     }
 
-  if (platform_opt)
+  if (platform)
     {
       /* The linker records the version of the SDK next to the deployment
 	 target.  Like Clang, take it from the SDK.  Unlike Clang, the SDK of
-	 the iOS Simulator selects the simulator for -mios-version-min= and
-	 IPHONEOS_DEPLOYMENT_TARGET.  The device platform cannot link against
-	 that SDK anyway, and the tools that link without the compiler options
-	 get the platform from SDKROOT.  */
+	 a simulator selects the simulator for the option of its device
+	 platform and for the environment variable.  The device platform cannot
+	 link against that SDK anyway, and the tools that link without the
+	 compiler options get the platform from SDKROOT.  */
       const char *sdk_dir = isysroot ? isysroot : sysroot;
-      bool simulator = false;
+      const darwin_driver_platform *simulator = NULL;
       const char *sdk_version
 	= sdk_dir ? darwin_read_sdk_settings (sdk_dir, &simulator) : NULL;
-      if (simulator)
-	platform_opt = OPT_mios_simulator_version_min_;
+      if (simulator && strcmp (simulator->os, platform->os) == 0)
+	platform = simulator;
 
       ++*decoded_options_count;
       *decoded_options = XRESIZEVEC (struct cl_decoded_option,
 				     *decoded_options,
 				     *decoded_options_count);
-      generate_option (platform_opt, platform_vers_string, 1, CL_DRIVER,
+      generate_option (platform->opt_index, platform_vers_string, 1, CL_DRIVER,
 		       &(*decoded_options)[*decoded_options_count - 1]);
 
       if (sdk_version != NULL)
@@ -639,7 +675,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
     /* Not set by the User, try to figure it out.  A deployment target of
        another platform says nothing about macOS: use the default of the
        target.  */
-    vers_string = platform_opt ? xstrdup (DEF_MIN_OSX_VERSION)
+    vers_string = platform ? xstrdup (DEF_MIN_OSX_VERSION)
 			       : darwin_default_min_version ();
 
   /* Create and push a cleaned up version, plus the major version for

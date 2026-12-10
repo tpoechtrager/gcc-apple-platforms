@@ -111,7 +111,17 @@ unsigned long current_os_version = 0;
    darwin_macosx_version_min stays the macOS level that decides about the
    features of the system, also for the other platforms.  */
 enum darwin_platform_type darwin_platform = DARWIN_PLATFORM_MACOS;
+const struct darwin_platform_desc *darwin_platform_info = NULL;
 const char *darwin_platform_version_min = NULL;
+
+static const struct darwin_platform_desc darwin_platforms[] = {
+#define DEF_DARWIN_PLATFORM(ID, NUMBER, OS, ENVIRONMENT, OPTION, OPT, VAR, \
+			    DEPLOY_ENV, SDK, MACRO, BUILD_VERSION) \
+  { DARWIN_PLATFORM_##ID, OS, ENVIRONMENT, OPTION, MACRO, BUILD_VERSION, \
+    &VAR },
+#include "darwin-platforms.def"
+#undef DEF_DARWIN_PLATFORM
+};
 
 /* For older linkers we need to emit special sections (marked 'coalesced') for
    for weak or single-definition items.  */
@@ -2458,11 +2468,10 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
   bool for_target;
   if (plat_num < 2)
     for_target = darwin_platform == DARWIN_PLATFORM_MACOS;
-  else if (plat_num == 2)
-    for_target = (darwin_platform == DARWIN_PLATFORM_IOS
-		  || darwin_platform == DARWIN_PLATFORM_IOS_SIMULATOR);
   else
-    for_target = false;
+    for_target = (darwin_platform_info
+		  && strcmp (availability_os[plat_num],
+			     darwin_platform_info->os) == 0);
   if (!for_target)
     return NULL_TREE;
 
@@ -3509,16 +3518,14 @@ darwin_file_start (void)
   if (!version)
     return;
 
-  /* iOS needs the build version directive, there is no equivalent of the
-     macosx_version_min directive for it.  The iOS Simulator has none: the
-     assembler of LLVM warns about the build version directive for
-     iossimulator whatever its target is.  It takes the platform of the object
-     from the version option of the driver, which ASM_MMACOSX_VERSION_MIN_SPEC
-     passes.  */
-  if (darwin_platform == DARWIN_PLATFORM_IOS)
-    directive = "build_version ios, ";
-  else if (darwin_platform == DARWIN_PLATFORM_IOS_SIMULATOR)
-    return;
+  /* The other platforms need the build version directive, there is no
+     equivalent of the macosx_version_min directive for them.  The simulators
+     have none: the assembler of LLVM warns about the build version directive
+     for a simulator whatever its target is.  It takes the platform of the
+     object from the version option of the driver, which
+     ASM_MMACOSX_VERSION_MIN_SPEC passes.  */
+  if (darwin_platform_info)
+    directive = darwin_platform_info->build_version;
 #ifdef HAVE_AS_MMACOSX_VERSION_MIN_OPTION
   else
     {
@@ -3804,15 +3811,16 @@ darwin_override_options (void)
     current_os_version = 1058;
 
   darwin_platform = DARWIN_PLATFORM_MACOS;
+  darwin_platform_info = NULL;
   darwin_platform_version_min = darwin_macosx_version_min;
-  if (darwin_ios_version_min || darwin_ios_simulator_version_min)
-    {
-      darwin_platform = darwin_ios_version_min ? DARWIN_PLATFORM_IOS
-					       : DARWIN_PLATFORM_IOS_SIMULATOR;
-      darwin_platform_version_min = darwin_ios_version_min
-				    ? darwin_ios_version_min
-				    : darwin_ios_simulator_version_min;
-    }
+  for (const darwin_platform_desc &desc : darwin_platforms)
+    if (*desc.version_min)
+      {
+	darwin_platform = desc.platform;
+	darwin_platform_info = &desc;
+	darwin_platform_version_min = *desc.version_min;
+	break;
+      }
 
   /* The OS version in the availability attributes is the one of the
      platform.  */
