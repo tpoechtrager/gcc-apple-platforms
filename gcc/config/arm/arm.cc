@@ -207,13 +207,21 @@ static rtx aapcs_libcall_value (machine_mode);
 static int aapcs_select_return_coproc (const_tree, const_tree);
 
 #ifdef OBJECT_FORMAT_ELF
+#if !TARGET_MACHO
 static void arm_elf_asm_constructor (rtx, int) ATTRIBUTE_UNUSED;
 static void arm_elf_asm_destructor (rtx, int) ATTRIBUTE_UNUSED;
 #endif
+#endif
 static void arm_encode_section_info (tree, rtx, int);
 
+#if !TARGET_MACHO
 static void arm_file_end (void);
+#endif
+#if TARGET_MACHO
+static void arm_darwin_file_start (void);
+#else
 static void arm_file_start (void);
+#endif
 static void arm_insert_attributes (tree, tree *);
 
 static void arm_setup_incoming_varargs (cumulative_args_t,
@@ -398,9 +406,17 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 #define TARGET_INSERT_ATTRIBUTES arm_insert_attributes
 
 #undef TARGET_ASM_FILE_START
+#if TARGET_MACHO
+#define TARGET_ASM_FILE_START arm_darwin_file_start
+#else
 #define TARGET_ASM_FILE_START arm_file_start
+#endif
 #undef TARGET_ASM_FILE_END
+#if TARGET_MACHO
+#define TARGET_ASM_FILE_END darwin_file_end
+#else
 #define TARGET_ASM_FILE_END arm_file_end
+#endif
 
 #undef  TARGET_ASM_ALIGNED_SI_OP
 #define TARGET_ASM_ALIGNED_SI_OP NULL
@@ -21803,6 +21819,46 @@ output_return_instruction (rtx operand, bool really_return, bool reverse,
   return "";
 }
 
+#if TARGET_MACHO
+/* Implement ASM_DECLARE_FUNCTION_NAME for Darwin.  Select the instruction set
+   of the function and output its label.  */
+
+void
+arm_darwin_declare_function_name (FILE *file, const char *name, tree decl)
+{
+  rtx decl_rtx = XEXP (DECL_RTL (decl), 0);
+  if (GET_CODE (decl_rtx) != SYMBOL_REF)
+    name = IDENTIFIER_POINTER (DECL_NAME (decl));
+
+  if (TARGET_THUMB)
+    {
+      fprintf (file, "\t.code\t16\n\t.thumb_func\t");
+      assemble_name (file, name);
+      fputc ('\n', file);
+    }
+  else
+    fprintf (file, "\t.code\t32\n");
+
+  if (! DECL_WEAK (decl)
+      && ((TREE_STATIC (decl) && !TREE_PUBLIC (decl))
+	  || DECL_INITIAL (decl)))
+    machopic_define_symbol (DECL_RTL (decl));
+  if ((TREE_STATIC (decl) && !TREE_PUBLIC (decl))
+      || DECL_INITIAL (decl))
+    (* targetm.encode_section_info) (decl, DECL_RTL (decl), false);
+  ASM_OUTPUT_FUNCTION_LABEL (file, name, decl);
+}
+
+/* Required by darwin.cc.  The linker makes the symbol stubs of ARM Darwin,
+   so none is requested.  */
+
+void
+machopic_output_stub (FILE *, const char *, const char *)
+{
+  gcc_unreachable ();
+}
+
+#else
 /* Output in FILE asm statements needed to declare the NAME of the function
    defined by its DECL node.  */
 
@@ -21840,6 +21896,7 @@ arm_asm_declare_function_name (FILE *file, const char *name, tree decl)
 
   ARM_OUTPUT_FN_UNWIND (file, TRUE);
 }
+#endif
 
 /* Write the function name into the code section, directly preceding
    the function prologue.
@@ -25058,6 +25115,7 @@ arm_assemble_integer (rtx x, unsigned int size, int aligned_p)
   return default_assemble_integer (x, size, aligned_p);
 }
 
+#if !TARGET_MACHO
 static void
 arm_elf_asm_cdtor (rtx symbol, int priority, bool is_ctor)
 {
@@ -25107,6 +25165,7 @@ arm_elf_asm_destructor (rtx symbol, int priority)
 {
   arm_elf_asm_cdtor (symbol, priority, /*is_ctor=*/false);
 }
+#endif
 
 /* A finite state machine takes care of noticing whether or not instructions
    can be conditionally executed, and thus decrease execution time and code
@@ -28669,6 +28728,19 @@ arm_print_asm_arch_directives (FILE *stream, cl_target_option *targ_options)
     }
 }
 
+#if TARGET_MACHO
+/* Implement TARGET_ASM_FILE_START for Darwin.  The assembler of Darwin has no
+   .arch, .fpu or object attributes, so the instruction set and the target
+   are set by the options of the assembler.  */
+
+static void
+arm_darwin_file_start (void)
+{
+  default_file_start ();
+  fputs ("\t.syntax unified\n", asm_out_file);
+  darwin_file_start ();
+}
+#else
 static void
 arm_file_start (void)
 {
@@ -28767,7 +28839,9 @@ arm_file_start (void)
 
   default_file_start ();
 }
+#endif
 
+#if !TARGET_MACHO
 static void
 arm_file_end (void)
 {
@@ -28803,6 +28877,7 @@ arm_file_end (void)
 	}
     }
 }
+#endif
 
 /* Symbols in the text segment can be accessed without indirecting via the
    constant pool; it may take an extra binary operation, but this is still

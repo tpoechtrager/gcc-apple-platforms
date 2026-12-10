@@ -151,7 +151,7 @@ struct {
 section * darwin_sections[NUM_DARWIN_SECTIONS];
 
 /* While we transition to using in-tests instead of ifdef'd code.  */
-#if !HAVE_lo_sum || DARWIN_ARM64
+#if !HAVE_lo_sum || DARWIN_ARM64 || DARWIN_ARM
 #define gen_macho_high(m,a,b) (a)
 #define gen_macho_low(m,a,b,c) (a)
 #endif
@@ -3571,6 +3571,10 @@ darwin_file_start (void)
     tiny = 0;
   if (count < 2)
     min = 0;
+  /* Loaders before iOS 12 do not know LC_BUILD_VERSION.  The assembler makes
+     LC_VERSION_MIN_IPHONEOS for the version min directive.  */
+  if (darwin_platform == DARWIN_PLATFORM_IOS && count > 0 && maj < 12)
+    directive = "ios_version_min ";
   if (count > 2 && tiny != 0)
     fprintf (asm_out_file, "\t.%s %u, %u, %u\n", directive, maj, min, tiny);
   else if (count > 1)

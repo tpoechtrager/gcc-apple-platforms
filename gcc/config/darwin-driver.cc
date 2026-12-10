@@ -26,6 +26,10 @@ along with GCC; see the file COPYING3.  If not see
 #include "opts.h"
 #include "diagnostic-core.h"
 
+/* The targets that have a single architecture, for which -arch does not
+   select -m32 or -m64.  */
+#define DARWIN_SINGLE_ARCH (DARWIN_ARM64 || DARWIN_ARM)
+
 /* The platforms besides macOS, from darwin-platforms.def.  */
 struct darwin_driver_platform
 {
@@ -429,6 +433,8 @@ darwin_driver_init (unsigned int *decoded_options_count,
   bool seenPPC64 = false;
 #if !DARWIN_ARM64
   bool seenArm64 = false;
+#endif
+#if !DARWIN_SINGLE_ARCH
   bool seenM32 = false;
   bool seenM64 = false;
   bool appendM32 = false;
@@ -471,6 +477,10 @@ darwin_driver_init (unsigned int *decoded_options_count,
 #else
 	    ; /* We accept the option, but don't need to act on it.  */
 #endif
+#if DARWIN_ARM
+	  else if (!strcmp ((*decoded_options)[i].arg, "armv7"))
+	    ; /* We accept the option, but don't need to act on it.  */
+#endif
 	  else
 	    error ("this compiler does not support %qs",
 		   (*decoded_options)[i].arg);
@@ -484,7 +494,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  --i;
 	  --*decoded_options_count;
 	  break;
-#if !DARWIN_ARM64
+#if !DARWIN_SINGLE_ARCH
 	case OPT_m32:
 	  seenM32 = true;
 	  break;
@@ -669,7 +679,12 @@ darwin_driver_init (unsigned int *decoded_options_count,
       if (! seenM64) /* Add -m64 if the User didn't. */
 	appendM64 = true;
     }
-#elif DARWIN_ARM64
+#elif DARWIN_ARM64 || DARWIN_ARM
+#if DARWIN_ARM
+  if (seenArm64)
+    warning (0, "this compiler does not support Arm64"
+		" (%<-arch%> option ignored)");
+#endif
   if (seenPPC || seenPPC64)
     warning (0, "this compiler does not support PowerPC"
 		" (%<-arch%> option ignored)");
@@ -682,7 +697,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
   if (*decoded_options_count <= 1)
     return;
 
-#if !DARWIN_ARM64
+#if !DARWIN_SINGLE_ARCH
   if (appendM32 || appendM64)
     {
       ++*decoded_options_count;
@@ -745,6 +760,20 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	      }
 	  }
     }
+
+#ifdef DARWIN_DEFAULT_PLATFORM_OS
+  /* A target that exists only for one platform besides macOS, such as ARM,
+     uses that platform when nothing else selects one.  */
+  if (!platform && !seen_version_min)
+    for (const darwin_driver_platform &p : darwin_driver_platforms)
+      if (strcmp (p.os, DARWIN_DEFAULT_PLATFORM_OS) == 0
+	  && p.environment[0] == '\0')
+	{
+	  platform_vers_string = xstrdup (DARWIN_DEFAULT_PLATFORM_VERSION);
+	  platform = &p;
+	  break;
+	}
+#endif
 
   if (platform)
     {

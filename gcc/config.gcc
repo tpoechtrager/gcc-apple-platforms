@@ -1454,6 +1454,18 @@ arm-wrs-vxworks7*)
 	target_cpu_cname="generic-armv7-a"
 	need_64bit_hwint=yes
 	;;
+arm*-*-darwin*)
+	# iOS.  Only armv7 and, later, armv7s are supported so far.
+	tm_file="arm/aout.h ${tm_file}"
+	tmake_file="${tmake_file} arm/t-arm arm/t-darwin"
+	# The oldest iOS device with armv7 is the iPhone 3GS, a Cortex-A8.
+	# Like Clang, use the soft-float calling convention with VFPv3
+	# and NEON.
+	with_arch=${with_arch:-armv7-a+simd}
+	with_tune=${with_tune:-cortex-a8}
+	with_float=${with_float:-softfp}
+	with_abi=${with_abi:-apcs-gnu}
+	;;
 arm*-*-freebsd*)                # ARM FreeBSD EABI
 	tm_file="elfos.h ${fbsd_tm_file} arm/elf.h"
 	case $target in

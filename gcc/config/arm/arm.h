@@ -113,6 +113,9 @@ extern tree arm_bf16_ptr_type_node;
 #define SUBTARGET_CPP_SPEC      ""
 #endif
 
+/* Whether the target uses Mach-O.  arm/darwin.h sets it to 1.  */
+#define TARGET_MACHO 0
+
 /* Tree Target Specification.  */
 #define TARGET_ARM_P(flags)    (!TARGET_THUMB_P (flags))
 #define TARGET_THUMB1_P(flags) (TARGET_THUMB_P (flags) && !arm_arch_thumb2)
