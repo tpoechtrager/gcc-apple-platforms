@@ -1055,6 +1055,8 @@ Objective-C and Objective-C++ Dialects}.
 -mone-byte-bool  -msymbol-stubs  -mtarget-linker@r{[}=@r{]}@var{version}
 -mtargetos=@var{os}@var{version}@r{[}-@var{environment}@r{]}
 -mtvos-simulator-version-min=@var{version}  -mtvos-version-min=@var{version}
+-mwatchos-simulator-version-min=@var{version}
+-mwatchos-version-min=@var{version}
 -nodefaultexport  -nodefaultrpaths
 -pagezero_size  -preload  -read_only_relocs
 -sectalign  -sectcreate
@@ -25888,6 +25890,25 @@ the version that Clang defines for it, evaluates the @code{availability}
 attributes for @code{xros} and @code{visionos}, and tells the linker
 @code{xros} (platform 11) and @code{xros-simulator} (platform 12).  An SDK of
 the visionOS Simulator selects the simulator.
+
+@opindex mwatchos-version-min
+@item -mwatchos-version-min=@var{version}
+Generate code for watchOS instead of macOS, and specify that the earliest
+version of watchOS that this executable will run on is @var{version}.  It
+works as @option{-mios-version-min} does, with the macro
+@code{__ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__} in place of
+@code{__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__}, the environment
+variable @env{WATCHOS_DEPLOYMENT_TARGET}, and the @code{availability}
+attributes for @code{watchos}.  The target must be @code{aarch64} Darwin: the
+arm64 ABI of watchOS, not the 32-bit pointers of arm64_32.
+
+@opindex mwatchos-simulator-version-min
+@opindex mwatchsimulator-version-min
+@item -mwatchos-simulator-version-min=@var{version}
+@itemx -mwatchsimulator-version-min=@var{version}
+Like @option{-mwatchos-version-min}, but for the watchOS Simulator.  An SDK of
+the watchOS Simulator selects it for @option{-mwatchos-version-min} and
+@env{WATCHOS_DEPLOYMENT_TARGET}.
 
 @opindex mone-byte-bool
 @item -mone-byte-bool

@@ -1,0 +1,12 @@
+/* Test that the link command names the watchOS platform and the version.  */
+/* { dg-do link } */
+/* { dg-additional-options "-mwatchos-version-min=10 -###" } */
+
+int main (void)
+{
+  return 0;
+}
+
+/* { dg-message "-platform_version watchos 10.0.0 0.0" "watchos" { target *-*-* } 0 } */
+/* { dg-bogus "-macos_version_min|-platform_version (macos|ios)|-macosx_version_min" "other platform" { target *-*-* } 0 } */
+/* { dg-excess-errors "" } */

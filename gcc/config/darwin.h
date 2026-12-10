@@ -327,6 +327,10 @@ extern GTY(()) int darwin_ms_struct;
      mtvos-version-min=*: -platform_version tvos %* " DARWIN_SDK_VERSION "; \
      mtvos-simulator-version-min=*: -platform_version tvos-simulator %* " \
        DARWIN_SDK_VERSION "; \
+     mwatchos-version-min=*: -platform_version watchos %* " \
+       DARWIN_SDK_VERSION "; \
+     mwatchos-simulator-version-min=*: " \
+       "-platform_version watchos-simulator %* " DARWIN_SDK_VERSION "; \
      mxros-version-min=*: -platform_version xros %* " DARWIN_SDK_VERSION "; \
      mxros-simulator-version-min=*: -platform_version xros-simulator %* " \
        DARWIN_SDK_VERSION "; \
@@ -692,6 +696,8 @@ extern GTY(()) int darwin_ms_struct;
    mios-simulator-version-min=*: -mios-simulator-version-min=%* ; \
    mtvos-version-min=*: -mtvos-version-min=%* ; \
    mtvos-simulator-version-min=*: -mtvos-simulator-version-min=%* ; \
+   mwatchos-version-min=*: -mwatchos-version-min=%* ; \
+   mwatchos-simulator-version-min=*: -mwatchos-simulator-version-min=%* ; \
    mxros-version-min=*: -mtargetos=xros%* ; \
    mxros-simulator-version-min=*: -mtargetos=xros%*-simulator ; \
    : " ASM_MACOSX_VERSION_MIN_ARG "} \

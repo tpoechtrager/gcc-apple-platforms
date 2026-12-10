@@ -64,3 +64,14 @@ DEF_DARWIN_PLATFORM (XROS_SIMULATOR, 12, "xros", "simulator",
 		     mxros_simulator_version_min_,
 		     darwin_xros_simulator_version_min,
 		     NULL, "xrsimulator", NULL, NULL)
+DEF_DARWIN_PLATFORM (WATCHOS, 4, "watchos", "", "-mwatchos-version-min",
+		     mwatchos_version_min_, darwin_watchos_version_min,
+		     "WATCHOS_DEPLOYMENT_TARGET", "watchos",
+		     "__ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__",
+		     "build_version watchos, ")
+DEF_DARWIN_PLATFORM (WATCHOS_SIMULATOR, 9, "watchos", "simulator",
+		     "-mwatchos-simulator-version-min",
+		     mwatchos_simulator_version_min_,
+		     darwin_watchos_simulator_version_min,
+		     NULL, "watchsimulator",
+		     "__ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__", NULL)
