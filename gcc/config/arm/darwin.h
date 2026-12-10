@@ -49,6 +49,10 @@ along with GCC; see the file COPYING3.  If not see
 #undef HARD_FRAME_POINTER_REGNUM
 #define HARD_FRAME_POINTER_REGNUM THUMB_HARD_FRAME_POINTER_REGNUM
 
+/* r9 is a scratch register since iOS 3: a function does not save it.  */
+#undef SUBTARGET_CONDITIONAL_REGISTER_USAGE
+#define SUBTARGET_CONDITIONAL_REGISTER_USAGE call_used_regs[9] = 1;
+
 /* Little-endian only.  */
 #undef TARGET_ENDIAN_DEFAULT
 #define TARGET_ENDIAN_DEFAULT 0
