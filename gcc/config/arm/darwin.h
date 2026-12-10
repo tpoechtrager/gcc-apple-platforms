@@ -145,6 +145,13 @@ along with GCC; see the file COPYING3.  If not see
       flag_pic = 0;							\
   } while (0)
 
+/* Darwin has no anchors unless the port supports them, see
+   DARWIN_SECTION_ANCHORS.  The anchors would also be used after the
+   optimize attribute enables -fsection-anchors for a function, as the ARM
+   optimization table does.  */
+#undef TARGET_USE_ANCHORS_FOR_SYMBOL_P
+#define TARGET_USE_ANCHORS_FOR_SYMBOL_P darwin_use_anchors_for_symbol_p
+
 #define SUBTARGET_ENCODE_SECTION_INFO darwin_encode_section_info
 
 #define C_COMMON_OVERRIDE_OPTIONS				\
