@@ -20033,12 +20033,13 @@ arm_emit_call_insn (rtx pat, rtx addr, bool sibcall)
       use_reg (&CALL_INSN_FUNCTION_USAGE (insn), fdpic_reg);
     }
 
-  if (TARGET_AAPCS_BASED)
+  if (TARGET_AAPCS_BASED || TARGET_MACHO)
     {
       /* For AAPCS, IP and CC can be clobbered by veneers inserted by the
-	 linker.  We need to add an IP clobber to allow setting
-	 TARGET_CALL_FUSAGE_CONTAINS_NON_CALLEE_CLOBBERS to true.  A CC clobber
-	 is not needed since it's a fixed register.  */
+	 linker, and so can IP on Darwin, where ld64 makes the stubs and the
+	 shims between ARM and Thumb code.  We need to add an IP clobber to
+	 allow setting TARGET_CALL_FUSAGE_CONTAINS_NON_CALLEE_CLOBBERS to true.
+	 A CC clobber is not needed since it's a fixed register.  */
       rtx *fusage = &CALL_INSN_FUNCTION_USAGE (insn);
       clobber_reg (fusage, gen_rtx_REG (word_mode, IP_REGNUM));
     }
