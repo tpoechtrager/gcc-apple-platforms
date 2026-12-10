@@ -124,6 +124,8 @@ along with GCC; see the file COPYING3.  If not see
 #define SUBTARGET_OVERRIDE_OPTIONS					\
   do {									\
     target_flags &= ~MASK_MACHO_DYNAMIC_NO_PIC;				\
+    if (!global_options_set.x_flag_section_anchors)			\
+      flag_section_anchors = 0;						\
     SUBSUBTARGET_OVERRIDE_OPTIONS;					\
   } while (0)
 
