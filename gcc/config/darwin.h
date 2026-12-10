@@ -324,6 +324,9 @@ extern GTY(()) int darwin_ms_struct;
   "%{mios-version-min=*: -platform_version ios %* " DARWIN_SDK_VERSION "; \
      mios-simulator-version-min=*: -platform_version ios-simulator %* " \
        DARWIN_SDK_VERSION "; \
+     mtvos-version-min=*: -platform_version tvos %* " DARWIN_SDK_VERSION "; \
+     mtvos-simulator-version-min=*: -platform_version tvos-simulator %* " \
+       DARWIN_SDK_VERSION "; \
      :" DARWIN_PLATFORM_ID_MACOS "} "
 
 /* Code built with mdynamic-no-pic does not support PIE/PIC, so  we disallow
@@ -684,6 +687,8 @@ extern GTY(()) int darwin_ms_struct;
 #define ASM_MMACOSX_VERSION_MIN_SPEC \
 "%{mios-version-min=*: -mios-version-min=%* ; \
    mios-simulator-version-min=*: -mios-simulator-version-min=%* ; \
+   mtvos-version-min=*: -mtvos-version-min=%* ; \
+   mtvos-simulator-version-min=*: -mtvos-simulator-version-min=%* ; \
    : " ASM_MACOSX_VERSION_MIN_ARG "} \
    %<asm_macosx_version_min=* "
 

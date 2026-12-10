@@ -44,3 +44,14 @@ DEF_DARWIN_PLATFORM (IOS_SIMULATOR, 7, "ios", "simulator",
 		     darwin_ios_simulator_version_min,
 		     NULL, "iphonesimulator",
 		     "__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__", NULL)
+DEF_DARWIN_PLATFORM (TVOS, 3, "tvos", "", "-mtvos-version-min",
+		     mtvos_version_min_, darwin_tvos_version_min,
+		     "TVOS_DEPLOYMENT_TARGET", "appletvos",
+		     "__ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__",
+		     "build_version tvos, ")
+DEF_DARWIN_PLATFORM (TVOS_SIMULATOR, 8, "tvos", "simulator",
+		     "-mtvos-simulator-version-min",
+		     mtvos_simulator_version_min_,
+		     darwin_tvos_simulator_version_min,
+		     NULL, "appletvsimulator",
+		     "__ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__", NULL)

@@ -89,6 +89,20 @@ mios-simulator-version-min=
 Target RejectNegative Joined Var(darwin_ios_simulator_version_min)
 The earliest iOS Simulator version on which this program will run.
 
+mtvos-version-min=
+Target RejectNegative Joined Var(darwin_tvos_version_min)
+The earliest tvOS version on which this program will run.
+
+mappletvos-version-min=
+Target RejectNegative Joined Alias(mtvos-version-min=)
+
+mtvos-simulator-version-min=
+Target RejectNegative Joined Var(darwin_tvos_simulator_version_min)
+The earliest tvOS Simulator version on which this program will run.
+
+mappletvsimulator-version-min=
+Target RejectNegative Joined Alias(mtvos-simulator-version-min=)
+
 ; Really, only relevant to PowerPC which has a 4 byte bool by default.
 mone-byte-bool
 Target RejectNegative Var(darwin_one_byte_bool)

@@ -616,12 +616,21 @@ darwin_driver_init (unsigned int *decoded_options_count,
   if (!platform && !seen_version_min)
     {
       const char *macos_target = getenv ("MACOSX_DEPLOYMENT_TARGET");
+      const char *env_target = NULL;
       if (!(macos_target && macos_target[0]))
 	for (const darwin_driver_platform &p : darwin_driver_platforms)
 	  {
 	    const char *target = p.deploy_env ? getenv (p.deploy_env) : NULL;
 	    if (!target || !target[0])
 	      continue;
+
+	    /* Like Clang, accept only one of the variables.  */
+	    if (platform)
+	      {
+		error ("conflicting deployment targets, both %qs and %qs are "
+		       "present in environment", env_target, target);
+		break;
+	      }
 
 	    const char *checked = validate_version_min (target, false);
 	    if (checked == NULL)
@@ -630,8 +639,8 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	      {
 		platform_vers_string = xstrdup (checked);
 		platform = &p;
+		env_target = target;
 	      }
-	    break;
 	  }
     }
 
