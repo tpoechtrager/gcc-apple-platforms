@@ -8344,7 +8344,8 @@ arm_machopic_load_address (rtx orig, rtx reg)
 
 /* Split machopic_load_pcrel with OPERANDS.  The label of the addition that
    the offset is relative to must exist only once, so it is made here, after
-   the passes that duplicate instructions.  */
+   the passes that duplicate instructions.  Without movt, the offset is in the
+   constant pool.  */
 
 void
 arm_split_machopic_load_pcrel (rtx operands[])
@@ -8353,8 +8354,21 @@ arm_split_machopic_load_pcrel (rtx operands[])
   rtx labelno = GEN_INT (pic_labelno++);
   rtx pc_offset = GEN_INT (TARGET_ARM ? 8 : 4);
 
-  emit_insn (gen_machopic_movw (reg, operands[1], labelno, pc_offset));
-  emit_insn (gen_machopic_movt (reg, reg, operands[1], labelno, pc_offset));
+  if (TARGET_HAVE_MOVT)
+    {
+      emit_insn (gen_machopic_movw (reg, operands[1], labelno, pc_offset));
+      emit_insn (gen_machopic_movt (reg, reg, operands[1], labelno, pc_offset));
+    }
+  else
+    {
+      rtx label = gen_rtx_UNSPEC (Pmode, gen_rtvec (1, labelno),
+				  UNSPEC_PIC_LABEL);
+      label = plus_constant (Pmode, gen_rtx_CONST (VOIDmode, label),
+			     INTVAL (pc_offset));
+      rtx offset = gen_rtx_UNSPEC (Pmode, gen_rtvec (2, operands[1], label),
+				   UNSPEC_SYMBOL_OFFSET);
+      emit_insn (gen_pic_load_addr_32bit (reg, gen_rtx_CONST (Pmode, offset)));
+    }
   if (TARGET_ARM)
     emit_insn (gen_pic_add_dot_plus_eight (reg, reg, labelno));
   else
@@ -8747,8 +8761,7 @@ arm_pic_static_addr (rtx orig, rtx reg)
   gcc_assert (flag_pic);
 
 #if TARGET_MACHO
-  if (TARGET_HAVE_MOVT)
-    return emit_insn (gen_machopic_load_pcrel (reg, orig));
+  return emit_insn (gen_machopic_load_pcrel (reg, orig));
 #endif
 
   bool is_readonly = false;

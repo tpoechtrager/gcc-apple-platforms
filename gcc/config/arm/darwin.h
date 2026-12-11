@@ -212,6 +212,11 @@ along with GCC; see the file COPYING3.  If not see
   extern void sys_icache_invalidate (void *start, size_t len);	\
   sys_icache_invalidate ((beg), (size_t)((end) - (beg)))
 
+/* The constant pool holds the distance from a label to a symbol as their
+   difference.  */
+#undef GOT_PCREL
+#define GOT_PCREL 0
+
 /* ld64 drops the Thumb bit that the assembler adds to the address of a label
    in a table of addresses.  */
 #undef THUMB2_CASESI_PIC

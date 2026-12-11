@@ -23,7 +23,7 @@
 (define_insn_and_split "machopic_load_pcrel"
   [(set (match_operand:SI 0 "s_register_operand" "=r")
 	(unspec:SI [(match_operand:SI 1 "" "X")] UNSPEC_MACHOPIC_PCREL))]
-  "TARGET_MACHO && TARGET_HAVE_MOVT && flag_pic"
+  "TARGET_MACHO && TARGET_32BIT && flag_pic"
   "#"
   "&& reload_completed"
   [(const_int 0)]
