@@ -47,6 +47,12 @@ if { ![string match "*emu*" [target_info name]] } {
     set tests [lsearch -all -inline -not -glob $tests "*/link-*"]
 }
 
+# The tests of the shared runtime libraries for armv6 need the libraries of
+# that target.
+if { ![istarget armv6*-*-darwin*] || [string match "*emu*" [target_info name]] } {
+    set tests [lsearch -all -inline -not -glob $tests "*/armv6-shared-*"]
+}
+
 # Main loop.
 dg-runtest $tests "" $DEFAULT_CXXFLAGS
 
