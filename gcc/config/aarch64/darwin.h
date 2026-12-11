@@ -67,27 +67,30 @@ along with GCC; see the file COPYING3.  If not see
 #define DARWIN_NOPIE_SPEC \
 " %<no-pie %<fno-pie %<fno-PIE "
 
-/* The default CPU of the configuration is the one of the oldest Mac with
-   arm64, which has instructions that older iPhones, Apple TVs and Apple
-   Watches do not.  Like Clang, build for the oldest device that the versions
-   of the platform support, unless the user chooses a CPU or architecture.
-   GCC has no CPU for the A7 that Clang uses for the iOS and tvOS devices, nor
-   for the S9 of watchOS, so use the generic one.  The simulators, which run on
-   a Mac, and visionOS get the A12 as the oldest CPU, as in Clang.  Mac
-   Catalyst keeps the CPU of the Mac.  */
-#define DARWIN_GENERIC_CPU_PLATFORMS \
-  "mios-version-min=*|mtvos-version-min=*|mwatchos-version-min=*"
-#define DARWIN_A12_CPU_PLATFORMS \
+/* The default CPU depends on the platform, and for iOS on the minimum
+   version, as in Clang.  Newer versions of iOS drop the older CPUs: iOS 18
+   does not run on the A7, iOS 26 does not run on the A10.  The devices of
+   tvOS and watchOS get the A7 and the S9 for all versions, and visionOS
+   devices get the A12.  The simulators, which run on a Mac, get the M1.
+   macOS and Mac Catalyst keep the CPU of the Mac, which is the M1.  */
+#define DARWIN_IOS_CPU_PLATFORM \
+  "mios-version-min=*:" \
+  "%:version-compare(>= 26.0 mios-version-min= -mcpu=apple-a12)" \
+  "%:version-compare(>< 18.0 26.0 mios-version-min= -mcpu=apple-a10)" \
+  "%:version-compare(< 18.0 mios-version-min= -mcpu=apple-a7);"
+#define DARWIN_SIMULATOR_CPU_PLATFORMS \
   "mios-simulator-version-min=*|mtvos-simulator-version-min=*|" \
-  "mwatchos-simulator-version-min=*|mxros-version-min=*|" \
-  "mxros-simulator-version-min=*"
+  "mwatchos-simulator-version-min=*|mxros-simulator-version-min=*"
 
 #undef OPTION_DEFAULT_SPECS
 #define OPTION_DEFAULT_SPECS						\
   {"arch", "%{!march=*:%{!mcpu=*:-march=%(VALUE)}}" },			\
   {"cpu",  "%{!march=*:%{!mcpu=*:"					\
-	   "%{" DARWIN_GENERIC_CPU_PLATFORMS ":-mcpu=generic;"		\
-	   DARWIN_A12_CPU_PLATFORMS ":-mcpu=apple-a12;"			\
+	   "%{" DARWIN_IOS_CPU_PLATFORM					\
+	   "mtvos-version-min=*:-mcpu=apple-a7;"			\
+	   "mwatchos-version-min=*:-mcpu=apple-s9;"			\
+	   DARWIN_SIMULATOR_CPU_PLATFORMS ":-mcpu=apple-m1;"		\
+	   "mxros-version-min=*:-mcpu=apple-a12;"			\
 	   ":-mcpu=%(VALUE)}}}" },					\
   CONFIG_TUNE_SPEC
 

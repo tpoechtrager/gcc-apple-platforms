@@ -1,7 +1,7 @@
-/* Test that the tvOS Simulator is built for the A12 or later. */
+/* Test that the tvOS Simulator is built for the M1, as Clang does.  */
 /* { dg-do compile } */
 /* { dg-options "-mtvos-simulator-version-min=15.0" } */
 
 int dummy;
 
-/* { dg-final { scan-assembler "\\.arch armv8.3-a" } } */
+/* { dg-final { scan-assembler "\\.arch armv8.5-a" } } */
