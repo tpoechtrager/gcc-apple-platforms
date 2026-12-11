@@ -342,6 +342,38 @@ maybe_get_sysroot_from_sdkroot ()
   return xstrndup (maybe_sysroot, strlen (maybe_sysroot));
 }
 
+/* Return the version of the SDK in the directory SYSROOT according to its name,
+   such as iPhoneOS11.4.sdk, or NULL, and set *SIMULATOR like
+   darwin_read_sdk_settings.  The SDKs of Xcode 9 and older, which are the ones
+   with 32-bit iOS, have no SDKSettings.json.  */
+
+static const char *
+darwin_sdk_version_from_name (const char *sysroot,
+			      const struct darwin_driver_platform **simulator)
+{
+  size_t len = strlen (sysroot);
+  while (len > 0 && IS_DIR_SEPARATOR (sysroot[len - 1]))
+    len--;
+  if (len < 4 || strncmp (sysroot + len - 4, ".sdk", 4) != 0)
+    return NULL;
+
+  char *path = xstrndup (sysroot, len - 4);
+  const char *name = lbasename (path);
+  const char *start = name + strcspn (name, "0123456789");
+  const char *version = NULL;
+  if (*start != '\0' && start[strspn (start, "0123456789.")] == '\0')
+    {
+      /* The result may be the argument.  */
+      version = validate_version_min (xstrdup (start), false);
+      for (const darwin_driver_platform &p : darwin_driver_platforms)
+	if (strcmp (p.environment, "simulator") == 0
+	    && strncasecmp (name, p.sdk, strlen (p.sdk)) == 0)
+	  *simulator = &p;
+    }
+  free (path);
+  return version;
+}
+
 /* Read the SDKSettings.json of the SDK in the directory SYSROOT.  Return the
    "Version" of the SDK, or NULL if there is none, and set *SIMULATOR to the
    simulator platform whose SDK it is according to the "CanonicalName", such as
@@ -360,7 +392,7 @@ darwin_read_sdk_settings (const char *sysroot,
   FILE *file = fopen (path, "r");
   free (path);
   if (file == NULL)
-    return NULL;
+    return catalyst ? NULL : darwin_sdk_version_from_name (sysroot, simulator);
 
   /* The file of an SDK is a few kilobytes up to some ten kilobytes.  */
   char *buf = XNEWVEC (char, 1 << 20);
