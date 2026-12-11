@@ -1490,7 +1490,11 @@ arm_init_mve_builtins (void)
       arm_init_builtin (fcode, d, "__builtin_mve");
     }
 
-  if (in_lto_p)
+  /* MVE exists only for the M-profile, which has only the AAPCS.  The types
+     of the other ABIs, such as the APCS of Darwin, have the alignment of
+     their modes and not the 64 bits that register_builtin_tuple_types
+     checks.  */
+  if (in_lto_p && TARGET_AAPCS_BASED)
     {
       arm_mve::handle_arm_mve_types_h ();
       /* Under LTO, we cannot know whether
