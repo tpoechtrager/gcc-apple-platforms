@@ -52,6 +52,11 @@ along with GCC; see the file COPYING3.  If not see
 #undef HARD_FRAME_POINTER_REGNUM
 #define HARD_FRAME_POINTER_REGNUM THUMB_HARD_FRAME_POINTER_REGNUM
 
+/* Every function that calls others has a frame record for backtraces, which
+   no option disables, as in Clang.  */
+#undef ARM_FRAME_RECORD
+#define ARM_FRAME_RECORD 1
+
 /* r9 is a scratch register since iOS 3: a function does not save it.  */
 #undef SUBTARGET_CONDITIONAL_REGISTER_USAGE
 #define SUBTARGET_CONDITIONAL_REGISTER_USAGE call_used_regs[9] = 1;

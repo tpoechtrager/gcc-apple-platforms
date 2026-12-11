@@ -9,4 +9,4 @@ void f (void)
 }
 
 /* { dg-final { scan-assembler "\tpush\t\{\[^\}\]*r7" } } */
-/* { dg-final { scan-assembler "\tpush\t\{\[^\}\]*\\yfp\\y" } } */
+/* { dg-final { scan-assembler "\tpush\t\{\[^\}\]*\\yfp\\y|\tstr\tfp, \\\[sp, #-4\\\]!" } } */

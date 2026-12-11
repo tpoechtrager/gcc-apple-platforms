@@ -96,6 +96,7 @@ struct four_ints
 static bool arm_const_not_ok_for_debug_p (rtx);
 static int arm_needs_doubleword_align (machine_mode, const_tree);
 static int arm_compute_static_chain_stack_bytes (void);
+static bool arm_frame_record_p (void);
 static arm_stack_offsets *arm_get_frame_offsets (void);
 static void arm_compute_frame_layout (void);
 static void arm_add_gc_roots (void);
@@ -4446,6 +4447,9 @@ static inline bool reg_needs_saving_p (unsigned reg)
       return true;
 }
 
+/* The registers that a function with a frame record pushes after it.  */
+#define FRAME_RECORD_HIGH_REGS 0x1f00
+
 /* Return 1 if it is possible to return using a single instruction.
    If SIBLING is non-null, this is a test for a return before a sibling
    call.  SIBLING is the call insn, so we can examine its register usage.  */
@@ -4506,6 +4510,11 @@ use_return_insn (int iscond, rtx sibling)
     return 0;
 
   saved_int_regs = offsets->saved_regs_mask;
+
+  /* Nor can the two groups of registers of a function with a frame record be
+     popped at once.  */
+  if (arm_frame_record_p () && (saved_int_regs & FRAME_RECORD_HIGH_REGS))
+    return 0;
 
   /* Unfortunately, the insn
 
@@ -21570,6 +21579,21 @@ arm_compute_static_chain_stack_bytes (void)
   return 0;
 }
 
+/* Return true if the current function has a frame record: the saved frame
+   pointer and, above it, the return address.  The frame pointer points to the
+   saved one.  For this the registers r8 to r12 are pushed after the frame
+   pointer is set, below the others.  */
+
+static bool
+arm_frame_record_p (void)
+{
+  return (ARM_FRAME_RECORD
+	  && frame_pointer_needed
+	  && TARGET_32BIT
+	  && !TARGET_APCS_FRAME
+	  && !IS_INTERRUPT (arm_current_func_type ()));
+}
+
 /* Compute a bit mask of which core registers need to be
    saved on the stack for the current function.
    This is used by arm_compute_frame_layout, which may add extra registers.  */
@@ -21618,6 +21642,9 @@ arm_compute_save_core_reg_mask (void)
 
   if (cfun->machine->lr_save_eliminated)
     save_reg_mask &= ~ (1 << LR_REGNUM);
+
+  if (arm_frame_record_p ())
+    save_reg_mask |= 1 << LR_REGNUM;
 
   /* We may need to push an additional register for use initializing the
      PIC base register.  */
@@ -23325,7 +23352,7 @@ arm_compute_frame_layout (void)
   offsets->frame
     = (offsets->saved_args
        + arm_compute_static_chain_stack_bytes ()
-       + (frame_pointer_needed ? 4 : 0));
+       + (arm_frame_record_p () ? 8 : frame_pointer_needed ? 4 : 0));
 
   if (TARGET_32BIT)
     {
@@ -23472,7 +23499,7 @@ arm_compute_initial_elimination_offset (unsigned int from, unsigned int to)
 	case THUMB_HARD_FRAME_POINTER_REGNUM:
 	  /* ARM mode uses this register as the hard frame pointer if
 	     HARD_FRAME_POINTER_REGNUM says so, as on Darwin.  */
-	  if (TARGET_ARM)
+	  if (TARGET_ARM || arm_frame_record_p ())
 	    return offsets->frame - offsets->saved_args - 4;
 	  return 0;
 
@@ -23500,7 +23527,7 @@ arm_compute_initial_elimination_offset (unsigned int from, unsigned int to)
       switch (to)
 	{
 	case THUMB_HARD_FRAME_POINTER_REGNUM:
-	  if (TARGET_ARM)
+	  if (TARGET_ARM || arm_frame_record_p ())
 	    return offsets->frame - offsets->soft_frame;
 	  return 0;
 
@@ -24173,7 +24200,26 @@ arm_expand_prologue (void)
 	    }
 	}
 
-      if (TARGET_LDRD
+      if (arm_frame_record_p ())
+	{
+	  unsigned long high_mask = live_regs_mask & FRAME_RECORD_HIGH_REGS;
+	  unsigned long low_mask = live_regs_mask & ~high_mask;
+	  unsigned long below_mask
+	    = low_mask & ((1 << HARD_FRAME_POINTER_REGNUM) - 1);
+
+	  insn = emit_multi_reg_push (low_mask, low_mask);
+	  RTX_FRAME_RELATED_P (insn) = 1;
+	  insn = emit_insn (gen_addsi3 (hard_frame_pointer_rtx,
+					stack_pointer_rtx,
+					GEN_INT (4 * bit_count (below_mask))));
+	  RTX_FRAME_RELATED_P (insn) = 1;
+	  if (high_mask)
+	    {
+	      insn = emit_multi_reg_push (high_mask, high_mask);
+	      RTX_FRAME_RELATED_P (insn) = 1;
+	    }
+	}
+      else if (TARGET_LDRD
 	  && current_tune->prefer_ldrd_strd
           && !optimize_function_for_size_p (cfun))
         {
@@ -24200,7 +24246,7 @@ arm_expand_prologue (void)
   if (! IS_VOLATILE (func_type))
     saved_regs += arm_save_coproc_regs ();
 
-  if (frame_pointer_needed && TARGET_ARM)
+  if (frame_pointer_needed && TARGET_ARM && !arm_frame_record_p ())
     {
       /* Create the new frame pointer.  */
       if (TARGET_APCS_FRAME)
@@ -24291,7 +24337,7 @@ arm_expand_prologue (void)
     }
 
 
-  if (frame_pointer_needed && TARGET_THUMB2)
+  if (frame_pointer_needed && TARGET_THUMB2 && !arm_frame_record_p ())
     thumb_set_frame_pointer (offsets);
 
   if (flag_pic && arm_pic_register != INVALID_REGNUM)
@@ -27291,10 +27337,15 @@ arm_init_machine_status (void)
 /* Return an RTX indicating where the return address to the
    calling function can be found.  */
 rtx
-arm_return_addr (int count, rtx frame ATTRIBUTE_UNUSED)
+arm_return_addr (int count, rtx frame)
 {
   if (count != 0)
-    return NULL_RTX;
+    {
+      /* The return address is next to the saved frame pointer.  */
+      if (ARM_FRAME_RECORD && TARGET_32BIT)
+	return gen_frame_mem (Pmode, plus_constant (Pmode, frame, 4));
+      return NULL_RTX;
+    }
 
   return get_hard_reg_initial_val (Pmode, LR_REGNUM);
 }
@@ -27341,6 +27392,11 @@ HOST_WIDE_INT
 thumb_compute_initial_elimination_offset (unsigned int from, unsigned int to)
 {
   arm_stack_offsets *offsets;
+
+  /* As in ARM mode, but FIRST_PARM_OFFSET is 0.  */
+  if (arm_frame_record_p ())
+    return (arm_compute_initial_elimination_offset (from, to)
+	    + (from == ARG_POINTER_REGNUM ? 4 : 0));
 
   offsets = arm_get_frame_offsets ();
 
@@ -28217,8 +28273,11 @@ arm_expand_epilogue (bool really_return)
       else
         {
           /* In Thumb-2 mode, the frame pointer points to the last saved
-             register.  */
-	  amount = offsets->locals_base - offsets->saved_regs;
+	     register, unless there is a frame record.  */
+	  if (arm_frame_record_p ())
+	    amount = offsets->frame - offsets->saved_regs;
+	  else
+	    amount = offsets->locals_base - offsets->saved_regs;
 	  if (amount)
 	    {
 	      insn = emit_insn (gen_addsi3 (hard_frame_pointer_rtx,
@@ -28295,6 +28354,21 @@ arm_expand_epilogue (bool really_return)
                                     stack_pointer_rtx);
     }
 
+  bool use_ldrd = (TARGET_LDRD
+		   && current_tune->prefer_ldrd_strd
+		   && !optimize_function_for_size_p (cfun));
+
+  if (arm_frame_record_p ())
+    {
+      use_ldrd = false;
+      if (saved_regs_mask & FRAME_RECORD_HIGH_REGS)
+	{
+	  arm_emit_multi_reg_pop (saved_regs_mask & FRAME_RECORD_HIGH_REGS);
+	  saved_regs_mask &= ~FRAME_RECORD_HIGH_REGS;
+	  num_regs = bit_count (saved_regs_mask);
+	}
+    }
+
   if (saved_regs_mask)
     {
       rtx insn;
@@ -28352,9 +28426,7 @@ arm_expand_epilogue (bool really_return)
         }
       else
         {
-          if (TARGET_LDRD
-	      && current_tune->prefer_ldrd_strd
-              && !optimize_function_for_size_p (cfun))
+	  if (use_ldrd)
             {
               if (TARGET_THUMB2)
                 thumb2_emit_ldrd_pop (saved_regs_mask);
@@ -29861,7 +29933,9 @@ arm_set_return_address (rtx source, rtx scratch)
     emit_move_insn (gen_rtx_REG (Pmode, LR_REGNUM), source);
   else
     {
-      if (frame_pointer_needed)
+      if (arm_frame_record_p ())
+	addr = plus_constant (Pmode, hard_frame_pointer_rtx, 4);
+      else if (frame_pointer_needed)
 	addr = plus_constant (Pmode, hard_frame_pointer_rtx, -4);
       else
 	{
@@ -29909,7 +29983,13 @@ thumb_set_return_address (rtx source, rtx scratch)
     {
       limit = 1024;
       /* Find the saved regs.  */
-      if (frame_pointer_needed)
+      if (arm_frame_record_p ())
+	{
+	  /* The 4 are subtracted below.  */
+	  delta = 4 + 4;
+	  reg = HARD_FRAME_POINTER_REGNUM;
+	}
+      else if (frame_pointer_needed)
 	{
 	  delta = offsets->soft_frame - offsets->saved_args;
 	  reg = THUMB_HARD_FRAME_POINTER_REGNUM;
@@ -30935,6 +31015,10 @@ arm_frame_pointer_required (void)
   /* If the function receives nonlocal gotos, it needs to save the frame
      pointer in the nonlocal_goto_save_area object.  */
   if (cfun->has_nonlocal_label)
+    return true;
+
+  /* All functions that call others have a frame record.  */
+  if (ARM_FRAME_RECORD && TARGET_32BIT && !crtl->is_leaf)
     return true;
 
   /* The frame pointer is required for non-leaf APCS frames.  */
