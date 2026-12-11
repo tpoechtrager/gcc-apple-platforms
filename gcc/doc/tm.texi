@@ -11312,6 +11312,15 @@ This hook should return @code{true} if the element size should be stored in
 array cookies.  The default is to return @code{false}.
 @end deftypefn
 
+@deftypefn {Target Hook} bool TARGET_CXX_COOKIE_AT_START (void)
+This hook should return @code{true} if the number of elements, and the
+element size if @code{TARGET_CXX_COOKIE_HAS_SIZE} returns @code{true}, are at
+the start of the array cookie, before any padding, and @code{false} if they
+are at its end, before the first element.  It only makes a difference for
+element types that need padding for their alignment.  The default is to return
+@code{false}.
+@end deftypefn
+
 @deftypefn {Target Hook} int TARGET_CXX_IMPORT_EXPORT_CLASS (tree @var{type}, int @var{import_export})
 If defined by a backend this hook allows the decision made to export
 class @var{type} to be overruled.  Upon entry @var{import_export}

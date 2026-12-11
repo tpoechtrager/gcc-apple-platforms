@@ -3000,6 +3000,18 @@ std_placement_new_fn_p (tree alloc_fn)
   return false;
 }
 
+/* Return the offset of the number of elements in an array cookie of
+   COOKIE_SIZE bytes.  */
+
+static tree
+array_cookie_nelts_offset (tree cookie_size)
+{
+  if (!targetm.cxx.cookie_at_start ())
+    return size_binop (MINUS_EXPR, cookie_size, size_in_bytes (sizetype));
+  return (targetm.cxx.cookie_has_size ()
+	  ? size_in_bytes (sizetype) : size_zero_node);
+}
+
 /* For element type ELT_TYPE, return the appropriate type of the heap object
    containing such element(s).  COOKIE_SIZE is the size of cookie in bytes.
    Return
@@ -3626,8 +3638,9 @@ build_new_1 (vec<tree, va_gc> **placement, tree type, tree nelts,
 
       /* Store the number of bytes allocated so that we can know how
 	 many elements to destroy later.  We use the last sizeof
-	 (size_t) bytes to store the number of elements.  */
-      cookie_ptr = size_binop (MINUS_EXPR, cookie_size, size_in_bytes (sizetype));
+	 (size_t) bytes to store the number of elements, unless the target
+	 wants it at the start of the cookie.  */
+      cookie_ptr = array_cookie_nelts_offset (cookie_size);
       cookie_ptr = fold_build_pointer_plus_loc (input_location,
 						alloc_node, cookie_ptr);
       size_ptr_type = build_pointer_type (sizetype);
@@ -5805,8 +5818,14 @@ build_vec_delete (location_t loc, tree base, tree maxindex,
 	  base = TARGET_EXPR_SLOT (base_init);
 	}
       type = strip_array_types (TREE_TYPE (type));
-      cookie_addr = fold_build1_loc (loc, NEGATE_EXPR,
-				 sizetype, TYPE_SIZE_UNIT (sizetype));
+      tree cookie_size = TYPE_SIZE_UNIT (sizetype);
+      if (targetm.cxx.cookie_at_start () && COMPLETE_TYPE_P (type))
+	{
+	  cookie_size = targetm.cxx.get_cookie_size (type);
+	  cookie_size = size_binop (MINUS_EXPR, cookie_size,
+				    array_cookie_nelts_offset (cookie_size));
+	}
+      cookie_addr = fold_build1_loc (loc, NEGATE_EXPR, sizetype, cookie_size);
       cookie_addr = fold_build_pointer_plus (fold_convert (size_ptr_type, base),
 					     cookie_addr);
       maxindex = cp_build_fold_indirect_ref (cookie_addr);

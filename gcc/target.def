@@ -6700,6 +6700,18 @@ array cookies.  The default is to return @code{false}.",
  bool, (void),
  hook_bool_void_false)
 
+/* Returns true if the data of an array cookie is at its start.  */
+DEFHOOK
+(cookie_at_start,
+ "This hook should return @code{true} if the number of elements, and the\n\
+element size if @code{TARGET_CXX_COOKIE_HAS_SIZE} returns @code{true}, are at\n\
+the start of the array cookie, before any padding, and @code{false} if they\n\
+are at its end, before the first element.  It only makes a difference for\n\
+element types that need padding for their alignment.  The default is to return\n\
+@code{false}.",
+ bool, (void),
+ hook_bool_void_false)
+
 /* Allows backends to perform additional processing when
    deciding if a class should be exported or imported.  */
 DEFHOOK

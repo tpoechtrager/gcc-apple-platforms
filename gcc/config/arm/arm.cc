@@ -250,6 +250,7 @@ static tree arm_cxx_guard_type (void);
 static bool arm_cxx_guard_mask_bit (void);
 static tree arm_get_cookie_size (tree);
 static bool arm_cookie_has_size (void);
+static bool arm_cookie_at_start (void);
 static bool arm_cxx_cdtor_returns_this (void);
 static bool arm_cxx_key_method_may_be_inline (void);
 static void arm_cxx_determine_class_data_visibility (tree);
@@ -632,6 +633,9 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 
 #undef TARGET_CXX_COOKIE_HAS_SIZE
 #define TARGET_CXX_COOKIE_HAS_SIZE arm_cookie_has_size
+
+#undef TARGET_CXX_COOKIE_AT_START
+#define TARGET_CXX_COOKIE_AT_START arm_cookie_at_start
 
 #undef TARGET_CXX_CDTOR_RETURNS_THIS
 #define TARGET_CXX_CDTOR_RETURNS_THIS arm_cxx_cdtor_returns_this
@@ -29848,7 +29852,8 @@ arm_cxx_guard_mask_bit (void)
 }
 
 
-/* The EABI specifies that all array cookies are 8 bytes long.  */
+/* The EABI specifies that all array cookies are 8 bytes long.  On Darwin, they
+   are longer if the alignment of the elements demands it.  */
 
 static tree
 arm_get_cookie_size (tree type)
@@ -29858,7 +29863,10 @@ arm_get_cookie_size (tree type)
   if (!TARGET_ARM_CXX_ABI)
     return default_cxx_get_cookie_size (type);
 
-  size = build_int_cst (sizetype, 8);
+  if (TARGET_AAPCS_BASED)
+    size = build_int_cst (sizetype, 8);
+  else
+    size = size_int (MAX (8, TYPE_ALIGN_UNIT (type)));
   return size;
 }
 
@@ -29869,6 +29877,16 @@ static bool
 arm_cookie_has_size (void)
 {
   return TARGET_ARM_CXX_ABI;
+}
+
+
+/* Clang puts the element size and the number of elements at the start of the
+   cookie.  */
+
+static bool
+arm_cookie_at_start (void)
+{
+  return TARGET_ARM_CXX_ABI && !TARGET_AAPCS_BASED;
 }
 
 
