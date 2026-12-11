@@ -187,6 +187,14 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_USE_ANCHORS_FOR_SYMBOL_P
 #define TARGET_USE_ANCHORS_FOR_SYMBOL_P darwin_use_anchors_for_symbol_p
 
+/* __clear_cache of libgcc.  libSystem has the function that does the
+   system call.  */
+#undef CLEAR_INSN_CACHE
+#define CLEAR_INSN_CACHE(beg, end)				\
+  extern void sys_icache_invalidate (void *start, size_t len);	\
+  sys_icache_invalidate ((beg), (size_t)((end) - (beg)))
+
+#undef SUBTARGET_ENCODE_SECTION_INFO
 #define SUBTARGET_ENCODE_SECTION_INFO darwin_encode_section_info
 
 #define C_COMMON_OVERRIDE_OPTIONS				\
