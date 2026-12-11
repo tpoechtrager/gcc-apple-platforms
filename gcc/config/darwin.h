@@ -431,11 +431,13 @@ extern GTY(()) int darwin_ms_struct;
    output from GCC.
 
    FIXME: we should check that the linker supports the option.
-*/
+
+   The option removes the compact unwind information of the objects of Clang,
+   so -mcompact-unwind leaves it out.  */
 
 #define DARWIN_NOCOMPACT_UNWIND \
-"%{!fuse-ld=lld: \
-    %:version-compare(>= 10.6 mmacosx-version-min= -no_compact_unwind)}"
+"%{!mcompact-unwind:%{!fuse-ld=lld: \
+    %:version-compare(>= 10.6 mmacosx-version-min= -no_compact_unwind)}}"
 
 /* In Darwin linker specs we can put -lcrt0.o and ld will search the library
    path for crt0.o or -lcrtx.a and it will search for libcrtx.a.  As for

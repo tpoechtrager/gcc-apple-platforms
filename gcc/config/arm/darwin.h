@@ -173,8 +173,8 @@ along with GCC; see the file COPYING3.  If not see
    makes the compact unwind information of the DWARF tables of GCC.  */
 #undef DARWIN_NOCOMPACT_UNWIND
 #define DARWIN_NOCOMPACT_UNWIND						\
-  "%{!mabi=aapcs16:%{!fuse-ld=lld:					\
-     %:version-compare(>= 10.6 mmacosx-version-min= -no_compact_unwind)}}"
+  "%{!mcompact-unwind:%{!mabi=aapcs16:%{!fuse-ld=lld:			\
+     %:version-compare(>= 10.6 mmacosx-version-min= -no_compact_unwind)}}}"
 
 /* Before iOS 5, the unwinder for SJLJ exceptions is in libgcc_s.1.dylib of the
    system.  */

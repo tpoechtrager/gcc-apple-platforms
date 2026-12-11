@@ -72,6 +72,11 @@ mhidden-static-libstdc++
 Target Var(darwin_hidden_static_libstdcxx) Init(1)
 Link the static libstdc++ hidden into a dylib or bundle.
 
+; The driver passes -no_compact_unwind to ld64, see DARWIN_NOCOMPACT_UNWIND.
+mcompact-unwind
+Target Var(darwin_compact_unwind) Init(0)
+Keep the compact unwind information of the objects at link time.
+
 mkernel
 Target Var(flag_mkernel)
 Generate code for the kernel or loadable kernel extensions.

@@ -1050,7 +1050,7 @@ Objective-C and Objective-C++ Dialects}.
 -force_flat_namespace  -framework @var{name}  -gfull  -gused
 -headerpad_max_install_names  -iframework
 -image_base  -init @var{symbol-name}  -install_name  -keep_private_externs
--matt-stubs  -mconstant-cfstrings  -mdynamic-no-pic
+-matt-stubs  -mcompact-unwind  -mconstant-cfstrings  -mdynamic-no-pic
 -mfix-and-continue  -mhidden-static-libstdc++
 -miphonesimulator-version-min=@var{version}
 -mios-simulator-version-min=@var{version}
@@ -25807,6 +25807,24 @@ literals to be laid out as constant CoreFoundation strings.
 Generate code suitable for executables (not shared libraries).  This
 option is incompatible with @option{-fpic}, @option{-fPIC}, @option{-fpie},
 or @option{-fPIE}.
+
+@opindex mcompact-unwind
+@opindex mno-compact-unwind
+@item -mcompact-unwind
+@itemx -mno-compact-unwind
+With @option{-mcompact-unwind}, the driver does not pass
+@option{-no_compact_unwind} to the linker, so that ld64 keeps the compact
+unwind information of the objects.  Objects that Clang made have no other
+unwind information for most of their functions.  Without the compact unwind
+information, a C++ exception that passes through their frames ends in
+@code{std::terminate}.  Clang never passes @option{-no_compact_unwind}, and
+has no such option.
+
+By default, and with @option{-mno-compact-unwind}, the driver passes
+@option{-no_compact_unwind} for macOS 10.6 and later, except for
+@option{-mabi=aapcs16} (armv7k) and with @option{-fuse-ld=lld}.  The option
+was added for the unwinder of Darwin 10 (PR 41260), and the newer unwinders
+have not been tested with it.  The last of the two options wins.
 
 @opindex mfix-and-continue
 @opindex mno-fix-and-continue
