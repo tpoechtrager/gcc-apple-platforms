@@ -7449,7 +7449,9 @@ arm_needs_doubleword_align (machine_mode mode, const_tree type)
   /* Apple's armv7k, like Clang, uses the alignment of the type, also for
      aggregates.  */
   if (TARGET_AAPCS16)
-    return TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) > PARM_BOUNDARY;
+    /* An empty class is not passed, whatever its alignment.  */
+    return (!TYPE_EMPTY_P (type)
+	    && TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) > PARM_BOUNDARY);
 
   /* Scalar and vector types: Use natural alignment, i.e. of base type.  */
   if (!AGGREGATE_TYPE_P (type))
