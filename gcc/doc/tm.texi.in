@@ -7294,6 +7294,8 @@ floating-point support; they are not included in this mechanism.
 
 @hook TARGET_CXX_KEY_METHOD_MAY_BE_INLINE
 
+@hook TARGET_CXX_LAYOUT_POD_IS_CXX11
+
 @hook TARGET_CXX_DETERMINE_CLASS_DATA_VISIBILITY
 
 @hook TARGET_CXX_CLASS_DATA_ALWAYS_COMDAT

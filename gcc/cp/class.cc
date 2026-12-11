@@ -6648,6 +6648,20 @@ check_bases_and_members (tree t)
      declared special member functions (CLASSTYPE_LAZY_*), which are handled
      in lazily_declare_fn later on.  */
   propagate_class_warmth_attribute (t);
+
+  /* The target may use the C++11 rules of POD for the layout, which no
+     longer allow a derived class to use the tail padding of T if T is
+     trivial and has standard layout.  This tests the flags, as the
+     implicitly declared functions are not declared yet.  */
+  if (targetm.cxx.layout_pod_is_cxx11 ())
+    CLASSTYPE_NON_LAYOUT_POD_P (t)
+      = (CLASSTYPE_NON_STD_LAYOUT (t)
+	 || TYPE_HAS_COMPLEX_DFLT (t)
+	 || TYPE_HAS_COMPLEX_COPY_CTOR (t)
+	 || TYPE_HAS_COMPLEX_COPY_ASSIGN (t)
+	 || TYPE_HAS_COMPLEX_MOVE_CTOR (t)
+	 || TYPE_HAS_COMPLEX_MOVE_ASSIGN (t)
+	 || TYPE_HAS_NONTRIVIAL_DESTRUCTOR (t));
 }
 
 /* If T needs a pointer to its virtual function table, set TYPE_VFIELD

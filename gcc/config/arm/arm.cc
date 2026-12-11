@@ -253,6 +253,8 @@ static bool arm_cookie_has_size (void);
 static bool arm_cookie_at_start (void);
 static bool arm_cxx_cdtor_returns_this (void);
 static bool arm_cxx_key_method_may_be_inline (void);
+static bool arm_cxx_layout_pod_is_cxx11 (void);
+static bool arm_is_empty_record (const_tree);
 static void arm_cxx_determine_class_data_visibility (tree);
 static bool arm_cxx_class_data_always_comdat (void);
 static bool arm_cxx_use_aeabi_atexit (void);
@@ -642,6 +644,12 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 
 #undef TARGET_CXX_KEY_METHOD_MAY_BE_INLINE
 #define TARGET_CXX_KEY_METHOD_MAY_BE_INLINE arm_cxx_key_method_may_be_inline
+
+#undef TARGET_CXX_LAYOUT_POD_IS_CXX11
+#define TARGET_CXX_LAYOUT_POD_IS_CXX11 arm_cxx_layout_pod_is_cxx11
+
+#undef TARGET_EMPTY_RECORD_P
+#define TARGET_EMPTY_RECORD_P arm_is_empty_record
 
 #undef TARGET_CXX_USE_AEABI_ATEXIT
 #define TARGET_CXX_USE_AEABI_ATEXIT arm_cxx_use_aeabi_atexit
@@ -30014,7 +30022,25 @@ arm_cxx_cdtor_returns_this (void)
 static bool
 arm_cxx_key_method_may_be_inline (void)
 {
-  return !TARGET_AAPCS_BASED;
+  return !TARGET_AAPCS_BASED && !TARGET_AAPCS16;
+}
+
+/* Implement TARGET_CXX_LAYOUT_POD_IS_CXX11.  Apple's armv7k follows Clang,
+   whose ABI for watchOS uses the C++11 rules of POD.  */
+
+static bool
+arm_cxx_layout_pod_is_cxx11 (void)
+{
+  return TARGET_AAPCS16;
+}
+
+/* Implement TARGET_EMPTY_RECORD_P.  An empty class is not passed on armv7k,
+   unlike on the other 32-bit Darwin targets.  */
+
+static bool
+arm_is_empty_record (const_tree type)
+{
+  return TARGET_AAPCS16 && default_is_empty_record (type);
 }
 
 static void

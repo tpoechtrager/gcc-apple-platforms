@@ -6749,6 +6749,16 @@ method.  The default is to return @code{true}.",
  hook_bool_void_true)
 
 DEFHOOK
+(layout_pod_is_cxx11,
+ "This hook returns true if a class is POD for the purpose of layout, which\n\
+decides whether the tail padding of a base class is reused, when it is POD\n\
+according to the rules of C++11 (a trivial class with standard layout).  The\n\
+Itanium C++ ABI uses the rules of C++03 (an aggregate with POD members).\n\
+The default is to return @code{false}.",
+ bool, (void),
+ hook_bool_void_false)
+
+DEFHOOK
 (determine_class_data_visibility,
 "@var{decl} is a virtual table, virtual table table, typeinfo object,\n\
 or other similar implicit class data object that will be emitted with\n\
