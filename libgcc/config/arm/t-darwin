@@ -21,6 +21,10 @@ LIB2ADD += $(srcdir)/config/arm/fp16.c $(srcdir)/config/arm/darwin-fp16.c
 # personality routine of C is needed here.
 LIB2ADDEH = $(srcdir)/unwind-c.c
 
+# Trampolines for nested functions, a table of finished trampolines.
+LIB2ADDEH += $(srcdir)/config/arm/heap-trampoline.c
+LIB2ADDEHSHARED += $(srcdir)/config/arm/heap-trampoline.c
+
 # libgcc_s.1.dylib reexports the DWARF unwinder functions that macOS has
 # and iOS lacks.
 BUILD_LIBGCCS1 = NO
@@ -36,4 +40,11 @@ LIBGCC2_DEBUG_CFLAGS = -g0
 ifneq ($(enable_shared),yes)
 emutls_s.o: emutls.o
 	cp emutls.o $@
+endif
+
+# libheapt_w.a is made of heap-trampoline_s.o, which only a shared libgcc
+# builds.  A static libgcc has the same object in heap-trampoline.o.
+ifneq ($(enable_shared),yes)
+heap-trampoline_s.o: heap-trampoline.o
+	cp heap-trampoline.o $@
 endif

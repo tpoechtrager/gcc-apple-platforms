@@ -1242,10 +1242,11 @@ aarch64*-*-darwin2*)
   tm_defines="$tm_defines HEAP_TRAMPOLINES_INIT=1"
   ;;
 arm*-*-darwin*)
-  # iOS does not run code from the heap either, and trampolines are not
-  # supported (see arm_trampoline_init), whatever the version of Darwin.
+  # iOS does not run code from the stack or the heap.  The heap trampolines
+  # are a table of finished trampolines in libgcc, see
+  # libgcc/config/darwin-tramp-table.h.
   tm_defines="$tm_defines STACK_USE_CUMULATIVE_ARGS_INIT=0"
-  tm_defines="$tm_defines HEAP_TRAMPOLINES_INIT=0"
+  tm_defines="$tm_defines HEAP_TRAMPOLINES_INIT=1"
   ;;
 *-*-darwin2*)
   tm_defines="$tm_defines STACK_USE_CUMULATIVE_ARGS_INIT=0"

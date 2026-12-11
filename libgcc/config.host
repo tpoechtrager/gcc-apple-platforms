@@ -579,6 +579,7 @@ arm*-*-phoenix*)
 arm*-*-darwin*)
 	# Mach-O: no ELF startup files and no EABI helpers.  The system
 	# provides the unwinder, see arm/t-darwin.
+	extra_parts="$extra_parts libheapt_w.a"
 	tmake_file="${tmake_file} t-hardfp-sfdf t-hardfp"
 	;;
 arm*-*-eabi* | arm*-*-symbianelf* | arm*-*-rtems*)

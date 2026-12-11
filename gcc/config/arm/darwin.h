@@ -199,9 +199,9 @@ along with GCC; see the file COPYING3.  If not see
 #undef PTRDIFF_TYPE
 #define PTRDIFF_TYPE "int"
 
-/* No trampolines on the heap.  */
+/* Heap trampolines are a table of finished trampolines in libheapt_w.a.  */
 #undef DARWIN_HEAP_T_LIB
-#define DARWIN_HEAP_T_LIB " "
+#define DARWIN_HEAP_T_LIB " -lheapt_w "
 
 /* The specs of arm.h and those of Darwin.  Clang ignores -mdynamic-no-pic when
    it does not apply, so do we.  */
