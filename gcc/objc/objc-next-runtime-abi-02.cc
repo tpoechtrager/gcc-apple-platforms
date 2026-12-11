@@ -50,6 +50,9 @@ along with GCC; see the file COPYING3.  If not see
 #endif  /* OBJCPLUS */
 
 #include "target.h"
+#if TARGET_MACHO
+#include "config/darwin-protos.h"
+#endif
 #include "tree-iterator.h"
 #include "opts.h"
 
@@ -2839,7 +2842,13 @@ generate_v2_protocols (void)
       all_meths.truncate (0);
     }
 
+#if TARGET_MACHO
+  /* Only macOS needs the reference to the Protocol class.  Clang does not
+     reference it on iOS, and dyld cannot resolve it there.  */
+  if (some && darwin_platform == DARWIN_PLATFORM_MACOS)
+#else
   if (some)
+#endif
     {
       /* Make sure we get the Protocol class linked in - reference
 	 it...  */
