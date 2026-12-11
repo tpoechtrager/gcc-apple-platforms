@@ -128,6 +128,30 @@ along with GCC; see the file COPYING3.  If not see
 #undef ENDFILE_SPEC
 #define ENDFILE_SPEC " " TM_DESTRUCTOR
 
+/* The start files of iOS.  From iOS 6 on, programs need none.  */
+#undef DARWIN_CRT1_SPEC
+#define DARWIN_CRT1_SPEC						\
+  "%:version-compare(< 3.1 mios-version-min= -lcrt1.o)			\
+   %:version-compare(>< 3.1 6.0 mios-version-min= -lcrt1.3.1.o)		\
+   %{fgnu-tm: -lcrttms.o}"
+
+#undef DARWIN_CRT3_SPEC
+#define DARWIN_CRT3_SPEC ""
+
+#undef DARWIN_DYLIB1_SPEC
+#define DARWIN_DYLIB1_SPEC						\
+  "%:version-compare(< 3.1 mios-version-min= -ldylib1.o)"
+
+#undef DARWIN_BUNDLE1_SPEC
+#define DARWIN_BUNDLE1_SPEC						\
+  "%{!static:%:version-compare(< 3.1 mios-version-min= -lbundle1.o)	\
+	     %{fgnu-tm: -lcrttms.o}}"
+
+/* Before iOS 5, the unwinder for SJLJ exceptions is in libgcc_s.1.dylib of the
+   system.  */
+#undef LIB_SPEC
+#define LIB_SPEC							\
+  "%{!static:-lSystem %:version-compare(< 5.0 mios-version-min= -lgcc_s.1)}"
 
 /* Darwin binds locally for PIC code (the default).  */
 #undef TARGET_BINDS_LOCAL_P
