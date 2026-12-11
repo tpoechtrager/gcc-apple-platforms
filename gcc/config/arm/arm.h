@@ -125,6 +125,12 @@ extern tree arm_bf16_ptr_type_node;
 #define ARM_ORDINARY_BIT_FIELDS 1
 #endif
 
+/* Whether the structures that the APCS returns in r0 are those that Clang
+   returns there.  arm/darwin.h sets it to 1.  */
+#ifndef ARM_APCS_INTEGER_LIKE_AS_CLANG
+#define ARM_APCS_INTEGER_LIKE_AS_CLANG 0
+#endif
+
 /* Whether the target uses Mach-O.  arm/darwin.h sets it to 1.  */
 #define TARGET_MACHO 0
 

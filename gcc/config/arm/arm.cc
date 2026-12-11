@@ -6155,6 +6155,78 @@ arm_apply_result_size (void)
   return size;
 }
 
+/* Return true if TYPE is "integer like" in the sense of the APCS, as Clang
+   (isIntegerLikeType in clang/lib/CodeGen/Targets/ARM.cpp) implements it for
+   the aggregates that are returned in r0: the size is at most one word, a
+   scalar is an integer, a character, a boolean or a pointer (not a
+   floating-point number, a vector, an enumeration or _BitInt), a complex
+   number must have such an element, and a structure or union has fields
+   at offset zero of such types.  A structure has at most one field that is
+   not a bit-field and no field after one that is a bit-field, and a bit-field
+   is checked by its declared type.  Base classes are not fields.  */
+
+static bool
+arm_integer_like_type_p (const_tree type)
+{
+  HOST_WIDE_INT size = int_size_in_bytes (type);
+
+  if (size < 0 || size > UNITS_PER_WORD)
+    return false;
+
+  switch (TREE_CODE (type))
+    {
+    case INTEGER_TYPE:
+    case BOOLEAN_TYPE:
+    case POINTER_TYPE:
+    case NULLPTR_TYPE:
+      return true;
+
+    case COMPLEX_TYPE:
+      return arm_integer_like_type_p (TREE_TYPE (type));
+
+    case RECORD_TYPE:
+    case UNION_TYPE:
+      {
+	bool is_union = TREE_CODE (type) == UNION_TYPE;
+	bool had_field = false;
+
+	for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+	  {
+	    /* The fields of the base classes of C++ are artificial and
+	       unnamed.  */
+	    if (TREE_CODE (field) != FIELD_DECL
+		|| (DECL_ARTIFICIAL (field) && !DECL_NAME (field)))
+	      continue;
+
+	    if (DECL_BIT_FIELD_TYPE (field))
+	      {
+		if (!is_union)
+		  had_field = true;
+		if (!arm_integer_like_type_p (DECL_BIT_FIELD_TYPE (field)))
+		  return false;
+		continue;
+	      }
+
+	    if (!integer_zerop (DECL_FIELD_OFFSET (field))
+		|| !integer_zerop (DECL_FIELD_BIT_OFFSET (field))
+		|| !arm_integer_like_type_p (TREE_TYPE (field)))
+	      return false;
+
+	    if (!is_union)
+	      {
+		if (had_field)
+		  return false;
+		had_field = true;
+	      }
+	  }
+	return true;
+      }
+
+    default:
+      return false;
+    }
+}
+
 /* Decide whether TYPE should be returned in memory (true)
    or in a register (false).  FNTYPE is the type of the function making
    the call.  */
@@ -6226,6 +6298,11 @@ arm_return_in_memory (const_tree type, const_tree fntype)
      we will want to return it via memory and not in a register.  */
   if (size < 0 || size > UNITS_PER_WORD)
     return true;
+
+  /* Clang decides it differently, see arm_integer_like_type_p.  */
+  if (ARM_APCS_INTEGER_LIKE_AS_CLANG
+      && (TREE_CODE (type) == RECORD_TYPE || TREE_CODE (type) == UNION_TYPE))
+    return !arm_integer_like_type_p (type);
 
   if (TREE_CODE (type) == RECORD_TYPE)
     {
