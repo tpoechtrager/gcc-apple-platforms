@@ -14,5 +14,6 @@ f (E e)
 }
 
 // The arguments 7 and 8 are at sp + 12 and sp + 16, after r0 to r3 and three
-// words, and are stored together.
-// { dg-final { scan-assembler "strd\t\[a-z0-9\]+, \[a-z0-9\]+, \\\[sp, #12\\\]" } }
+// words.
+// { dg-final { scan-assembler "str\t\[a-z0-9\]+, \\\[sp, #12\\\]" } }
+// { dg-final { scan-assembler "str\t\[a-z0-9\]+, \\\[sp, #16\\\]" } }

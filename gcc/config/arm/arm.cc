@@ -7281,6 +7281,11 @@ aapcs_layout_arg (CUMULATIVE_ARGS *pcum, machine_mode mode,
 
   pcum->aapcs_arg_processed = true;
 
+  /* An empty class is not passed on armv7k: it takes no register, and the
+     next argument is where it would be without it.  */
+  if (TARGET_AAPCS16 && type && TYPE_EMPTY_P (type))
+    return;
+
   /* Special case: if named is false then we are handling an incoming
      anonymous argument which is on the stack.  */
   if (!named)

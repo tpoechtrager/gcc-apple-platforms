@@ -5,7 +5,7 @@
 
 struct E {};
 
-int
+int __attribute__ ((noinline))
 f (E, int x)
 {
   return x + 1;
