@@ -9543,7 +9543,7 @@
       code = CODE_FOR_arm_casesi_internal;
     else if (TARGET_THUMB1)
       code = CODE_FOR_thumb1_casesi_internal_pic;
-    else if (flag_pic)
+    else if (THUMB2_CASESI_PIC)
       code = CODE_FOR_thumb2_casesi_internal_pic;
     else
       code = CODE_FOR_thumb2_casesi_internal;
@@ -13160,3 +13160,5 @@
 (include "arm-fixed.md")
 ;; M-profile Vector Extension
 (include "mve.md")
+;; Patterns for Darwin
+(include "darwin.md")

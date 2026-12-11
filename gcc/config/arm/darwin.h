@@ -133,16 +133,10 @@ along with GCC; see the file COPYING3.  If not see
 #undef SUBTARGET_OVERRIDE_OPTIONS
 #define SUBTARGET_OVERRIDE_OPTIONS					\
   do {									\
-    bool darwin_pic_set = OPTION_SET_P (flag_pic);			\
     target_flags &= ~MASK_MACHO_DYNAMIC_NO_PIC;				\
     if (!global_options_set.x_flag_section_anchors)			\
       flag_section_anchors = 0;						\
     SUBSUBTARGET_OVERRIDE_OPTIONS;					\
-    /* The driver makes -fPIC the default unless -static is given.	\
-       darwin_override_options turns the absence of the option into	\
-       -fPIC, which is only right for the kernel.  */			\
-    if (!darwin_pic_set)						\
-      flag_pic = 0;							\
   } while (0)
 
 /* Darwin has no anchors unless the port supports them, see
@@ -158,6 +152,16 @@ along with GCC; see the file COPYING3.  If not see
 #define CLEAR_INSN_CACHE(beg, end)				\
   extern void sys_icache_invalidate (void *start, size_t len);	\
   sys_icache_invalidate ((beg), (size_t)((end) - (beg)))
+
+/* The constant pool holds the distance from a label to a symbol as their
+   difference.  */
+#undef GOT_PCREL
+#define GOT_PCREL 0
+
+/* ld64 drops the Thumb bit that the assembler adds to the address of a label
+   in a table of addresses.  */
+#undef THUMB2_CASESI_PIC
+#define THUMB2_CASESI_PIC 1
 
 /* ld64 inserts the branch islands that Thumb code of more than 16 MB needs
    only within a section, so all the code is in __text (the sections for

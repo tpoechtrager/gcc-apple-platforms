@@ -1136,7 +1136,7 @@
 	      (clobber (reg:CC CC_REGNUM))
 	      (clobber (match_scratch:SI 5))
 	      (use (label_ref:SI (match_operand 2 "")))])]
-  "TARGET_THUMB2 && !flag_pic"
+  "TARGET_THUMB2 && !THUMB2_CASESI_PIC"
 {
   operands[4] = gen_rtx_MULT (SImode, operands[0], GEN_INT (4));
   operands[4] = gen_rtx_PLUS (SImode, operands[4],
@@ -1157,7 +1157,7 @@
 	      (clobber (reg:CC CC_REGNUM))
 	      (clobber (match_scratch:SI 4 "=&r"))
 	      (use (label_ref:SI (match_dup 2)))])]
-  "TARGET_THUMB2 && !flag_pic"
+  "TARGET_THUMB2 && !THUMB2_CASESI_PIC"
   "* return thumb2_output_casesi(operands);"
   [(set_attr "conds" "clob")
    (set_attr "length" "16")
@@ -1175,7 +1175,7 @@
 	      (clobber (match_scratch:SI 5))
 	      (clobber (match_scratch:SI 6))
 	      (use (label_ref:SI (match_operand 2 "")))])]
-  "TARGET_THUMB2 && flag_pic"
+  "TARGET_THUMB2 && THUMB2_CASESI_PIC"
 {
   operands[4] = gen_rtx_MULT (SImode, operands[0], GEN_INT (4));
   operands[4] = gen_rtx_PLUS (SImode, operands[4],
@@ -1197,7 +1197,7 @@
 	      (clobber (match_scratch:SI 4 "=&r"))
 	      (clobber (match_scratch:SI 5 "=r"))
 	      (use (label_ref:SI (match_dup 2)))])]
-  "TARGET_THUMB2 && flag_pic"
+  "TARGET_THUMB2 && THUMB2_CASESI_PIC"
   "* return thumb2_output_casesi(operands);"
   [(set_attr "conds" "clob")
    (set_attr "length" "20")

@@ -44,6 +44,7 @@ MD_INCLUDES=	$(srcdir)/config/arm/arm1020e.md \
 		$(srcdir)/config/arm/cortex-m4.md \
 		$(srcdir)/config/arm/cortex-r4f.md \
 		$(srcdir)/config/arm/cortex-r4.md \
+		$(srcdir)/config/arm/darwin.md \
 		$(srcdir)/config/arm/fa526.md \
 		$(srcdir)/config/arm/fa606te.md \
 		$(srcdir)/config/arm/fa626te.md \
