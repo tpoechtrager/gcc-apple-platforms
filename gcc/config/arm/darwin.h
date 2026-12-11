@@ -39,6 +39,15 @@ along with GCC; see the file COPYING3.  If not see
     darwin_cpp_builtins (pfile);		\
   } while (0)
 
+/* The constant CFString objects of @"..." need the type and the hash table
+   that darwin_init_cfstring_builtins creates.  */
+#undef  SUBTARGET_INIT_BUILTINS
+#define SUBTARGET_INIT_BUILTINS						\
+  arm_builtin_decls[ARM_BUILTIN_CFSTRING]				\
+    = darwin_init_cfstring_builtins ((ARM_BUILTIN_CFSTRING		\
+				      << ARM_BUILTIN_SHIFT)		\
+				     | ARM_BUILTIN_GENERAL)
+
 /* There is no macOS on ARM with this port.  The platform is iOS, and, like
    Clang's, its default deployment target is iOS 6.0: the unwinder for SJLJ
    exceptions is hidden in libSystem for iOS before 5.0, and the linker wants a
@@ -294,3 +303,9 @@ along with GCC; see the file COPYING3.  If not see
 
 /* First available SYMBOL flag bit for use by subtargets.  */
 #define SYMBOL_FLAG_SUBT_DEP (SYMBOL_FLAG_MACH_DEP)
+
+/* ld64 segfaults on the categories of Objective-C objects that GCC emits
+   with -fnext-runtime, unless it does not merge them.  Clang's objects
+   link without this option.  */
+#undef LINK_SPEC
+#define LINK_SPEC DARWIN_LINK_SPEC " -no_objc_category_merging"

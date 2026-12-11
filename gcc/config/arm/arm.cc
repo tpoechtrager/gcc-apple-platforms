@@ -531,6 +531,9 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 #undef TARGET_FUNCTION_VALUE_REGNO_P
 #define TARGET_FUNCTION_VALUE_REGNO_P arm_function_value_regno_p
 
+#undef TARGET_FOLD_BUILTIN
+#define TARGET_FOLD_BUILTIN arm_fold_builtin
+
 #undef TARGET_GIMPLE_FOLD_BUILTIN
 #define TARGET_GIMPLE_FOLD_BUILTIN arm_gimple_fold_builtin
 
@@ -2893,6 +2896,18 @@ arm_init_libfuncs (void)
   if (TARGET_AAPCS_BASED)
     synchronize_libfunc = init_one_libfunc ("__sync_synchronize");
 
+}
+
+/* Implement TARGET_FOLD_BUILTIN.  Only the subtargets add builtins to fold
+   here, such as the CFString builtin of Darwin.  */
+static tree
+arm_fold_builtin (tree fndecl, int n_args, tree *args, bool ignore)
+{
+#ifdef SUBTARGET_FOLD_BUILTIN
+  if (tree res = SUBTARGET_FOLD_BUILTIN (fndecl, n_args, args, ignore))
+    return res;
+#endif
+  return NULL_TREE;
 }
 
 /* Implement TARGET_GIMPLE_FOLD_BUILTIN.  */

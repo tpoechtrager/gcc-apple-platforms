@@ -606,7 +606,7 @@ extern GTY(()) int darwin_ms_struct;
    Note that options taking arguments may appear multiple times on a command
    line with different arguments each time, so put a * after their names so
    all of them get passed.  */
-#define LINK_SPEC \
+#define DARWIN_LINK_SPEC \
    DARWIN_LIBICONV_SPEC \
    DARWIN_HIDE_LIBSTDCXX_SPEC \
    "%:remove-outfile(-ldl) \
@@ -634,6 +634,7 @@ extern GTY(()) int darwin_ms_struct;
    %{fapplication-extension:-application_extension} \
    %{sectalign*} %{sectcreate*} %{sectobjectsymbols*}  %{sectorder*} \
    %{segaddr*} %{segcreate*} %{segprot*} "
+#define LINK_SPEC DARWIN_LINK_SPEC
 
 /* Machine dependent libraries.  */
 
