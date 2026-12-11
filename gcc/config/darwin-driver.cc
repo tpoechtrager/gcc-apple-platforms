@@ -469,6 +469,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
 #if DARWIN_ARM
   const char *arm_march = NULL;
   bool seenArmCpu = false;
+  bool seenArmv7k = false;
 #endif
 #if !DARWIN_SINGLE_ARCH
   bool seenM32 = false;
@@ -520,6 +521,8 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	    arm_march = "armv7-a+simd";
 	  else if (!strcmp ((*decoded_options)[i].arg, "armv7s"))
 	    arm_march = "armv7s";
+	  else if (!strcmp ((*decoded_options)[i].arg, "armv7k"))
+	    seenArmv7k = true;
 #endif
 	  else
 	    error ("this compiler does not support %qs",
@@ -751,6 +754,29 @@ darwin_driver_init (unsigned int *decoded_options_count,
       generate_option (OPT_march_, arm_march, 1, CL_DRIVER,
 		       &(*decoded_options)[*decoded_options_count - 1]);
     }
+
+  /* armv7k is the Cortex-A7 of the Apple Watch with the ABI that Clang calls
+     aapcs16, and the hard-float VFPv4 and NEON.  */
+  if (seenArmv7k)
+    {
+      static const struct { int opt; const char *arg; } armv7k_opts[] = {
+	{ OPT_mabi_, "aapcs16" },
+	{ OPT_mfloat_abi_, "hard" },
+	{ OPT_mfpu_, "neon-vfpv4" },
+	{ OPT_mcpu_, "cortex-a7" }
+      };
+      for (const auto &o : armv7k_opts)
+	{
+	  if (o.opt == OPT_mcpu_ && seenArmCpu)
+	    continue;
+	  ++*decoded_options_count;
+	  *decoded_options = XRESIZEVEC (struct cl_decoded_option,
+					 *decoded_options,
+					 *decoded_options_count);
+	  generate_option (o.opt, o.arg, 1, CL_DRIVER,
+			   &(*decoded_options)[*decoded_options_count - 1]);
+	}
+    }
 #endif
 
   /* If there is nothing else on the command line, do not add sysroot etc.  */
@@ -823,13 +849,23 @@ darwin_driver_init (unsigned int *decoded_options_count,
 
 #ifdef DARWIN_DEFAULT_PLATFORM_OS
   /* A target that exists only for one platform besides macOS, such as ARM,
-     uses that platform when nothing else selects one.  */
+     uses that platform when nothing else selects one.  The only watchOS
+     architecture of 32 bits, -arch armv7k, selects watchOS.  */
+  const char *default_os = DARWIN_DEFAULT_PLATFORM_OS;
+  const char *default_version = DARWIN_DEFAULT_PLATFORM_VERSION;
+#if DARWIN_ARM
+  if (seenArmv7k)
+    {
+      default_os = "watchos";
+      default_version = "2.0";
+    }
+#endif
   if (!platform && !seen_version_min)
     for (const darwin_driver_platform &p : darwin_driver_platforms)
-      if (strcmp (p.os, DARWIN_DEFAULT_PLATFORM_OS) == 0
+      if (strcmp (p.os, default_os) == 0
 	  && p.environment[0] == '\0')
 	{
-	  platform_vers_string = xstrdup (DARWIN_DEFAULT_PLATFORM_VERSION);
+	  platform_vers_string = xstrdup (default_version);
 	  platform = &p;
 	  break;
 	}

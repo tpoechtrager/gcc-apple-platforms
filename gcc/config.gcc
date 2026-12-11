@@ -1483,6 +1483,18 @@ arm*-*-darwin*)
 		with_mode=${with_mode:-arm}
 		tm_defines="$tm_defines DARWIN_DEFAULT_PLATFORM_VERSION=\\\"4.2\\\""
 		;;
+	  armv7k*)
+		# Apple Watch Series 1 to 3, a Cortex-A7 (watchOS).  Clang uses
+		# the hard-float calling convention (AAPCS16) with VFPv4 and
+		# NEON.
+		with_cpu=${with_cpu:-cortex-a7}
+		with_fpu=${with_fpu:-neon-vfpv4}
+		with_float=${with_float:-hard}
+		with_abi=${with_abi:-aapcs16}
+		with_mode=${with_mode:-thumb}
+		tm_defines="$tm_defines DARWIN_DEFAULT_PLATFORM_OS=\\\"watchos\\\""
+		tm_defines="$tm_defines DARWIN_DEFAULT_PLATFORM_VERSION=\\\"2.0\\\""
+		;;
 	  *)
 		# The oldest device with armv7 is the iPhone 3GS, a Cortex-A8.
 		with_arch=${with_arch:-armv7-a+simd}
@@ -4639,7 +4651,7 @@ case "${target}" in
 
 		case "$with_abi" in
 		"" \
-		| apcs-gnu | atpcs | aapcs | aapcs-linux )
+		| apcs-gnu | atpcs | aapcs | aapcs-linux | aapcs16 )
 			#OK
 			;;
 		*)

@@ -23009,7 +23009,17 @@ These @samp{-m} options are defined for the ARM port:
 @opindex mabi
 @item -mabi=@var{name}
 Generate code for the specified ABI@.  Permissible values are: @samp{apcs-gnu},
-@samp{atpcs}, @samp{aapcs} and @samp{aapcs-linux}.
+@samp{atpcs}, @samp{aapcs}, @samp{aapcs-linux} and @samp{aapcs16}.
+
+@samp{aapcs16} is the ABI of Apple's armv7k (watchOS).  It is available for
+Darwin targets only and needs @option{-mfloat-abi=hard}.  Its types and
+structures are laid out as with @samp{apcs-gnu}, except that the types of 8
+bytes have an alignment of 8 bytes, the stack is aligned to 16 bytes and the
+@code{va_list} is a @code{char *}.  Arguments and results are passed as with
+@samp{aapcs} and VFP registers, with these differences: a structure of more
+than 16 bytes that is no homogeneous aggregate is passed by reference, and
+one of up to 16 bytes is returned in @code{r0} to @code{r3}.  Exceptions use
+DWARF unwind tables.
 
 @opindex mapcs-frame
 @opindex mno-apcs-frame
@@ -25729,7 +25739,10 @@ On arm-apple-darwin, @option{-arch armv6}, @option{-arch armv7} and
 @option{-march=armv7-a+simd} and @option{-march=armv7s} unless
 @option{-march} or @option{-mcpu} is given.  The assembler and the linker get
 @samp{armv6} for all variants of ARMv6 and @samp{armv7s} only for
-@option{-march=armv7s}.
+@option{-march=armv7s}.  @option{-arch armv7k}, the architecture of the Apple
+Watch, means @option{-mabi=aapcs16 -mfloat-abi=hard -mfpu=neon-vfpv4} and
+@option{-mcpu=cortex-a7} unless @option{-march} or @option{-mcpu} is given,
+and the platform is watchOS 2.0 unless the command line names another.
 
 @opindex dependency-file
 @item -dependency-file @var{filename}

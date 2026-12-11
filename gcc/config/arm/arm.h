@@ -178,7 +178,17 @@ emission of floating point pcs attributes.  */
 				         ? TARGET_TPCS_LEAF_FRAME \
 				         : TARGET_TPCS_FRAME)
 #define TARGET_AAPCS_BASED \
-    (arm_abi != ARM_ABI_APCS && arm_abi != ARM_ABI_ATPCS)
+    (arm_abi != ARM_ABI_APCS && arm_abi != ARM_ABI_ATPCS \
+     && arm_abi != ARM_ABI_AAPCS16)
+
+/* The ABI of Apple's armv7k (watchOS): the layout rules of the APCS with
+   the alignments of 8 byte types and the stack of the AAPCS, the calling
+   convention of the AAPCS with VFP registers and a few differences.  */
+#define TARGET_AAPCS16 (arm_abi == ARM_ABI_AAPCS16)
+
+/* The calling convention is that of the AAPCS (VFP registers, the
+   co-processor candidates, ...).  */
+#define TARGET_AAPCS_PCS (TARGET_AAPCS_BASED || TARGET_AAPCS16)
 
 #define TARGET_SOFT_TP			(target_thread_pointer == TP_SOFT)
 #define TARGET_HARD_TP			!TARGET_SOFT_TP
@@ -690,13 +700,14 @@ extern const int arm_arch_cde_coproc_bits[];
 #define UNITS_PER_WORD	4
 
 /* True if natural alignment is used for doubleword types.  */
-#define ARM_DOUBLEWORD_ALIGN	TARGET_AAPCS_BASED
+#define ARM_DOUBLEWORD_ALIGN	(TARGET_AAPCS_BASED || TARGET_AAPCS16)
 
 #define DOUBLEWORD_ALIGNMENT 64
 
 #define PARM_BOUNDARY  	32
 
-#define STACK_BOUNDARY  (ARM_DOUBLEWORD_ALIGN ? DOUBLEWORD_ALIGNMENT : 32)
+#define STACK_BOUNDARY \
+  (TARGET_AAPCS16 ? 128 : ARM_DOUBLEWORD_ALIGN ? DOUBLEWORD_ALIGNMENT : 32)
 
 #define PREFERRED_STACK_BOUNDARY \
     (arm_abi == ARM_ABI_ATPCS ? 64 : STACK_BOUNDARY)
@@ -1723,7 +1734,7 @@ typedef struct
    On the ARM, r0-r3 are used to pass args.  */
 #define FUNCTION_ARG_REGNO_P(REGNO)					\
    (IN_RANGE ((REGNO), 0, 3)						\
-    || (TARGET_AAPCS_BASED && TARGET_HARD_FLOAT				\
+    || (TARGET_AAPCS_PCS && TARGET_HARD_FLOAT				\
 	&& IN_RANGE ((REGNO), FIRST_VFP_REGNUM, FIRST_VFP_REGNUM + 15)))
 
 

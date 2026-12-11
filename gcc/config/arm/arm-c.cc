@@ -386,6 +386,14 @@ arm_cpu_builtins (struct cpp_reader* pfile)
 	builtin_define ("__ARM_PCS");
       builtin_define ("__ARM_EABI__");
     }
+  else if (TARGET_AAPCS16)
+    {
+      /* Apple's armv7k: __ARM_ARCH_7K__ is more a name of the ABI than of
+	 the architecture, as in Clang.  */
+      builtin_define ("__ARM_PCS_VFP");
+      builtin_define_with_int_value ("__ARM_ARCH_7K__", 2);
+      builtin_define ("__ARM_DWARF_EH__");
+    }
 
   def_or_undef_macro (pfile, "__FDPIC__", TARGET_FDPIC);
 

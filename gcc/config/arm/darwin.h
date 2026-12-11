@@ -33,9 +33,12 @@ along with GCC; see the file COPYING3.  If not see
 #define TARGET_OS_CPP_BUILTINS()		\
   do {						\
     builtin_define ("__LITTLE_ENDIAN__");	\
-    /* Clang says 4 as well, whatever the alignment of the vectors.  */ \
-    cpp_undef (pfile, "__BIGGEST_ALIGNMENT__");	\
-    builtin_define ("__BIGGEST_ALIGNMENT__=4");	\
+    /* Clang says 4 as well, whatever the alignment of the vectors, and 8 on \
+       armv7k.  */						\
+    cpp_undef (pfile, "__BIGGEST_ALIGNMENT__");		\
+    builtin_define (TARGET_AAPCS16			\
+		    ? "__BIGGEST_ALIGNMENT__=8"		\
+		    : "__BIGGEST_ALIGNMENT__=4");	\
     darwin_cpp_builtins (pfile);		\
   } while (0)
 
@@ -44,7 +47,9 @@ along with GCC; see the file COPYING3.  If not see
    exceptions is hidden in libSystem for iOS before 5.0, and the linker wants a
    crt1.o that the SDK of iOS 11 does not have for iOS before 6.0.  For armv6,
    config.gcc sets the last version that runs on it.  */
+#ifndef DARWIN_DEFAULT_PLATFORM_OS
 #define DARWIN_DEFAULT_PLATFORM_OS "ios"
+#endif
 #ifndef DARWIN_DEFAULT_PLATFORM_VERSION
 #define DARWIN_DEFAULT_PLATFORM_VERSION "6.0"
 #endif
@@ -105,12 +110,14 @@ along with GCC; see the file COPYING3.  If not see
    and "armv6" for all variants of ARMv6.  ARCH_CANONICAL_SPECS makes -march=
    for -mcpu= too.  */
 #define DARWIN_ARCH_SPEC \
-  "%{march=armv7s*:armv7s;march=armv6*:armv6;:armv7}"
+  "%{mabi=aapcs16:armv7k;march=armv7s*:armv7s;march=armv6*:armv6;:armv7}"
 
-/* ARMv6 has only 16-bit Thumb, which is not supported.  */
+/* ARMv6 has only 16-bit Thumb, which is not supported.  The code for armv7k
+   is Thumb-2 by default, as Clang's.  */
 #define DARWIN_MODE_SPECS						\
   "%{!marm:%{!mthumb:							\
-     %{march=armv6*|mcpu=arm11*|mcpu=mpcore*:-marm}}}"
+     %{march=armv6*|mcpu=arm11*|mcpu=mpcore*:-marm;			\
+       mabi=aapcs16:-mthumb}}}"
 
 #undef SUBTARGET_EXTRA_SPECS
 #define SUBTARGET_EXTRA_SPECS					\
@@ -185,7 +192,8 @@ along with GCC; see the file COPYING3.  If not see
 #define FUNCTION_PROFILER(FILE, LABELNO) \
   sorry ("profiling is not supported on this target")
 
-/* iOS on ARM uses SJLJ exceptions, not DWARF unwind tables.  */
+/* iOS on ARM uses SJLJ exceptions, not DWARF unwind tables, but armv7k
+   does (arm_except_unwind_info).  */
 #undef DWARF2_UNWIND_INFO
 #define DWARF2_UNWIND_INFO 0
 
@@ -196,8 +204,9 @@ along with GCC; see the file COPYING3.  If not see
 #undef DEFAULT_SIGNED_CHAR
 #define DEFAULT_SIGNED_CHAR 1
 
+/* Clang's ptrdiff_t is long on armv7k.  */
 #undef PTRDIFF_TYPE
-#define PTRDIFF_TYPE "int"
+#define PTRDIFF_TYPE (TARGET_AAPCS16 ? "long int" : "int")
 
 /* Heap trampolines are a table of finished trampolines in libheapt_w.a.  */
 #undef DARWIN_HEAP_T_LIB

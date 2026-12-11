@@ -3575,6 +3575,9 @@ darwin_file_start (void)
      LC_VERSION_MIN_IPHONEOS for the version min directive.  */
   if (darwin_platform == DARWIN_PLATFORM_IOS && count > 0 && maj < 12)
     directive = "ios_version_min ";
+  /* The same holds for watchOS before 5.  */
+  else if (darwin_platform == DARWIN_PLATFORM_WATCHOS && count > 0 && maj < 5)
+    directive = "watchos_version_min ";
   if (count > 2 && tiny != 0)
     fprintf (asm_out_file, "\t.%s %u, %u, %u\n", directive, maj, min, tiny);
   else if (count > 1)
