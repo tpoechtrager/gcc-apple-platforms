@@ -154,7 +154,8 @@ along with GCC; see the file COPYING3.  If not see
 #undef DARWIN_HEAP_T_LIB
 #define DARWIN_HEAP_T_LIB " "
 
-/* Clang ignores -mdynamic-no-pic when it does not apply, so do we.  */
+/* The specs of arm.h and those of Darwin.  Clang ignores -mdynamic-no-pic when
+   it does not apply, so do we.  */
 #undef DRIVER_SELF_SPECS
 #define DRIVER_SELF_SPECS			\
   ARCH_CPU_CLEANUP_SPECS,			\
@@ -162,7 +163,8 @@ along with GCC; see the file COPYING3.  If not see
   TARGET_MODE_SPECS,				\
   MULTILIB_ARCH_CANONICAL_SPECS,		\
   ARCH_CANONICAL_SPECS,				\
-  "%<mdynamic-no-pic*"
+  "%<mdynamic-no-pic*",				\
+  SUBTARGET_DRIVER_SELF_SPECS
 
 #undef SUBTARGET_OVERRIDE_OPTIONS
 #define SUBTARGET_OVERRIDE_OPTIONS					\
