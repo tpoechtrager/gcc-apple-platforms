@@ -25724,9 +25724,12 @@ generates output for the architecture it was configured for, using its
 usual options to select subarchitecture variants.  The @option{-arch}
 option is accepted for compatibility, but an error is diagnosed if
 @var{name} is inconsistent with GCC's own idea of the target architecture.
-On arm-apple-darwin, @option{-arch armv7s} means @option{-march=armv7s}
-unless @option{-march} or @option{-mcpu} is given, and the assembler and the
-linker get @samp{armv7s} only for @option{-march=armv7s}.
+On arm-apple-darwin, @option{-arch armv6}, @option{-arch armv7} and
+@option{-arch armv7s} mean @option{-march=armv6k+fp},
+@option{-march=armv7-a+simd} and @option{-march=armv7s} unless
+@option{-march} or @option{-mcpu} is given.  The assembler and the linker get
+@samp{armv6} for all variants of ARMv6 and @samp{armv7s} only for
+@option{-march=armv7s}.
 
 @opindex dependency-file
 @item -dependency-file @var{filename}

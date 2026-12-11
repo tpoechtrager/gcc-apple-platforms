@@ -98,9 +98,16 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_DEFAULT
 #define TARGET_DEFAULT (TARGET_ENDIAN_DEFAULT)
 
-/* The system tools call the architecture "armv7", or "armv7s" for
-   -march=armv7s.  Other options for the processor do not change the name.  */
-#define DARWIN_ARCH_SPEC "%{march=armv7s*:armv7s;:armv7}"
+/* The system tools call the architecture "armv7", "armv7s" for -march=armv7s
+   and "armv6" for all variants of ARMv6.  ARCH_CANONICAL_SPECS makes -march=
+   for -mcpu= too.  */
+#define DARWIN_ARCH_SPEC \
+  "%{march=armv7s*:armv7s;march=armv6*:armv6;:armv7}"
+
+/* ARMv6 has only 16-bit Thumb, which is not supported.  */
+#define DARWIN_MODE_SPECS						\
+  "%{!marm:%{!mthumb:							\
+     %{march=armv6*|mcpu=arm11*|mcpu=mpcore*:-marm}}}"
 
 #undef SUBTARGET_EXTRA_SPECS
 #define SUBTARGET_EXTRA_SPECS					\
@@ -175,6 +182,7 @@ along with GCC; see the file COPYING3.  If not see
 #define DRIVER_SELF_SPECS			\
   ARCH_CPU_CLEANUP_SPECS,			\
   MCPU_MTUNE_NATIVE_SPECS,			\
+  DARWIN_MODE_SPECS,				\
   TARGET_MODE_SPECS,				\
   MULTILIB_ARCH_CANONICAL_SPECS,		\
   ARCH_CANONICAL_SPECS,				\

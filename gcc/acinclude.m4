@@ -488,6 +488,9 @@ AC_DEFUN([gcc_GAS_FLAGS],
       aarch64*-*-*)
 	gcc_cv_as_flags="-arch arm64"
 	;;
+      armv6*-*-*)
+	gcc_cv_as_flags="-arch armv6"
+	;;
       arm*-*-*)
 	gcc_cv_as_flags="-arch armv7"
 	;;
