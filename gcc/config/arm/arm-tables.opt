@@ -130,6 +130,9 @@ EnumValue
 Enum(processor_type) String(generic-armv7-a) Value( TARGET_CPU_genericv7a)
 
 EnumValue
+Enum(processor_type) String(swift) Value( TARGET_CPU_swift)
+
+EnumValue
 Enum(processor_type) String(cortex-a5) Value( TARGET_CPU_cortexa5)
 
 EnumValue

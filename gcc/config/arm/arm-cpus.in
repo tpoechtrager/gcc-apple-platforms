@@ -1124,6 +1124,13 @@ begin cpu generic-armv7-a
  costs cortex
 end cpu generic-armv7-a
 
+begin cpu swift
+ tune for cortex-a15
+ tune flags LDSCHED
+ architecture armv7s
+ costs cortex_a15
+end cpu swift
+
 begin cpu cortex-a5
  cname cortexa5
  tune flags LDSCHED

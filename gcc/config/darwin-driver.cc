@@ -469,6 +469,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
 #if DARWIN_ARM
   const char *arm_march = NULL;
   bool seenArmCpu = false;
+  bool seenArmv7s = false;
   bool seenArmv7k = false;
 #endif
 #if !DARWIN_SINGLE_ARCH
@@ -520,7 +521,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  else if (!strcmp ((*decoded_options)[i].arg, "armv7"))
 	    arm_march = "armv7-a+simd";
 	  else if (!strcmp ((*decoded_options)[i].arg, "armv7s"))
-	    arm_march = "armv7s";
+	    seenArmv7s = true;
 	  else if (!strcmp ((*decoded_options)[i].arg, "armv7k"))
 	    seenArmv7k = true;
 #endif
@@ -752,6 +753,18 @@ darwin_driver_init (unsigned int *decoded_options_count,
 				     *decoded_options,
 				     *decoded_options_count);
       generate_option (OPT_march_, arm_march, 1, CL_DRIVER,
+		       &(*decoded_options)[*decoded_options_count - 1]);
+    }
+
+  /* -arch armv7s selects the CPU swift, which has the architecture armv7s and
+     the tuning of the Cortex-A15.  */
+  if (seenArmv7s && !seenArmCpu)
+    {
+      ++*decoded_options_count;
+      *decoded_options = XRESIZEVEC (struct cl_decoded_option,
+				     *decoded_options,
+				     *decoded_options_count);
+      generate_option (OPT_mcpu_, "swift", 1, CL_DRIVER,
 		       &(*decoded_options)[*decoded_options_count - 1]);
     }
 

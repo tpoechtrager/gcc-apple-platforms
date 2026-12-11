@@ -108,9 +108,10 @@ along with GCC; see the file COPYING3.  If not see
 
 /* The system tools call the architecture "armv7", "armv7s" for -march=armv7s
    and "armv6" for all variants of ARMv6.  ARCH_CANONICAL_SPECS makes -march=
-   for -mcpu= too.  */
+   for -mcpu= too.  The CPU swift has the architecture armv7s.  */
 #define DARWIN_ARCH_SPEC \
-  "%{mabi=aapcs16:armv7k;march=armv7s*:armv7s;march=armv6*:armv6;:armv7}"
+  "%{mabi=aapcs16:armv7k;march=armv7s*|mcpu=swift:armv7s;" \
+  "march=armv6*:armv6;:armv7}"
 
 /* ARMv6 has only 16-bit Thumb, which is not supported.  The code for armv7k
    is Thumb-2 by default, as Clang's.  */
