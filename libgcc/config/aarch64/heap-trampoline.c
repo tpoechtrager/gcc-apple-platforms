@@ -3,6 +3,35 @@
 /* libc is required to allocate trampolines.  */
 #ifndef inhibit_libc
 
+/* The platforms other than macOS do not run code made at run time.  They
+   use a table of finished trampolines, see darwin-tramp-table.h.  */
+#if defined (__APPLE__) \
+    && !defined (__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)
+
+#define TRAMP_SLOTS 1024
+#define TRAMP_SLOT_SIZE 16
+#define TRAMP_FIRST 0
+
+/* A slot at address A loads the chain into x16 and the function into x17
+   from the entry at A - 0x4000.  All the slots are one atom with this
+   label.  */
+__asm__ (".section __TEXT,__tramp,regular,pure_instructions\n"
+	 ".p2align 14\n"
+	 ".globl ___gcc_tramp_table\n"
+	 ".private_extern ___gcc_tramp_table\n"
+	 "___gcc_tramp_table:\n"
+	 ".rept 1024\n"
+	 "adr x17, .-16384\n"
+	 "ldp x16, x17, [x17]\n"
+	 "br x17\n"
+	 "brk #1\n"
+	 ".endr\n"
+	 ".text\n");
+
+#include "../darwin-tramp-table.h"
+
+#else /* macOS */
+
 #include <unistd.h>
 #include <sys/mman.h>
 #include <stdint.h>
@@ -184,5 +213,7 @@ __gcc_nested_func_ptr_deleted (void)
       tramp_ctrl_curr = prev;
     }
 }
+
+#endif /* macOS */
 
 #endif /* !inhibit_libc */
