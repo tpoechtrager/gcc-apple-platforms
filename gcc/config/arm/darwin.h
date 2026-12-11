@@ -212,9 +212,9 @@ along with GCC; see the file COPYING3.  If not see
 #undef PTRDIFF_TYPE
 #define PTRDIFF_TYPE "int"
 
-/* No trampolines on the heap.  */
+/* Heap trampolines are a table of finished trampolines in libheapt_w.a.  */
 #undef DARWIN_HEAP_T_LIB
-#define DARWIN_HEAP_T_LIB " "
+#define DARWIN_HEAP_T_LIB " -lheapt_w "
 #undef DARWIN_SME_RT_LIB
 #define DARWIN_SME_RT_LIB " "
 
