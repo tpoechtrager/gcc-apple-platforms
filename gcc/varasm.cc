@@ -6675,6 +6675,13 @@ assemble_alias (tree decl, tree target)
 	  TREE_ASM_WRITTEN (decl) = 1;
 	  return;
 	}
+#  if !defined (ASM_OUTPUT_WEAK_ALIAS)
+      /* ASM_WEAKEN_DECL alone, as on Mach-O, does not make an alias.  */
+      error_at (DECL_SOURCE_LOCATION (decl),
+		"alias definitions not supported in this configuration");
+      TREE_ASM_WRITTEN (decl) = 1;
+      return;
+#  endif
 # endif
       gcc_unreachable ();
     }
