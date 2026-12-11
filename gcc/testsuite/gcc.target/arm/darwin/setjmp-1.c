@@ -1,7 +1,7 @@
 /* Test that the jump buffer gets the address of the receiver with the lowest
    bit set in Thumb mode: code that GCC did not compile jumps there.  */
 /* { dg-do compile } */
-/* { dg-options "-O2 -mthumb" } */
+/* { dg-options "-O2 -mthumb -arch armv7" } */
 
 extern void f (void *);
 

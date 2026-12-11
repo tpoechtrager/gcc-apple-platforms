@@ -3,6 +3,6 @@
    str, which reach down to -255 only.  This ran into an ICE in
    output_move_double.  */
 /* { dg-do compile } */
-/* { dg-options "-mthumb -O1" } */
+/* { dg-options "-mthumb -O1 -arch armv7" } */
 
 #include "../../../gcc.dg/torture/pr61346.c"

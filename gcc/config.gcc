@@ -1469,18 +1469,28 @@ arm-wrs-vxworks7*)
 	need_64bit_hwint=yes
 	;;
 arm*-*-darwin*)
-	# iOS.  Only armv7 and, later, armv7s are supported so far.
+	# iOS.
 	tm_file="arm/aout.h ${tm_file}"
 	tmake_file="${tmake_file} arm/t-arm arm/t-darwin"
-	# The oldest iOS device with armv7 is the iPhone 3GS, a Cortex-A8.
-	# Like Clang, use the soft-float calling convention with VFPv3
-	# and NEON.
-	with_arch=${with_arch:-armv7-a+simd}
-	with_tune=${with_tune:-cortex-a8}
+	# Like Clang, use the soft-float calling convention and compile for
+	# Thumb-2 by default, if the processor has it.
+	case ${target} in
+	  armv6*)
+		# The devices up to the iPhone 3G have an ARM1176JZF-S.
+		with_arch=${with_arch:-armv6k+fp}
+		with_tune=${with_tune:-arm1176jzf-s}
+		with_mode=${with_mode:-arm}
+		tm_defines="$tm_defines DARWIN_DEFAULT_PLATFORM_VERSION=\\\"4.2\\\""
+		;;
+	  *)
+		# The oldest device with armv7 is the iPhone 3GS, a Cortex-A8.
+		with_arch=${with_arch:-armv7-a+simd}
+		with_tune=${with_tune:-cortex-a8}
+		with_mode=${with_mode:-thumb}
+		;;
+	esac
 	with_float=${with_float:-softfp}
 	with_abi=${with_abi:-apcs-gnu}
-	# Clang compiles for Thumb-2 by default.
-	with_mode=${with_mode:-thumb}
 	;;
 arm*-*-freebsd*)                # ARM FreeBSD EABI
 	tm_file="elfos.h ${fbsd_tm_file} arm/elf.h"

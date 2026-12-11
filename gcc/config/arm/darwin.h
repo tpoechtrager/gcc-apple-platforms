@@ -42,9 +42,12 @@ along with GCC; see the file COPYING3.  If not see
 /* There is no macOS on ARM with this port.  The platform is iOS, and, like
    Clang's, its default deployment target is iOS 6.0: the unwinder for SJLJ
    exceptions is hidden in libSystem for iOS before 5.0, and the linker wants a
-   crt1.o that the SDK of iOS 11 does not have for iOS before 6.0.  */
+   crt1.o that the SDK of iOS 11 does not have for iOS before 6.0.  For armv6,
+   config.gcc sets the last version that runs on it.  */
 #define DARWIN_DEFAULT_PLATFORM_OS "ios"
+#ifndef DARWIN_DEFAULT_PLATFORM_VERSION
 #define DARWIN_DEFAULT_PLATFORM_VERSION "6.0"
+#endif
 
 /* r7 is the frame pointer in ARM mode as well as in Thumb mode: the buffer
    of __builtin_setjmp holds it and the SJLJ unwinder of libSystem restores

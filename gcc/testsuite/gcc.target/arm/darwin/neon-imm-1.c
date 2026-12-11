@@ -2,7 +2,7 @@
    loaded with VMVN, which every assembler accepts, not with VMOV and
    an immediate that VMOV cannot take.  */
 /* { dg-do compile } */
-/* { dg-options "-O2 -static -marm" } */
+/* { dg-options "-O2 -static -marm -arch armv7" } */
 
 typedef unsigned int v2si __attribute__ ((vector_size (8)));
 typedef unsigned int v4si __attribute__ ((vector_size (16)));

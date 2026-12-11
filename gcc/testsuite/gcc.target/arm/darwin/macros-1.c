@@ -1,5 +1,6 @@
 /* Test the predefined macros of the target.  */
 /* { dg-do compile } */
+/* { dg-options "-arch armv7 -mios-version-min=6.0" } */
 
 #ifndef __APPLE__
 # error "__APPLE__"

@@ -1,7 +1,7 @@
 /* Test that vector arguments on the stack and spilled vectors are not
    loaded or stored with an alignment hint: the stack is aligned to a word.  */
 /* { dg-do compile } */
-/* { dg-options "-O2 -marm" } */
+/* { dg-options "-O2 -marm -arch armv7" } */
 
 typedef int v4si __attribute__ ((vector_size (16)));
 typedef short v4hi __attribute__ ((vector_size (8)));
