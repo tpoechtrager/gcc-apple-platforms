@@ -20418,6 +20418,27 @@ arm_emit_movpair (rtx dest, rtx src)
    set_unique_reg_note (insn, REG_EQUAL, copy_rtx (src));
  }
 
+/* Output an LDRD or STRD instruction whose template ends the mnemonic with
+   "%?\t%N, ".  Clang's assembler, unlike the GNU one, wants the second
+   register of the pair as well.  */
+static void
+arm_output_ldrd_strd (const char *tmpl, rtx *operands)
+{
+  if (!TARGET_MACHO)
+    {
+      output_asm_insn (tmpl, operands);
+      return;
+    }
+
+  /* TMPL is "ldrd%?\t%N, ...": insert ", %HN" after "%N".  */
+  char buf[64];
+  const char *p = strstr (tmpl, "\t%");
+  gcc_assert (p && ISDIGIT (p[2]) && strlen (tmpl) + 4 < sizeof buf);
+  snprintf (buf, sizeof buf, "%.*s, %%H%c%s", (int) (p + 3 - tmpl), tmpl,
+	    p[2], p + 3);
+  output_asm_insn (buf, operands);
+}
+
 /* Output a move between double words.  It must be REG<-MEM
    or MEM<-REG.  */
 const char *
@@ -20456,7 +20477,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	    {
 	      if (can_ldrd
 		  && !(fix_cm3_ldrd && reg0 == REGNO(XEXP (operands[1], 0))))
-		output_asm_insn ("ldrd%?\t%0, [%m1]", operands);
+		arm_output_ldrd_strd ("ldrd%?\t%0, [%m1]", operands);
 	      else
 		output_asm_insn ("ldmia%?\t%m1, %M0", operands);
 	    }
@@ -20465,14 +20486,14 @@ output_move_double (rtx *operands, bool emit, int *count)
 	case PRE_INC:
 	  gcc_assert (can_ldrd);
 	  if (emit)
-	    output_asm_insn ("ldrd%?\t%0, [%m1, #8]!", operands);
+	    arm_output_ldrd_strd ("ldrd%?\t%0, [%m1, #8]!", operands);
 	  break;
 
 	case PRE_DEC:
 	  if (emit)
 	    {
 	      if (can_ldrd)
-		output_asm_insn ("ldrd%?\t%0, [%m1, #-8]!", operands);
+		arm_output_ldrd_strd ("ldrd%?\t%0, [%m1, #-8]!", operands);
 	      else
 		output_asm_insn ("ldmdb%?\t%m1!, %M0", operands);
 	    }
@@ -20482,7 +20503,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	  if (emit)
 	    {
 	      if (can_ldrd)
-		output_asm_insn ("ldrd%?\t%0, [%m1], #8", operands);
+		arm_output_ldrd_strd ("ldrd%?\t%0, [%m1], #8", operands);
 	      else
 		output_asm_insn ("ldmia%?\t%m1!, %M0", operands);
 	    }
@@ -20491,7 +20512,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	case POST_DEC:
 	  gcc_assert (can_ldrd);
 	  if (emit)
-	    output_asm_insn ("ldrd%?\t%0, [%m1], #-8", operands);
+	    arm_output_ldrd_strd ("ldrd%?\t%0, [%m1], #-8", operands);
 	  break;
 
 	case PRE_MODIFY:
@@ -20513,7 +20534,8 @@ output_move_double (rtx *operands, bool emit, int *count)
 		    {
 		      gcc_assert (can_ldrd);
 		      output_asm_insn ("add%?\t%1, %1, %2", otherops);
-		      output_asm_insn ("ldrd%?\t%0, [%1] @split", otherops);
+		      arm_output_ldrd_strd ("ldrd%?\t%0, [%1] @split",
+					    otherops);
 		    }
 		  if (count)
 		    *count = 2;
@@ -20528,7 +20550,8 @@ output_move_double (rtx *operands, bool emit, int *count)
 			  && INTVAL (otherops[2]) < 256)))
 		    {
 		      if (emit)
-			output_asm_insn ("ldrd%?\t%0, [%1, %2]!", otherops);
+			arm_output_ldrd_strd ("ldrd%?\t%0, [%1, %2]!",
+					      otherops);
 		    }
 		  else
 		    {
@@ -20553,7 +20576,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 		      && INTVAL (otherops[2]) < 256)))
 		{
 		  if (emit)
-		    output_asm_insn ("ldrd%?\t%0, [%1], %2", otherops);
+		    arm_output_ldrd_strd ("ldrd%?\t%0, [%1], %2", otherops);
 		}
 	      else
 		{
@@ -20582,7 +20605,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	  if (emit)
 	    {
 	      if (can_ldrd)
-		output_asm_insn ("ldrd%?\t%0, [%1]", operands);
+		arm_output_ldrd_strd ("ldrd%?\t%0, [%1]", operands);
 	      else
 		output_asm_insn ("ldmia%?\t%1, %M0", operands);
 	    }
@@ -20648,7 +20671,8 @@ output_move_double (rtx *operands, bool emit, int *count)
 			  if (emit)
 			    {
 			      output_asm_insn ("add%?\t%0, %1, %2", otherops);
-			      output_asm_insn ("ldrd%?\t%0, [%1]", operands);
+			      arm_output_ldrd_strd ("ldrd%?\t%0, [%1]",
+						    operands);
 			    }
 			  if (count)
 			    *count = 2;
@@ -20657,7 +20681,8 @@ output_move_double (rtx *operands, bool emit, int *count)
 			{
 			  otherops[0] = operands[0];
 			  if (emit)
-			    output_asm_insn ("ldrd%?\t%0, [%1, %2]", otherops);
+			    arm_output_ldrd_strd ("ldrd%?\t%0, [%1, %2]",
+						  otherops);
 			}
 		      return "";
 		    }
@@ -20688,7 +20713,8 @@ output_move_double (rtx *operands, bool emit, int *count)
 		*count = 2;
 
 	      if (can_ldrd)
-		return "ldrd%?\t%0, [%1]";
+		return (TARGET_MACHO ? "ldrd%?\t%0, %H0, [%1]"
+			: "ldrd%?\t%0, [%1]");
 
 	      return "ldmia%?\t%1, %M0";
 	    }
@@ -20739,7 +20765,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	  if (emit)
 	    {
 	      if (allow_strd)
-		output_asm_insn ("strd%?\t%1, [%m0]", operands);
+		arm_output_ldrd_strd ("strd%?\t%1, [%m0]", operands);
 	      else
 		output_asm_insn ("stm%?\t%m0, %M1", operands);
 	    }
@@ -20748,14 +20774,14 @@ output_move_double (rtx *operands, bool emit, int *count)
         case PRE_INC:
 	  gcc_assert (allow_strd);
 	  if (emit)
-	    output_asm_insn ("strd%?\t%1, [%m0, #8]!", operands);
+	    arm_output_ldrd_strd ("strd%?\t%1, [%m0, #8]!", operands);
 	  break;
 
         case PRE_DEC:
 	  if (emit)
 	    {
 	      if (allow_strd)
-		output_asm_insn ("strd%?\t%1, [%m0, #-8]!", operands);
+		arm_output_ldrd_strd ("strd%?\t%1, [%m0, #-8]!", operands);
 	      else
 		output_asm_insn ("stmdb%?\t%m0!, %M1", operands);
 	    }
@@ -20765,7 +20791,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	  if (emit)
 	    {
 	      if (allow_strd)
-		output_asm_insn ("strd%?\t%1, [%m0], #8", operands);
+		arm_output_ldrd_strd ("strd%?\t%1, [%m0], #8", operands);
 	      else
 		output_asm_insn ("stm%?\t%m0!, %M1", operands);
 	    }
@@ -20774,7 +20800,7 @@ output_move_double (rtx *operands, bool emit, int *count)
         case POST_DEC:
 	  gcc_assert (allow_strd);
 	  if (emit)
-	    output_asm_insn ("strd%?\t%1, [%m0], #-8", operands);
+	    arm_output_ldrd_strd ("strd%?\t%1, [%m0], #-8", operands);
 	  break;
 
 	case PRE_MODIFY:
@@ -20812,12 +20838,12 @@ output_move_double (rtx *operands, bool emit, int *count)
 	  else if (GET_CODE (XEXP (operands[0], 0)) == PRE_MODIFY)
 	    {
 	      if (emit)
-		output_asm_insn ("strd%?\t%0, [%1, %2]!", otherops);
+		arm_output_ldrd_strd ("strd%?\t%0, [%1, %2]!", otherops);
 	    }
 	  else
 	    {
 	      if (emit)
-		output_asm_insn ("strd%?\t%0, [%1], %2", otherops);
+		arm_output_ldrd_strd ("strd%?\t%0, [%1], %2", otherops);
 	    }
 	  break;
 
@@ -20857,7 +20883,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	      otherops[0] = operands[1];
 	      otherops[1] = XEXP (XEXP (operands[0], 0), 0);
 	      if (emit)
-		output_asm_insn ("strd%?\t%0, [%1, %2]", otherops);
+		arm_output_ldrd_strd ("strd%?\t%0, [%1, %2]", otherops);
 	      return "";
 	    }
 	  /* Fall through */
