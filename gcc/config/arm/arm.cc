@@ -29835,7 +29835,7 @@ arm_align_anon_bitfield (void)
 static tree
 arm_cxx_guard_type (void)
 {
-  return TARGET_AAPCS_BASED ? integer_type_node : long_long_integer_type_node;
+  return TARGET_ARM_CXX_ABI ? integer_type_node : long_long_integer_type_node;
 }
 
 
@@ -29844,7 +29844,7 @@ arm_cxx_guard_type (void)
 static bool
 arm_cxx_guard_mask_bit (void)
 {
-  return TARGET_AAPCS_BASED;
+  return TARGET_ARM_CXX_ABI;
 }
 
 
@@ -29855,7 +29855,7 @@ arm_get_cookie_size (tree type)
 {
   tree size;
 
-  if (!TARGET_AAPCS_BASED)
+  if (!TARGET_ARM_CXX_ABI)
     return default_cxx_get_cookie_size (type);
 
   size = build_int_cst (sizetype, 8);
@@ -29868,7 +29868,7 @@ arm_get_cookie_size (tree type)
 static bool
 arm_cookie_has_size (void)
 {
-  return TARGET_AAPCS_BASED;
+  return TARGET_ARM_CXX_ABI;
 }
 
 
@@ -29878,7 +29878,7 @@ arm_cookie_has_size (void)
 static bool
 arm_cxx_cdtor_returns_this (void)
 {
-  return TARGET_AAPCS_BASED;
+  return TARGET_ARM_CXX_ABI;
 }
 
 /* The EABI says that an inline function may never be the key

@@ -87,6 +87,10 @@ along with GCC; see the file COPYING3.  If not see
 #undef ARM_APCS_INTEGER_LIKE_AS_CLANG
 #define ARM_APCS_INTEGER_LIKE_AS_CLANG 1
 
+/* iOS uses the ARM variant of the C++ ABI, although it is not AAPCS.  */
+#undef TARGET_ARM_CXX_ABI
+#define TARGET_ARM_CXX_ABI 1
+
 /* Little-endian only.  */
 #undef TARGET_ENDIAN_DEFAULT
 #define TARGET_ENDIAN_DEFAULT 0

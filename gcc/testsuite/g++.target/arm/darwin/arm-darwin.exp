@@ -1,0 +1,54 @@
+#  Specific tests for ARM Darwin (iOS).
+#  Copyright (C) GNU Toolchain Authors
+#  Based on aarch64-darwin.exp, contributed by Iain Sandoe.
+#
+#  This file is part of GCC.
+#
+#  GCC is free software; you can redistribute it and/or modify it
+#  under the terms of the GNU General Public License as published by
+#  the Free Software Foundation; either version 3, or (at your option)
+#  any later version.
+#
+#  GCC is distributed in the hope that it will be useful, but
+#  WITHOUT ANY WARRANTY; without even the implied warranty of
+#  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+#  General Public License for more details.
+#
+#  You should have received a copy of the GNU General Public License
+#  along with GCC; see the file COPYING3.  If not see
+#  <http://www.gnu.org/licenses/>.  */
+
+# GCC testsuite that uses the `dg.exp' driver.
+
+# Exit immediately if this isn't arm-darwin.
+
+if { ![istarget arm*-*-darwin*] } then {
+  return
+}
+
+# Load support procs.
+load_lib g++-dg.exp
+
+# If a testcase doesn't have special options, use these.
+global DEFAULT_CXXFLAGS
+if ![info exists DEFAULT_CXXFLAGS] then {
+    set DEFAULT_CXXFLAGS " -pedantic-errors"
+}
+
+# Initialize `dg'.
+dg-init
+
+# The tests that run a program need a board that can: they are named emu-*.c.
+set tests [lsort [glob -nocomplain $srcdir/$subdir/*.C]]
+if { ![string match "*emu*" [target_info name]] } {
+    set tests [lsearch -all -inline -not -glob $tests "*/emu-*"]
+} else {
+    # These boards link static programs with their own libraries.
+    set tests [lsearch -all -inline -not -glob $tests "*/link-*"]
+}
+
+# Main loop.
+dg-runtest $tests "" $DEFAULT_CXXFLAGS
+
+# All done.
+dg-finish
