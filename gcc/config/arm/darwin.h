@@ -129,6 +129,11 @@ along with GCC; see the file COPYING3.  If not see
 #define ASM_SHORT "\t.short\t"
 #define ASM_LONG "\t.long\t"
 
+/* Mach-O has no aliases.  */
+#undef SET_ASM_OP
+#undef ASM_OUTPUT_DEF
+#undef ASM_OUTPUT_DEF_FROM_DECLS
+
 #undef ASM_DECLARE_FUNCTION_NAME
 #define ASM_DECLARE_FUNCTION_NAME(STR, NAME, DECL)	\
   arm_darwin_declare_function_name (STR, NAME, DECL)
