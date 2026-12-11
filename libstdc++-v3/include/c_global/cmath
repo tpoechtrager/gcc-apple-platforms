@@ -2166,6 +2166,34 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
   using ::llround;
   using ::llroundf;
   using ::llroundl;
+#else
+  // The configure check found no declarations in <math.h>.  The functions
+  // may still exist in the C library, as on Darwin before 10.7, where
+  // <math.h> declares them only outside of strict ISO mode.  Define the
+  // overloads that the other cases get from <math.h> with the builtins.
+  constexpr long long
+  llrint(double __x)
+  { return __builtin_llrint(__x); }
+
+  constexpr long long
+  llrintf(float __x)
+  { return __builtin_llrintf(__x); }
+
+  constexpr long long
+  llrintl(long double __x)
+  { return __builtin_llrintl(__x); }
+
+  constexpr long long
+  llround(double __x)
+  { return __builtin_llround(__x); }
+
+  constexpr long long
+  llroundf(float __x)
+  { return __builtin_llroundf(__x); }
+
+  constexpr long long
+  llroundl(long double __x)
+  { return __builtin_llroundl(__x); }
 #endif
 
   using ::log1p;
