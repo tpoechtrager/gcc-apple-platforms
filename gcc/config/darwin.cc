@@ -2363,7 +2363,8 @@ version_from_version_array (unsigned vers[3])
   return res;
 }
 
-/* Extract a macOS version from an availability attribute argument.  */
+/* Extract a macOS version from an availability attribute argument.  Return 0
+   if the argument is not a version string.  */
 
 static unsigned long
 os_version_from_avail_value (tree value)
@@ -2375,8 +2376,6 @@ os_version_from_avail_value (tree value)
       if (parse_version (&vers[0], TREE_STRING_POINTER (value)))
 	res = version_from_version_array (&vers[0]);
     }
-  else
-    gcc_unreachable ();
   return res;
 }
 
@@ -2571,6 +2570,13 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
 	case 3:
 	  if (!clause_value)
 	    error_at (input_location, "%<%E=%> requires a value", clause_name);
+	  else if (clause_num == 1
+		   && TREE_CODE (clause_value) == IDENTIFIER_NODE
+		   && strcmp (IDENTIFIER_POINTER (clause_value), "NA") == 0)
+	    /* NA is the SDK token for "not on this platform", as in
+	       CF_ENUM_AVAILABLE (10_7, NA).  Clang reads introduced=NA as
+	       unavailable.  */
+	    unavailable = true;
 	  else
 	    {
 	      unsigned version = os_version_from_avail_value (clause_value);
