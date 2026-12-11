@@ -23103,7 +23103,7 @@ Permissible names are:
 @samp{armv5t}, @samp{armv5te},
 @samp{armv6}, @samp{armv6j}, @samp{armv6k}, @samp{armv6kz}, @samp{armv6t2},
 @samp{armv6z}, @samp{armv6zk},
-@samp{armv7}, @samp{armv7-a}, @samp{armv7ve},
+@samp{armv7}, @samp{armv7-a}, @samp{armv7ve}, @samp{armv7s},
 @samp{armv8-a}, @samp{armv8.1-a}, @samp{armv8.2-a}, @samp{armv8.3-a},
 @samp{armv8.4-a},
 @samp{armv8.5-a},
@@ -23461,6 +23461,14 @@ This also enables Advanced SIMD and floating-point instructions.
 Brain half-precision floating-point instructions.
 This also enables Advanced SIMD and floating-point instructions.
 @end table
+
+@item armv7s
+The ARMv7-A architecture as implemented by the Apple Swift processor, with
+the integer divide instructions, VFPv4 and Advanced SIMD.  It is only
+available on Darwin, where it selects the sub-architecture @samp{armv7s} of
+Mach-O, and the options @option{-mfpu} and @option{-mfloat-abi} can still be
+used.  With @option{-arch armv7s} and no @option{-march} or @option{-mcpu}
+option the compiler uses @option{-march=armv7s}.
 
 @item armv7-r
 @table @samp
@@ -25716,6 +25724,9 @@ generates output for the architecture it was configured for, using its
 usual options to select subarchitecture variants.  The @option{-arch}
 option is accepted for compatibility, but an error is diagnosed if
 @var{name} is inconsistent with GCC's own idea of the target architecture.
+On arm-apple-darwin, @option{-arch armv7s} means @option{-march=armv7s}
+unless @option{-march} or @option{-mcpu} is given, and the assembler and the
+linker get @samp{armv7s} only for @option{-march=armv7s}.
 
 @opindex dependency-file
 @item -dependency-file @var{filename}

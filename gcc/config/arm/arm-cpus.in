@@ -283,6 +283,7 @@ define fgroup ARMv7       ARMv6m thumb2 armv7
 
 define fgroup ARMv7a      ARMv7 notm armv6k
 define fgroup ARMv7ve     ARMv7a adiv tdiv lpae mp sec
+define fgroup ARMv7s      ARMv7a adiv tdiv
 define fgroup ARMv7r      ARMv7a tdiv
 define fgroup ARMv7m      ARMv7 tdiv
 define fgroup ARMv7em     ARMv7m armv7em
@@ -530,6 +531,16 @@ begin arch armv7ve
  option nosimd	    remove ALL_SIMD
  option nofp	    remove ALL_FP
 end arch armv7ve
+
+begin arch armv7s
+ tune for cortex-a15
+ tune flags CO_PROC
+ base 7S
+ profile A
+# Apple Swift: ARMv7-A with divide instructions, VFPv4 and NEON, which are
+# the default here.  There are no extensions for virtualization and LPAE.
+ isa ARMv7s VFPv4 FP_D32 NEON
+end arch armv7s
 
 begin arch armv7-r
  tune for cortex-r4

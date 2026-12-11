@@ -466,6 +466,10 @@ darwin_driver_init (unsigned int *decoded_options_count,
 #if !DARWIN_ARM64
   bool seenArm64 = false;
 #endif
+#if DARWIN_ARM
+  bool seenArmv7s = false;
+  bool seenArmCpu = false;
+#endif
 #if !DARWIN_SINGLE_ARCH
   bool seenM32 = false;
   bool seenM64 = false;
@@ -512,6 +516,8 @@ darwin_driver_init (unsigned int *decoded_options_count,
 #if DARWIN_ARM
 	  else if (!strcmp ((*decoded_options)[i].arg, "armv7"))
 	    ; /* We accept the option, but don't need to act on it.  */
+	  else if (!strcmp ((*decoded_options)[i].arg, "armv7s"))
+	    seenArmv7s = true;
 #endif
 	  else
 	    error ("this compiler does not support %qs",
@@ -526,6 +532,12 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  --i;
 	  --*decoded_options_count;
 	  break;
+#if DARWIN_ARM
+	case OPT_march_:
+	case OPT_mcpu_:
+	  seenArmCpu = true;
+	  break;
+#endif
 #if !DARWIN_SINGLE_ARCH
 	case OPT_m32:
 	  seenM32 = true;
@@ -723,6 +735,20 @@ darwin_driver_init (unsigned int *decoded_options_count,
   if (seenX86 || seenX86_64)
     warning (0, "this compiler does not support x86"
 		" (%<-arch%> option ignored)");
+#endif
+
+#if DARWIN_ARM
+  /* The architecture armv7s is what -arch armv7s means.  The assembler and
+     the linker get the name from the spec for -march=armv7s.  */
+  if (seenArmv7s && !seenArmCpu)
+    {
+      ++*decoded_options_count;
+      *decoded_options = XRESIZEVEC (struct cl_decoded_option,
+				     *decoded_options,
+				     *decoded_options_count);
+      generate_option (OPT_march_, "armv7s", 1, CL_DRIVER,
+		       &(*decoded_options)[*decoded_options_count - 1]);
+    }
 #endif
 
   /* If there is nothing else on the command line, do not add sysroot etc.  */

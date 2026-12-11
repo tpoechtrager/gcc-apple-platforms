@@ -98,8 +98,9 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_DEFAULT
 #define TARGET_DEFAULT (TARGET_ENDIAN_DEFAULT)
 
-/* The system tools call the architecture "armv7".  */
-#define DARWIN_ARCH_SPEC "armv7"
+/* The system tools call the architecture "armv7", or "armv7s" for
+   -march=armv7s.  Other options for the processor do not change the name.  */
+#define DARWIN_ARCH_SPEC "%{march=armv7s*:armv7s;:armv7}"
 
 #undef SUBTARGET_EXTRA_SPECS
 #define SUBTARGET_EXTRA_SPECS					\
