@@ -2441,6 +2441,15 @@ mode, and the alignment of the type is not used unless\n\
  bool, (const_tree field),
  hook_bool_const_tree_true)
 
+/* True if copies of parameters need the alignment of their type.  */
+DEFHOOKPOD
+(overalign_stack_parms,
+ "If this is @code{true}, a parameter whose stack slot has less alignment than\n\
+its type is copied to memory with the alignment of the type, at run time if\n\
+needed.  Set it if functions of the ABI may rely on the alignment of the\n\
+type.  The default is @code{false}.",
+ bool, false)
+
 /* For now this is only an interface to WORDS_BIG_ENDIAN for
    target-independent code like the front ends, need performance testing
    before switching completely to the target hook.  */

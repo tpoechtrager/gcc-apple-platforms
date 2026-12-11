@@ -1556,6 +1556,13 @@ mode, and the alignment of the type is not used unless
 @code{PCC_BITFIELD_TYPE_MATTERS} says so.  The default is @code{true}.
 @end deftypefn
 
+@deftypevr {Target Hook} bool TARGET_OVERALIGN_STACK_PARMS
+If this is @code{true}, a parameter whose stack slot has less alignment than
+its type is copied to memory with the alignment of the type, at run time if
+needed.  Set it if functions of the ABI may rely on the alignment of the
+type.  The default is @code{false}.
+@end deftypevr
+
 @deftypefn {Target Hook} bool TARGET_DECIMAL_FLOAT_SUPPORTED_P (void)
 Returns true if the target supports decimal floating point.
 @end deftypefn
