@@ -1241,6 +1241,12 @@ aarch64*-*-darwin2*)
   # Executable stack is forbidden.
   tm_defines="$tm_defines HEAP_TRAMPOLINES_INIT=1"
   ;;
+arm*-*-darwin*)
+  # iOS does not run code from the heap either, and trampolines are not
+  # supported (see arm_trampoline_init), whatever the version of Darwin.
+  tm_defines="$tm_defines STACK_USE_CUMULATIVE_ARGS_INIT=0"
+  tm_defines="$tm_defines HEAP_TRAMPOLINES_INIT=0"
+  ;;
 *-*-darwin2*)
   tm_defines="$tm_defines STACK_USE_CUMULATIVE_ARGS_INIT=0"
   # Currently, we do this for macOS 11 and above.
