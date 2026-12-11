@@ -1050,7 +1050,8 @@ Objective-C and Objective-C++ Dialects}.
 -headerpad_max_install_names  -iframework
 -image_base  -init @var{symbol-name}  -install_name  -keep_private_externs
 -matt-stubs  -mconstant-cfstrings  -mdynamic-no-pic
--mfix-and-continue  -mios-simulator-version-min=@var{version}
+-mfix-and-continue  -mhidden-static-libstdc++
+-mios-simulator-version-min=@var{version}
 -mios-version-min=@var{version}  -mkernel  -mmacosx-version-min=@var{version}
 -mone-byte-bool  -msymbol-stubs  -mtarget-linker@r{[}=@r{]}@var{version}
 -mtargetos=@var{os}@var{version}@r{[}-@var{environment}@r{]}
@@ -25808,6 +25809,29 @@ Generate code suitable for fast turnaround development, such as to
 allow GDB to dynamically load @file{.o} files into already-running
 programs.  @option{-findirect-data} and @option{-ffix-and-continue}
 are provided for backwards compatibility.
+
+@opindex mhidden-static-libstdc++
+@opindex mno-hidden-static-libstdc++
+@item -mhidden-static-libstdc++
+@itemx -mno-hidden-static-libstdc++
+When a dynamic library or bundle is linked with the static libstdc++
+(@option{-static-libstdc++} or @option{-static-libgcc}, or when only the
+static library is installed), pass the archive to the linker as
+@option{-load_hidden} instead of @option{-lstdc++}.  The symbols of
+the library stay inside the dynamic library or bundle.  This is the default.
+Programs and links with the shared libstdc++ are not affected.
+
+Without it, a program and a dynamic library that both contain a copy of
+libstdc++ share some of its weak symbols, such as the @code{std::locale::id}
+objects of the facet templates, but not others.  Using iostreams in the
+dynamic library then aborts when the program loads it with @code{dlopen}.
+With hidden symbols each copy is complete and separate: a replacement of
+@code{operator new}, @code{std::set_terminate} and @code{std::locale::global}
+apply only to the code of their own image, and the dynamic library no longer
+exports the symbols of libstdc++.  A plugin that is meant to use the
+libstdc++ of the program can be linked with @option{-nostdlib++}.
+Use @option{-mno-hidden-static-libstdc++} to export the symbols as before.
+The option is ignored by the compilers.
 
 @opindex mkernel
 @opindex mno-kernel

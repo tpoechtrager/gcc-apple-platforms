@@ -450,6 +450,7 @@ static const char *if_exists_then_else_spec_function (int, const char **);
 static const char *sanitize_spec_function (int, const char **);
 static const char *replace_outfile_spec_function (int, const char **);
 static const char *remove_outfile_spec_function (int, const char **);
+static const char *has_outfile_spec_function (int, const char **);
 static const char *version_compare_spec_function (int, const char **);
 static const char *include_spec_function (int, const char **);
 static const char *find_file_spec_function (int, const char **);
@@ -1812,6 +1813,7 @@ static const struct spec_function static_spec_functions[] =
   { "sanitize",			sanitize_spec_function },
   { "replace-outfile",		replace_outfile_spec_function },
   { "remove-outfile",		remove_outfile_spec_function },
+  { "has-outfile",		has_outfile_spec_function },
   { "version-compare",		version_compare_spec_function },
   { "include",			include_spec_function },
   { "find-file",		find_file_spec_function },
@@ -10517,6 +10519,26 @@ getenv_spec_function (int argc, const char **argv)
   strcpy (ptr, argv[1]);
 
   return result;
+}
+
+/* has-outfile built-in spec function.
+
+   Returns "" if one of the files that will be passed to the linker is
+   ARGV[0], for example the -lstdc++ that the g++ driver adds, and NULL
+   otherwise.  Use it as the condition of a spec, as sanitize does.  */
+
+static const char *
+has_outfile_spec_function (int argc, const char **argv)
+{
+  int i;
+  /* Must have exactly one argument.  */
+  if (argc != 1)
+    abort ();
+
+  for (i = 0; i < n_infiles; i++)
+    if (outfiles[i] && !filename_cmp (outfiles[i], argv[0]))
+      return "";
+  return NULL;
 }
 
 /* if-exists built-in spec function.

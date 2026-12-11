@@ -549,11 +549,50 @@ extern GTY(()) int darwin_ms_struct;
 #define STANDARD_STARTFILE_PREFIX_2 ""
 
 
+/* A dylib or bundle that links libstdc++.a gets its own copy of the library.
+   The dynamic linker coalesces the weak symbols of the copies of a program
+   and of a dylib that it loads with dlopen, such as the locale::id objects
+   of the facet templates, but not the strong ones, such as ctype<char>::id
+   and locale::id::_S_refcount.  The facet ids of the two copies then collide,
+   and the first use of iostreams in the dylib frees a static facet.  With
+   -load_hidden the symbols of the copy stay inside the dylib and are not
+   coalesced.
+
+   libstdc++.a is used for -static-libstdc++ and -static-libgcc, which have
+   the same effect on libstdc++ here, and when only the static library is
+   installed.  Without -mhidden-static-libstdc++ the library stays on the
+   command line as -lstdc++.  The test for -lstdc++ keeps the spec from
+   adding the library for -nostdlib++, -nodefaultlibs and -nostdlib, or when
+   the driver does not add it.  The archive goes before the objects, where
+   this spec runs.  ld64 711 and ld64.lld 23.1.6 resolve the undefined
+   symbols of the objects that follow from it.  */
+#define DARWIN_HIDE_LIBSTDCXX_SPEC					\
+  "%{shared|dynamiclib|bundle:%{!mno-hidden-static-libstdc++:"		\
+  "%{%:has-outfile(-lstdc++):"						\
+  "%{static|static-libgcc|static-libstdc++:%(darwin_hide_libstdcxx); :"	\
+  "%(darwin_hide_libstdcxx_if_static)}}}} "
+
+/* The three specs are separate because the arguments of a spec function are
+   expanded before the call, and a function in an argument would run for both
+   results.  "%%" turns the reference into text that is expanded for the
+   result only.  An argument cannot be empty, so "%{!E:}" stands for
+   nothing.  */
+#define DARWIN_HIDE_LIBSTDCXX						\
+  "%:remove-outfile(-lstdc++) -load_hidden libstdc++.a%s"
+
+#define DARWIN_HIDE_LIBSTDCXX_IF_STATIC					\
+  "%:if-exists-then-else(libstdc++.a%s "				\
+  "%%(darwin_hide_libstdcxx_no_dylib) %%{!E:})"
+
+#define DARWIN_HIDE_LIBSTDCXX_NO_DYLIB					\
+  "%:if-exists-then-else(libstdc++.dylib%s %%{!E:} %%(darwin_hide_libstdcxx))"
+
 /* Please keep the random linker options in alphabetical order.
    Note that options taking arguments may appear multiple times on a command
    line with different arguments each time, so put a * after their names so
    all of them get passed.  */
 #define DARWIN_LINK_SPEC \
+   DARWIN_HIDE_LIBSTDCXX_SPEC \
    "%:remove-outfile(-ldl) \
    %:remove-outfile(-lm) \
    %:remove-outfile(-lpthread) \
@@ -657,6 +696,11 @@ extern GTY(()) int darwin_ms_struct;
 #define ENDFILE_SPEC TM_DESTRUCTOR
 
 #define DARWIN_EXTRA_SPECS						\
+  { "darwin_hide_libstdcxx", DARWIN_HIDE_LIBSTDCXX },			\
+  { "darwin_hide_libstdcxx_if_static",					\
+    DARWIN_HIDE_LIBSTDCXX_IF_STATIC },					\
+  { "darwin_hide_libstdcxx_no_dylib",					\
+    DARWIN_HIDE_LIBSTDCXX_NO_DYLIB },					\
   { "darwin_crt1", DARWIN_CRT1_SPEC },					\
   { "darwin_crt2", DARWIN_CRT2_SPEC },					\
   { "darwin_crt3", DARWIN_CRT3_SPEC },					\

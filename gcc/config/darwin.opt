@@ -62,6 +62,12 @@ mfix-and-continue
 Target Var(darwin_fix_and_continue)
 Generate code suitable for fast turn around debugging.
 
+; The driver links the static libstdc++ hidden into a dylib or bundle, see
+; DARWIN_HIDE_LIBSTDCXX_SPEC.  The compilers accept the option and ignore it.
+mhidden-static-libstdc++
+Target Var(darwin_hidden_static_libstdcxx) Init(1)
+Link the static libstdc++ hidden into a dylib or bundle.
+
 mkernel
 Target Var(flag_mkernel)
 Generate code for the kernel or loadable kernel extensions.
