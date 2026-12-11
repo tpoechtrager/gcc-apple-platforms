@@ -6155,6 +6155,30 @@ arm_apply_result_size (void)
   return size;
 }
 
+/* Return true if TYPE is a structure or union that Clang calls empty
+   (isEmptyRecord in clang/lib/CodeGen/ABIInfoImpl.cpp) when it returns
+   a value of it: all its fields are unnamed bit-fields or empty records.
+   Arrays are not allowed.  Clang does not return such a value at all.  */
+
+static bool
+arm_empty_record_p (const_tree type)
+{
+  if (TREE_CODE (type) != RECORD_TYPE && TREE_CODE (type) != UNION_TYPE)
+    return false;
+
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    {
+      if (TREE_CODE (field) != FIELD_DECL)
+	continue;
+      if (DECL_BIT_FIELD_TYPE (field) && !DECL_NAME (field))
+	continue;
+      if (DECL_BIT_FIELD_TYPE (field)
+	  || !arm_empty_record_p (TREE_TYPE (field)))
+	return false;
+    }
+  return true;
+}
+
 /* Return true if TYPE is "integer like" in the sense of the APCS, as Clang
    (isIntegerLikeType in clang/lib/CodeGen/Targets/ARM.cpp) implements it for
    the aggregates that are returned in r0: the size is at most one word, a
@@ -6302,7 +6326,7 @@ arm_return_in_memory (const_tree type, const_tree fntype)
   /* Clang decides it differently, see arm_integer_like_type_p.  */
   if (ARM_APCS_INTEGER_LIKE_AS_CLANG
       && (TREE_CODE (type) == RECORD_TYPE || TREE_CODE (type) == UNION_TYPE))
-    return !arm_integer_like_type_p (type);
+    return !arm_empty_record_p (type) && !arm_integer_like_type_p (type);
 
   if (TREE_CODE (type) == RECORD_TYPE)
     {
