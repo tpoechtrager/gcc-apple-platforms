@@ -824,6 +824,7 @@ enum arm_builtins
 
   ARM_BUILTIN_CMSE_NONSECURE_CALLER,
   ARM_BUILTIN_SIMD_LANE_CHECK,
+  ARM_BUILTIN_CFSTRING,
 
 #undef CRYPTO1
 #undef CRYPTO2
@@ -1821,6 +1822,10 @@ arm_init_builtins (void)
 					    ftype_cmse_nonsecure_caller,
 					    ARM_BUILTIN_CMSE_NONSECURE_CALLER);
     }
+
+#ifdef SUBTARGET_INIT_BUILTINS
+  SUBTARGET_INIT_BUILTINS;
+#endif
 }
 
 /* Implement TARGET_BUILTIN_DECL for general builtins.  */
@@ -2661,6 +2666,13 @@ arm_general_expand_builtin (unsigned int fcode,
       op1 = gen_rtx_EQ (SImode, target, const0_rtx);
       emit_insn (gen_cstoresi4 (target, op1, target, const0_rtx));
       return target;
+
+    case ARM_BUILTIN_CFSTRING:
+      /* Only the constant strings use this builtin; a direct call is
+	 folded by the other ports.  */
+      error_at (EXPR_LOCATION (exp),
+		"%<__builtin___CFStringMakeConstantString%> is not supported");
+      return const0_rtx;
 
     default:
       break;
