@@ -23,7 +23,7 @@
   [(QI "TARGET_HAVE_LDREXBH && TARGET_HAVE_MEMORY_BARRIER")
    (HI "TARGET_HAVE_LDREXBH && TARGET_HAVE_MEMORY_BARRIER")
    (SI "TARGET_HAVE_LDREX && TARGET_HAVE_MEMORY_BARRIER")
-   (DI "TARGET_HAVE_LDREXD && ARM_DOUBLEWORD_ALIGN
+   (DI "TARGET_HAVE_LDREXD && ARM_DOUBLEWORD_ATOMIC
 	&& TARGET_HAVE_MEMORY_BARRIER")])
 
 (define_code_iterator syncop [plus minus ior xor and])
@@ -177,7 +177,7 @@
    (match_operand:DI 1 "mem_noofs_operand")		;; memory
    (match_operand:SI 2 "const_int_operand")]		;; model
   "(TARGET_HAVE_LDREXD || TARGET_HAVE_LPAE || TARGET_HAVE_LDACQEXD)
-   && ARM_DOUBLEWORD_ALIGN"
+   && ARM_DOUBLEWORD_ATOMIC"
 {
   memmodel model = memmodel_from_int (INTVAL (operands[2]));
 
@@ -543,7 +543,7 @@
 	(unspec_volatile:DI
 	  [(match_operand:DI 1 "mem_noofs_operand" "Ua")]
 	  VUNSPEC_LAX))]
-  "TARGET_HAVE_LDACQEXD && ARM_DOUBLEWORD_ALIGN"
+  "TARGET_HAVE_LDACQEXD && ARM_DOUBLEWORD_ATOMIC"
   "ldaexd\t%0, %H0, %C1"
 )
 
@@ -577,7 +577,7 @@
 	(unspec_volatile:DI
 	  [(match_operand:DI 2 "s_register_operand" "r")]
 	  VUNSPEC_SLX))]
-  "TARGET_HAVE_LDACQEXD && ARM_DOUBLEWORD_ALIGN"
+  "TARGET_HAVE_LDACQEXD && ARM_DOUBLEWORD_ATOMIC"
   {
     /* See comment in arm_store_exclusive<mode> above.  */
     gcc_assert ((REGNO (operands[2]) & 1) == 0 || TARGET_THUMB2);

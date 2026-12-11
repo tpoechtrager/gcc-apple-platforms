@@ -704,6 +704,15 @@ extern const int arm_arch_cde_coproc_bits[];
 
 #define DOUBLEWORD_ALIGNMENT 64
 
+/* True if the 8-byte atomic operations use ldrexd and strexd.  They need an
+   address that is a multiple of 8, which the AAPCS gives to every long long.
+   On Darwin the atomic types are aligned to 8 (arm_atomic_align_for_mode),
+   as Clang does, and the operations are expanded inline for any pointer.  In
+   ARM state the two registers of ldrexd and strexd must be an even pair, which
+   the allocator only guarantees if TARGET_LDRD, so Darwin uses Thumb-2.  */
+#define ARM_DOUBLEWORD_ATOMIC \
+  (ARM_DOUBLEWORD_ALIGN || (TARGET_MACHO && TARGET_THUMB2))
+
 #define PARM_BOUNDARY  	32
 
 #define STACK_BOUNDARY \

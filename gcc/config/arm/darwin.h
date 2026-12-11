@@ -94,6 +94,17 @@ along with GCC; see the file COPYING3.  If not see
 #undef BIGGEST_ALIGNMENT
 #define BIGGEST_ALIGNMENT 128
 
+/* Clang aligns the variables of the types of 8 bytes, long long and double,
+   to 8 although the ABI aligns them to 4.  The 8-byte atomic operations rely
+   on it: they are expanded inline only for an object that is known to be
+   aligned to 8.  This does not change the layout of types.  */
+#undef DATA_ALIGNMENT
+#define DATA_ALIGNMENT(EXP, ALIGN)					\
+  (((TREE_CODE (EXP) == INTEGER_TYPE || TREE_CODE (EXP) == REAL_TYPE)	\
+    && TYPE_PRECISION (EXP) == 64 && (ALIGN) < DOUBLEWORD_ALIGNMENT)	\
+   ? DOUBLEWORD_ALIGNMENT						\
+   : ARM_EXPAND_ALIGNMENT (!optimize_size, EXP, ALIGN))
+
 /* Apple documents 16 bytes for malloc, 8 are safe on every iOS.  */
 #undef MALLOC_ABI_ALIGNMENT
 #define MALLOC_ABI_ALIGNMENT 64

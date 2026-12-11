@@ -902,7 +902,14 @@
 (define_predicate "mem_noofs_operand"
   (and (match_code "mem")
        (match_code "reg" "0")
-       (match_operand 0 "memory_operand")))
+       (match_operand 0 "memory_operand")
+       ;; ldrexd and strexd trap on an address that is not a multiple of 8.
+       ;; On Darwin a long long has only 4 bytes alignment, so the operations
+       ;; of 8 bytes need memory that is known to be aligned to 8, and the
+       ;; middle end calls the library for the rest, as Clang does.
+       (match_test "GET_MODE (op) != DImode
+		    || ARM_DOUBLEWORD_ALIGN
+		    || MEM_ALIGN (op) >= DOUBLEWORD_ALIGNMENT")))
 
 (define_predicate "call_insn_operand"
   (ior (and (match_code "symbol_ref")

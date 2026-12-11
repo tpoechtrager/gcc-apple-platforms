@@ -289,6 +289,7 @@ static bool arm_frame_pointer_required (void);
 static bool arm_can_eliminate (const int, const int);
 static void arm_asm_trampoline_template (FILE *);
 static void arm_trampoline_init (rtx, tree, rtx);
+static unsigned int arm_atomic_align_for_mode (machine_mode);
 static rtx arm_trampoline_adjust_address (rtx);
 static rtx_insn *arm_pic_static_addr (rtx orig, rtx reg);
 static bool cortex_a9_sched_adjust_cost (rtx_insn *, int, rtx_insn *, int *);
@@ -754,6 +755,9 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 
 #undef TARGET_INVALID_BINARY_OP
 #define TARGET_INVALID_BINARY_OP arm_invalid_binary_op
+
+#undef TARGET_ATOMIC_ALIGN_FOR_MODE
+#define TARGET_ATOMIC_ALIGN_FOR_MODE arm_atomic_align_for_mode
 
 #undef TARGET_ATOMIC_ASSIGN_EXPAND_FENV
 #define TARGET_ATOMIC_ASSIGN_EXPAND_FENV arm_atomic_assign_expand_fenv
@@ -4398,6 +4402,17 @@ arm_asm_trampoline_template (FILE *f)
     }
   assemble_aligned_integer (UNITS_PER_WORD, const0_rtx);
   assemble_aligned_integer (UNITS_PER_WORD, const0_rtx);
+}
+
+/* Clang aligns the atomic types of 8 bytes to 8 on Darwin, where long long
+   has only 4 bytes alignment, because ldrexd and strexd need it.  */
+
+static unsigned int
+arm_atomic_align_for_mode (machine_mode mode)
+{
+  if (TARGET_MACHO && GET_MODE_SIZE (mode) == 8)
+    return DOUBLEWORD_ALIGNMENT;
+  return 0;
 }
 
 /* Emit RTL insns to initialize the variable parts of a trampoline.  */
