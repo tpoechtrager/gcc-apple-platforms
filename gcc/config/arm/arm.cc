@@ -9193,11 +9193,13 @@ thumb2_legitimate_index_p (machine_mode mode, rtx index, int strict_p)
 	    && (INTVAL (index) & 3) == 0);
 
   /* We have no such constraint on double mode offsets, so we permit the
-     full range of the instruction format.  Note DImode is included here.  */
+     full range of the instruction format.  Note DImode is included here.
+     Without ldrd, a move of a double-word mode through core registers is
+     two str or ldr, which only reach down to -255.  */
   if (TARGET_NEON && VALID_NEON_DREG_MODE (mode))
     return (code == CONST_INT
 	    && INTVAL (index) < 1024
-	    && INTVAL (index) > -1024
+	    && INTVAL (index) > (TARGET_LDRD ? -1024 : -256)
 	    && (INTVAL (index) & 3) == 0);
 
   if (arm_address_register_rtx_p (index, strict_p)
