@@ -185,7 +185,8 @@ AARCH64_CORE("cortex-r82ae", cortexr82ae, cortexa53, V8R, (), cortexa53, 0x41, 0
    From measurements made so far the odd-number core IDs are performance.
    The other cores have the features that Clang 23 gives the same name, as far
    as GCC has an extension for them.  */
-AARCH64_CORE("apple-a12", applea12, cortexa53, V8_3A,  (), generic_armv8_a, 0x61, 0x12, -1)
+AARCH64_CORE("apple-a12", applea12, cortexa53, V8_3A,
+	     (AES, F16, SHA2), generic_armv8_a, 0x61, 0x12, -1)
 AARCH64_CORE("apple-a7", applea7, cortexa53, V8A,
 	     (AES, SHA2), generic_armv8_a, 0x61, -1, -1)
 AARCH64_CORE("apple-a8", applea8, cortexa53, V8A,
