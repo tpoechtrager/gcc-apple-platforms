@@ -3303,6 +3303,11 @@ decode_addr_const (tree exp, class addr_const *value)
 	break;
     }
 
+  /* The address of an initialized CONST_DECL is the address of its
+     initializer, which output_addressed_constants has output.  */
+  if (TREE_CODE (target) == CONST_DECL && DECL_INITIAL (target))
+    target = DECL_INITIAL (target);
+
   switch (TREE_CODE (target))
     {
     case VAR_DECL:
