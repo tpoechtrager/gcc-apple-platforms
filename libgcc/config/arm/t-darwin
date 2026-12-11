@@ -24,3 +24,10 @@ BUILD_LIBGCCS1 = NO
 # so that dsymutil warns about missing symbols when a program is linked
 # with -g.  The objects of other libraries do not have this problem.
 LIBGCC2_DEBUG_CFLAGS = -g0
+
+# libemutls_w.a is made of emutls_s.o, which only a shared libgcc builds.  A
+# static libgcc (--disable-shared) has the same object in emutls.o.
+ifneq ($(enable_shared),yes)
+emutls_s.o: emutls.o
+	cp emutls.o $@
+endif
