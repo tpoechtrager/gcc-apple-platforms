@@ -576,6 +576,11 @@ arm*-*-phoenix*)
 	extra_parts="crtbegin.o crtend.o crti.o crtn.o"
 	unwind_header=config/arm/unwind-arm.h
 	;;
+arm*-*-darwin*)
+	# Mach-O: no ELF startup files and no EABI helpers.  The system
+	# provides the unwinder, see arm/t-darwin.
+	tmake_file="${tmake_file} t-hardfp-sfdf t-hardfp"
+	;;
 arm*-*-eabi* | arm*-*-symbianelf* | arm*-*-rtems*)
 	tmake_file="${tmake_file} arm/t-arm arm/t-elf t-fixedpoint-gnu-prefix"
 	tm_file="$tm_file arm/bpabi-lib.h"

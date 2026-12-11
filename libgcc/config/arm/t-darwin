@@ -1,0 +1,20 @@
+# The oldest iOS that GCC's libgcc supports.  This overrides the macOS
+# minimum that config.host selects for darwin13.
+DARWIN_MIN_LIB_VERSION = -miphoneos-version-min=6.0
+DARWIN_MIN_CRT_VERSION = -miphoneos-version-min=6.0
+
+# The processors of these systems have no divide instruction, and the
+# files of arm/lib1funcs.S are for ELF.
+LIB2ADD += $(srcdir)/config/arm/darwin-div.c
+
+# __fp16 is IEEE.  Clang calls __extendhfsf2 and __truncsfhf2 for it, and the
+# compiler uses the same names.
+LIB2ADD += $(srcdir)/config/arm/fp16.c $(srcdir)/config/arm/darwin-fp16.c
+
+# The system library provides the SJLJ unwinder (_Unwind_SjLj_*).  Only the
+# personality routine of C is needed here.
+LIB2ADDEH = $(srcdir)/unwind-c.c
+
+# libgcc_s.1.dylib reexports the DWARF unwinder functions that macOS has
+# and iOS lacks.
+BUILD_LIBGCCS1 = NO
