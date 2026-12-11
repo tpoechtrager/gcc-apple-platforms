@@ -3900,14 +3900,15 @@ darwin_override_options (void)
 	flag_next_runtime = 100000;
     }
 
-  /* Unless set, force ABI=2 for NeXT and m64, 0 otherwise.  */
+  /* Unless set, use ABI 2 with the NeXT runtime on 64-bit targets and on
+     the iOS platforms, which have no 32-bit ABI 0 or 1 runtime.  */
   if (!OPTION_SET_P (flag_objc_abi))
     global_options.x_flag_objc_abi
 	= (!flag_next_runtime)
 		? 0
-		: (TARGET_64BIT ? 2
+		: (TARGET_64BIT || darwin_platform != DARWIN_PLATFORM_MACOS) ? 2
 				: (generating_for_darwin_version >= 9) ? 1
-								       : 0);
+								       : 0;
 
   if (OPTION_SET_P (flag_objc_abi) && flag_next_runtime)
     {
@@ -3916,8 +3917,9 @@ darwin_override_options (void)
 	error_at (UNKNOWN_LOCATION,
 		  "%<-fobjc-abi-version%> 2 must be used for 64 bit targets"
 		  " with %<-fnext-runtime%>");
-      else if (!TARGET_64BIT && global_options.x_flag_objc_abi >= 2)
-	/* ABI versions 0 and 1 are the only valid versions NeXT/m32.  */
+      else if (!TARGET_64BIT && darwin_platform == DARWIN_PLATFORM_MACOS
+	       && global_options.x_flag_objc_abi >= 2)
+	/* Only ABI 0 and 1 exist for NeXT/m32 on macOS.  */
 	error_at (UNKNOWN_LOCATION,
 		  "%<-fobjc-abi-version%> %d is not supported for 32 bit"
 		  " targets with %<-fnext-runtime%>",
@@ -4000,12 +4002,13 @@ darwin_override_options (void)
        one valid choice of exception scheme for each runtime.  */
     if (!OPTION_SET_P (flag_objc_sjlj_exceptions))
       global_options.x_flag_objc_sjlj_exceptions =
-				flag_next_runtime && !TARGET_64BIT;
+				flag_next_runtime && !TARGET_64BIT
+				&& global_options.x_flag_objc_abi < 2;
 
     /* FIXME: and this could be eliminated then too.  */
     if (!OPTION_SET_P (flag_exceptions)
 	&& flag_objc_exceptions
-	&& TARGET_64BIT)
+	&& (TARGET_64BIT || global_options.x_flag_objc_abi >= 2))
       flag_exceptions = 1;
 
   if (flag_mkernel || flag_apple_kext)

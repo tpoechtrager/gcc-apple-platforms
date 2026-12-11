@@ -3861,7 +3861,22 @@ static tree
 objc_eh_personality (void)
 {
   if (!objc_eh_personality_decl)
-    objc_eh_personality_decl = build_personality_function  ("objc");
+    {
+      /* Clang uses __objc_personality_v0 on SjLj targets, too.  The _sj0
+	 personality of build_personality_function is not exported by
+	 libobjc.  */
+      tree type
+	= build_function_type_list (unsigned_type_node, integer_type_node,
+				    integer_type_node,
+				    long_long_unsigned_type_node,
+				    ptr_type_node, ptr_type_node, NULL_TREE);
+      objc_eh_personality_decl
+	= build_decl (UNKNOWN_LOCATION, FUNCTION_DECL,
+		      get_identifier ("__objc_personality_v0"), type);
+      DECL_ARTIFICIAL (objc_eh_personality_decl) = 1;
+      DECL_EXTERNAL (objc_eh_personality_decl) = 1;
+      TREE_PUBLIC (objc_eh_personality_decl) = 1;
+    }
   return objc_eh_personality_decl;
 }
 
