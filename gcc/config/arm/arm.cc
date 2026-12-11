@@ -6339,6 +6339,11 @@ arm_return_in_memory (const_tree type, const_tree fntype)
       if (((unsigned HOST_WIDE_INT) size) <= UNITS_PER_WORD)
 	return false;
 
+      /* On armv7k, a vector of more than 16 bytes is returned in memory,
+	 although it is passed in VFP registers.  */
+      if (TARGET_AAPCS16 && TREE_CODE (type) == VECTOR_TYPE && size > 16)
+	return true;
+
       /* Check any available co-processors to see if they accept the
 	 type as a register candidate (VFP, for example, can return
 	 some aggregates in consecutive registers).  These aren't
@@ -6669,6 +6674,14 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 	case 16:
 	  mode = V4SImode;
 	  break;
+	case 32:
+	case 64:
+	  /* Clang passes a vector of up to 4 quad registers in VFP registers
+	     on armv7k, as the homogeneous aggregate of its 16-byte parts.  */
+	  if (!TARGET_AAPCS16)
+	    return -1;
+	  mode = V4SImode;
+	  break;
 	default:
 	  return -1;
 	}
@@ -6680,7 +6693,7 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 	 equivalent for the purposes of being homogeneous aggregates
 	 if they are the same size.  */
       if (*modep == mode)
-	return 1;
+	return size > 16 ? size / 16 : 1;
 
       break;
 
