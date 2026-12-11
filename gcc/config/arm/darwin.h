@@ -311,3 +311,9 @@ along with GCC; see the file COPYING3.  If not see
 
 /* First available SYMBOL flag bit for use by subtargets.  */
 #define SYMBOL_FLAG_SUBT_DEP (SYMBOL_FLAG_MACH_DEP)
+
+/* ld64 segfaults on the categories of Objective-C objects that GCC emits
+   with -fnext-runtime, unless it does not merge them.  Clang's objects
+   link without this option.  */
+#undef LINK_SPEC
+#define LINK_SPEC DARWIN_LINK_SPEC " -no_objc_category_merging"
