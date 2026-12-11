@@ -1,0 +1,61 @@
+;; Machine description patterns for ARM Darwin (Mach-O).
+;;
+;; This file is part of GCC.
+;;
+;; GCC is free software; you can redistribute it and/or modify it
+;; under the terms of the GNU General Public License as published by
+;; the Free Software Foundation; either version 3, or (at your option)
+;; any later version.
+;;
+;; GCC is distributed in the hope that it will be useful, but
+;; WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+;; General Public License for more details.
+;;
+;; You should have received a copy of the GNU General Public License
+;; along with GCC; see the file COPYING3.  If not see
+;; <http://www.gnu.org/licenses/>.
+
+;; Load the address of a symbol or label that is at a fixed distance from the
+;; code.  This is one insn up to the end of reload, without the label that the
+;; distance is relative to, so that it can be duplicated, rematerialized and
+;; CSEd.
+(define_insn_and_split "machopic_load_pcrel"
+  [(set (match_operand:SI 0 "s_register_operand" "=r")
+	(unspec:SI [(match_operand:SI 1 "" "X")] UNSPEC_MACHOPIC_PCREL))]
+  "TARGET_MACHO && TARGET_HAVE_MOVT && flag_pic"
+  "#"
+  "&& reload_completed"
+  [(const_int 0)]
+{
+  arm_split_machopic_load_pcrel (operands);
+  DONE;
+}
+  [(set_attr "type" "multiple")
+   (set_attr "length" "12")]
+)
+
+(define_insn "machopic_movw"
+  [(set (match_operand:SI 0 "s_register_operand" "=r")
+	(unspec:SI [(match_operand:SI 1 "" "X")
+		    (match_operand 2 "const_int_operand")
+		    (match_operand 3 "const_int_operand")]
+		   UNSPEC_MACHOPIC_LO))]
+  "TARGET_MACHO && TARGET_HAVE_MOVT && flag_pic"
+  "movw%?\t%0, #:lower16:(%cc1-(LPIC%c2+%c3))"
+  [(set_attr "predicable" "yes")
+   (set_attr "type" "mov_imm")]
+)
+
+(define_insn "machopic_movt"
+  [(set (match_operand:SI 0 "s_register_operand" "=r")
+	(unspec:SI [(match_operand:SI 1 "s_register_operand" "0")
+		    (match_operand:SI 2 "" "X")
+		    (match_operand 3 "const_int_operand")
+		    (match_operand 4 "const_int_operand")]
+		   UNSPEC_MACHOPIC_HI))]
+  "TARGET_MACHO && TARGET_HAVE_MOVT && flag_pic"
+  "movt%?\t%0, #:upper16:(%cc2-(LPIC%c3+%c4))"
+  [(set_attr "predicable" "yes")
+   (set_attr "type" "alu_sreg")]
+)

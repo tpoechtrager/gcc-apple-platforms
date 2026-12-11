@@ -4049,10 +4049,12 @@ darwin_override_options (void)
       flag_pic = 0;
     }
   else if (flag_pic == 1
-	   || (flag_pic == 0 && !(flag_mkernel || flag_apple_kext)))
+	   || (flag_pic == 0 && !(flag_mkernel || flag_apple_kext)
+	       && !(DARWIN_ARM && !OPTION_SET_P (flag_pic))))
     {
       /* Darwin's -fpic is -fPIC.
-	 We only support "static" code in the kernel and kernel exts.  */
+	 We only support "static" code in the kernel and kernel exts, and for
+	 -static on 32-bit ARM: the driver does not pass -fPIC then.  */
       flag_pic = 2;
     }
 

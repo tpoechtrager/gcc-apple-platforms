@@ -8297,6 +8297,48 @@ require_pic_register (rtx pic_reg, bool compute_now)
     }
 }
 
+static GTY(()) int pic_labelno;
+
+#if TARGET_MACHO
+/* Generate insns to load the address of ORIG, a SYMBOL_REF or a LABEL_REF,
+   into REG for Mach-O: the address is relative to the pc, that of the symbol
+   itself or that of its non-lazy pointer.  There is no PIC register.  This is
+   also used after reload, for the stack protector.  */
+
+static rtx_insn *
+arm_machopic_load_address (rtx orig, rtx reg)
+{
+  if (LABEL_REF_P (orig)
+      || (machopic_symbol_defined_p (orig)
+	  && !MACHO_SYMBOL_MUST_INDIRECT_P (orig)))
+    return arm_pic_static_addr (orig, reg);
+
+  rtx ref = machopic_indirect_data_reference (orig, NULL_RTX);
+  rtx addr = can_create_pseudo_p () ? gen_reg_rtx (Pmode) : reg;
+  arm_pic_static_addr (XEXP (ref, 0), addr);
+  return emit_move_insn (reg, replace_equiv_address (ref, addr));
+}
+
+/* Split machopic_load_pcrel with OPERANDS.  The label of the addition that
+   the offset is relative to must exist only once, so it is made here, after
+   the passes that duplicate instructions.  */
+
+void
+arm_split_machopic_load_pcrel (rtx operands[])
+{
+  rtx reg = operands[0];
+  rtx labelno = GEN_INT (pic_labelno++);
+  rtx pc_offset = GEN_INT (TARGET_ARM ? 8 : 4);
+
+  emit_insn (gen_machopic_movw (reg, operands[1], labelno, pc_offset));
+  emit_insn (gen_machopic_movt (reg, reg, operands[1], labelno, pc_offset));
+  if (TARGET_ARM)
+    emit_insn (gen_pic_add_dot_plus_eight (reg, reg, labelno));
+  else
+    emit_insn (gen_pic_add_dot_plus_four (reg, reg, labelno));
+}
+#endif
+
 /* Generate insns to calculate the address of ORIG in pic mode.  */
 static rtx_insn *
 calculate_pic_address_constant (rtx reg, rtx pic_reg, rtx orig)
@@ -8349,6 +8391,9 @@ legitimize_pic_address (rtx orig, machine_mode mode, rtx reg, rtx pic_reg,
       /* References to weak symbols cannot be resolved locally: they
 	 may be overridden by a non-weak definition at link time.  */
       rtx_insn *insn;
+#if TARGET_MACHO
+      insn = arm_machopic_load_address (orig, reg);
+#else
       if ((LABEL_REF_P (orig)
 	   || (SYMBOL_REF_P (orig)
 	       && SYMBOL_REF_LOCAL_P (orig)
@@ -8369,6 +8414,7 @@ legitimize_pic_address (rtx orig, machine_mode mode, rtx reg, rtx pic_reg,
 
 	  insn = calculate_pic_address_constant (reg, pic_reg, orig);
 	}
+#endif
 
       /* Put a REG_EQUAL note on this insn, so that it can be optimized
 	 by loop.  */
@@ -8529,8 +8575,6 @@ thumb_find_work_register (unsigned long pushed_regs_mask)
   gcc_unreachable ();
 }
 
-static GTY(()) int pic_labelno;
-
 /* Generate code to load the PIC register.  In thumb mode SCRATCH is a
    low register.  */
 
@@ -8678,6 +8722,11 @@ arm_pic_static_addr (rtx orig, rtx reg)
   rtx_insn *insn;
 
   gcc_assert (flag_pic);
+
+#if TARGET_MACHO
+  if (TARGET_HAVE_MOVT)
+    return emit_insn (gen_machopic_load_pcrel (reg, orig));
+#endif
 
   bool is_readonly = false;
   bool info_known = false;

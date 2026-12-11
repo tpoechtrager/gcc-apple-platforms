@@ -13147,3 +13147,5 @@
 (include "arm-fixed.md")
 ;; M-profile Vector Extension
 (include "mve.md")
+;; Patterns for Darwin
+(include "darwin.md")
