@@ -75,3 +75,33 @@
 					    NULL_RTX, 1, OPTAB_DIRECT));
   DONE;
 })
+
+;; The generic __builtin_longjmp uses indirect_jump, which sets the lowest bit
+;; of the address in Thumb mode.  The receiver of a jump buffer carries its
+;; own mode (see builtin_setjmp_setup), and may be an ARM function.
+(define_expand "builtin_longjmp"
+  [(use (match_operand 0 "register_operand"))]
+  "TARGET_MACHO"
+{
+  rtx buf = operands[0];
+  rtx fp = gen_rtx_MEM (Pmode, buf);
+  rtx lab = gen_rtx_MEM (Pmode, plus_constant (Pmode, buf,
+					       GET_MODE_SIZE (Pmode)));
+  rtx stack = gen_rtx_MEM (Pmode, plus_constant (Pmode, buf,
+						 2 * GET_MODE_SIZE (Pmode)));
+
+  emit_clobber (gen_rtx_MEM (BLKmode, gen_rtx_SCRATCH (VOIDmode)));
+  emit_clobber (gen_rtx_MEM (BLKmode, hard_frame_pointer_rtx));
+  lab = copy_to_reg (lab);
+  fp = copy_to_reg (fp);
+  emit_stack_restore (SAVE_NONLOCAL, stack);
+  emit_insn (gen_blockage ());
+  emit_clobber (hard_frame_pointer_rtx);
+  emit_clobber (frame_pointer_rtx);
+  emit_move_insn (hard_frame_pointer_rtx, fp);
+  emit_use (hard_frame_pointer_rtx);
+  emit_use (stack_pointer_rtx);
+  emit_jump_insn (gen_rtx_SET (pc_rtx, lab));
+  emit_barrier ();
+  DONE;
+})
