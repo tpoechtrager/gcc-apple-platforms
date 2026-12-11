@@ -35,6 +35,7 @@
 # define PC_OFS 8
 #endif
 
+#ifndef __MACH__
 #if defined (__thumb2__) && defined(__ARM_ARCH_6T2__)
 # define HAVE_MOVT
 	.arch	armv6t2
@@ -47,6 +48,7 @@
 #elif defined (__ARM_ARCH_7M__)
 # define HAVE_MOVT
 	.arch	armv7-m
+#endif
 #endif
 
 #if defined(__FDPIC__)
@@ -86,22 +88,40 @@
 
 	.text
 	.align	2
+#ifdef __MACH__
+	/* Mach-O adds one underscore to C names.  */
+	.globl	__ITM_beginTransaction
+
+__ITM_beginTransaction:
+#else
 	.global	_ITM_beginTransaction
 	.type	_ITM_beginTransaction, %function
 
 _ITM_beginTransaction:
 	.fnstart
+#endif
 	cfi_startproc
 	mov	ip, sp
 	push	{ r4-r11, ip, lr }
+#ifndef __MACH__
 	.save	{ lr }
 	.pad	#(9*4)
+#endif
 	cfi_adjust_cfa_offset(40)
 	cfi_rel_offset(lr, 36)
 	sub	sp, sp, #(14*8)
+#ifndef __MACH__
 	.pad	#(14*8)
+#endif
 	cfi_adjust_cfa_offset(14*8)
 
+#ifdef __MACH__
+	/* Darwin has no iWMMXt.  The VFP registers are saved when the
+	   compiler has VFP, so the code does not depend on GTM_hwcap.  */
+# ifdef __VFP_FP__
+	stc	p11, cr8, [sp], {16}	/* vstm sp, {d8-d15} */
+# endif
+#else
 	ldaddr	r2, GTM_hwcap
 	ldr	r2, [r2]
 
@@ -121,25 +141,50 @@ _ITM_beginTransaction:
 	stcl	p1, cr14, [sp, #96]
 	stcl	p1, cr15, [sp, #104]
 1:
+#endif
 	/* Invoke GTM_begin_transaction with the struct we just built.  */
 	mov	r1, sp
+#ifdef __MACH__
+	bl	_GTM_begin_transaction
+#else
 	bl	GTM_begin_transaction
+#endif
 
 	/* Return; we don't need to restore any of the call-saved regs.  */
 	add     sp, sp, #(14*8 + 9*4)
 	cfi_adjust_cfa_offset(-(14*8 + 9*4))
 	pop	{ pc }
+#ifndef __MACH__
 	.fnend
+#endif
 	cfi_endproc
+#ifndef __MACH__
 	.size	_ITM_beginTransaction, . - _ITM_beginTransaction
+#endif
 
 	.align	2
+#ifdef __MACH__
+	.private_extern	_GTM_longjmp
+# ifdef __thumb2__
+	/* Without the mark, a Thumb caller enters this function in ARM
+	   state.  */
+	.thumb_func
+# endif
+
+_GTM_longjmp:
+#else
 	.global	GTM_longjmp
 	.hidden	GTM_longjmp
 	.type	GTM_longjmp, %function
 
 GTM_longjmp:
+#endif
 	cfi_startproc
+#ifdef __MACH__
+# ifdef __VFP_FP__
+	ldc	p11, cr8, [r1], {16}	/* vldmia r1, {d8-d15} */
+# endif
+#else
 	ldaddr	r2, GTM_hwcap
 	ldr	r2, [r2]
 
@@ -156,6 +201,7 @@ GTM_longjmp:
 	ldcl	p1, cr14, [r1, #96]
 	ldcl	p1, cr15, [r1, #104]
 1:
+#endif
 	add	r1, r1, #(14*8)		/* Skip both VFP and iWMMXt blocks */
 #ifdef __thumb2__
 	ldm	r1, { r4-r11, ip, lr }
@@ -166,7 +212,9 @@ GTM_longjmp:
 	ldm	r1, { r4-r11, sp, pc }
 #endif
 	cfi_endproc
+#ifndef __MACH__
 	.size	GTM_longjmp, . - GTM_longjmp
+#endif
 
 #ifdef __linux__
 .section .note.GNU-stack, "", %progbits
