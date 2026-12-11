@@ -6359,7 +6359,9 @@ arm_return_in_memory (const_tree type, const_tree fntype)
 
       /* The aggregates of up to 16 bytes that are no candidates for VFP
 	 registers are returned in r0 to r3.  */
-      if (TARGET_AAPCS16 && size >= 0 && size <= 4 * UNITS_PER_WORD)
+      if (TARGET_AAPCS16
+	  && size >= 0 && size <= 4 * UNITS_PER_WORD
+	  && TREE_CODE (type) != BITINT_TYPE)
 	return false;
 
       /* The rest go in memory.  */
@@ -7668,6 +7670,12 @@ arm_pass_by_reference (cumulative_args_t, const function_arg_info &arg)
   if (!arg.type)
     return false;
   if (TREE_CODE (TYPE_SIZE (arg.type)) != INTEGER_CST)
+    return true;
+
+  /* Clang passes a _BitInt of more than 64 bits by reference on armv7k.  */
+  if (TARGET_AAPCS16
+      && TREE_CODE (arg.type) == BITINT_TYPE
+      && int_size_in_bytes (arg.type) > 8)
     return true;
 
   /* On armv7k, an aggregate of more than 16 bytes that is no homogeneous
