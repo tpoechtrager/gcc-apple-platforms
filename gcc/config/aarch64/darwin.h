@@ -59,6 +59,33 @@ along with GCC; see the file COPYING3.  If not see
 #define DARWIN_NOPIE_SPEC \
 " %<no-pie %<fno-pie %<fno-PIE "
 
+/* The default CPU depends on the platform, and for iOS on the minimum
+   version, as in Clang.  Newer versions of iOS drop the older CPUs: iOS 18
+   does not run on the A7, iOS 26 does not run on the A10.  The devices of
+   tvOS and watchOS get the A7 and the S9 for all versions, and visionOS
+   devices get the A12.  The simulators, which run on a Mac, get the M1.
+   macOS and Mac Catalyst keep the CPU of the Mac, which is the M1.  */
+#define DARWIN_IOS_CPU_PLATFORM \
+  "mios-version-min=*:" \
+  "%:version-compare(>= 26.0 mios-version-min= -mcpu=apple-a12)" \
+  "%:version-compare(>< 18.0 26.0 mios-version-min= -mcpu=apple-a10)" \
+  "%:version-compare(< 18.0 mios-version-min= -mcpu=apple-a7);"
+#define DARWIN_SIMULATOR_CPU_PLATFORMS \
+  "mios-simulator-version-min=*|mtvos-simulator-version-min=*|" \
+  "mwatchos-simulator-version-min=*|mxros-simulator-version-min=*"
+
+#undef OPTION_DEFAULT_SPECS
+#define OPTION_DEFAULT_SPECS						\
+  {"arch", "%{!march=*:%{!mcpu=*:-march=%(VALUE)}}" },			\
+  {"cpu",  "%{!march=*:%{!mcpu=*:"					\
+	   "%{" DARWIN_IOS_CPU_PLATFORM					\
+	   "mtvos-version-min=*:-mcpu=apple-a7;"			\
+	   "mwatchos-version-min=*:-mcpu=apple-s9;"			\
+	   DARWIN_SIMULATOR_CPU_PLATFORMS ":-mcpu=apple-m1;"		\
+	   "mxros-version-min=*:-mcpu=apple-a12;"			\
+	   ":-mcpu=%(VALUE)}}}" },					\
+  CONFIG_TUNE_SPEC
+
 /* Force the default endianness and ABI flags onto the command line
    in order to make the other specs easier to write.  Match clang in
    silently ignoring mdynamic-no-pic.  */
