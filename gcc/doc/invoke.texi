@@ -1044,15 +1044,18 @@ Objective-C and Objective-C++ Dialects}.
 -dead_strip
 -dependency-file  -dylib_file  -dylinker  -dylinker_install_name
 -dynamic  -dynamiclib  -exported_symbols_list
--fapple-kext  -fconstant-cfstrings  -ffix-and-continue
+-fapple-kext  -fapplication-extension  -fconstant-cfstrings
+-ffix-and-continue
 -filelist  -findirect-data  -flat_namespace  -force_cpusubtype_ALL
 -force_flat_namespace  -framework @var{name}  -gfull  -gused
 -headerpad_max_install_names  -iframework
 -image_base  -init @var{symbol-name}  -install_name  -keep_private_externs
 -matt-stubs  -mconstant-cfstrings  -mdynamic-no-pic
 -mfix-and-continue  -mhidden-static-libstdc++
+-miphonesimulator-version-min=@var{version}
 -mios-simulator-version-min=@var{version}
--mios-version-min=@var{version}  -mkernel  -mmacosx-version-min=@var{version}
+-mios-version-min=@var{version}  -mkernel  -mmacos-version-min=@var{version}
+-mmacosx-version-min=@var{version}
 -mone-byte-bool  -msymbol-stubs  -mtarget-linker@r{[}=@r{]}@var{version}
 -mtargetos=@var{os}@var{version}@r{[}-@var{environment}@r{]}
 -mtvos-simulator-version-min=@var{version}  -mtvos-version-min=@var{version}
@@ -25757,6 +25760,13 @@ and the platform is watchOS 2.0 unless the command line names another.
 Alias for the preprocessor option @option{-MF @var{filename}}.
 @xref{Preprocessor Options}.
 
+@opindex fapplication-extension
+@item -fapplication-extension
+@itemx -fno-application-extension
+Link for an application extension, as Clang does: the linker gets
+@option{-application_extension} and rejects the use of APIs that are not
+available to extensions.  The compiler defines no macro for it.
+
 @opindex fapple-kext
 @opindex fno-apple-kext
 @item -fapple-kext
@@ -25845,8 +25855,10 @@ applicable.  This mode also sets @option{-mno-altivec},
 @option{-mlong-branch} for PowerPC targets.
 
 @opindex mmacosx-version-min
+@opindex mmacos-version-min
 @opindex asm_macosx_version_min
 @item -mmacosx-version-min=@var{version}
+@itemx -mmacos-version-min=@var{version}
 @itemx -asm_macosx_version_min=@var{version}
 The @option{-mmacosx-version-min} option specifies
 the earliest version of MacOS X that this executable will run on is
@@ -25896,7 +25908,9 @@ the features that the compiler and linker use, and that the target of the GCC
 configuration provides by default.
 
 @opindex mios-simulator-version-min
+@opindex miphonesimulator-version-min
 @item -mios-simulator-version-min=@var{version}
+@itemx -miphonesimulator-version-min=@var{version}
 Like @option{-mios-version-min}, but for the iOS Simulator.  The macros are
 the same as for the device, and the compiler also defines
 @code{__APPLE_EMBEDDED_SIMULATOR__}.

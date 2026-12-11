@@ -629,6 +629,7 @@ extern GTY(()) int darwin_ms_struct;
    "%{!multiply_defined*:%{shared-libgcc: \
      %:version-compare(< 10.5 mmacosx-version-min= -multiply_defined) \
      %:version-compare(< 10.5 mmacosx-version-min= suppress) }} \
+   %{fapplication-extension:-application_extension} \
    %{sectalign*} %{sectcreate*} %{sectobjectsymbols*}  %{sectorder*} \
    %{segaddr*} %{segcreate*} %{segprot*} "
 #define LINK_SPEC DARWIN_LINK_SPEC
