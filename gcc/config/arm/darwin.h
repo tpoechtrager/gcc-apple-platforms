@@ -131,6 +131,11 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_ASM_OUTPUT_IDENT
 #define TARGET_ASM_OUTPUT_IDENT default_asm_output_ident_directive
 
+/* There is no mcount in the libSystem of iOS.  */
+#undef FUNCTION_PROFILER
+#define FUNCTION_PROFILER(FILE, LABELNO) \
+  sorry ("profiling is not supported on this target")
+
 /* iOS on ARM uses SJLJ exceptions, not DWARF unwind tables.  */
 #undef DWARF2_UNWIND_INFO
 #define DWARF2_UNWIND_INFO 0
