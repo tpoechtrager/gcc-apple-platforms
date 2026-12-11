@@ -449,6 +449,16 @@ its usage:
 %:remove-outfile(-lm)
 @end smallexample
 
+@item @code{has-outfile}
+The @code{has-outfile} spec function takes one argument.  It returns non-NULL
+if the first argument is in the outfiles array, so that a spec can act only
+when the driver passes that file or library to the linker.  Here is a small
+example of its usage:
+
+@smallexample
+%@{%:has-outfile(-lstdc++):%:remove-outfile(-lstdc++)@}
+@end smallexample
+
 @item @code{version-compare}
 The @code{version-compare} spec function takes four or five arguments of the following
 form:
