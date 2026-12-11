@@ -4363,6 +4363,14 @@ arm_trampoline_init (rtx m_tramp, tree fndecl, rtx chain_value)
 {
   rtx fnaddr, mem, a_tramp;
 
+  if (TARGET_MACHO)
+    {
+      /* iOS does not run code from writable memory.  */
+      sorry ("trampolines for nested functions are not supported on "
+	     "this target");
+      return;
+    }
+
   emit_block_move (m_tramp, assemble_trampoline_template (),
 		   GEN_INT (TRAMPOLINE_SIZE), BLOCK_OP_NORMAL);
 
