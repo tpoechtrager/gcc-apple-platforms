@@ -18,3 +18,9 @@ LIB2ADDEH = $(srcdir)/unwind-c.c
 # libgcc_s.1.dylib reexports the DWARF unwinder functions that macOS has
 # and iOS lacks.
 BUILD_LIBGCCS1 = NO
+
+# ld64 gives every object of a libgcc2.c compilation the same translation
+# unit name and puts the debug map entries of all of them under the first one,
+# so that dsymutil warns about missing symbols when a program is linked
+# with -g.  The objects of other libraries do not have this problem.
+LIBGCC2_DEBUG_CFLAGS = -g0
