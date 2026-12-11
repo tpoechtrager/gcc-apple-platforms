@@ -15235,6 +15235,19 @@ c_parser_objc_method_decl (c_parser *parser, bool is_class_method,
   return objc_build_method_signature (is_class_method, type, sel, parms, ellipsis);
 }
 
+/* True if NAME is one of the nullability qualifiers that Clang accepts
+   in Objective-C method types without the leading underscores.  */
+
+static bool
+c_parser_objc_nullability_name_p (tree name)
+{
+  const char *s = IDENTIFIER_POINTER (name);
+  return (strcmp (s, "nullable") == 0
+	  || strcmp (s, "nonnull") == 0
+	  || strcmp (s, "null_unspecified") == 0
+	  || strcmp (s, "null_resettable") == 0);
+}
+
 /* Parse an objc-type-name.
 
    objc-type-name:
@@ -15269,6 +15282,11 @@ c_parser_objc_type_name (c_parser *parser)
 	  quals = chainon (build_tree_list (NULL_TREE, token->value), quals);
 	  c_parser_consume_token (parser);
 	}
+      else if (token->type == CPP_NAME
+	       && c_parser_objc_nullability_name_p (token->value))
+	/* The SDK headers use the nullability qualifiers of Clang without
+	   the leading underscores.  They are accepted and ignored.  */
+	c_parser_consume_token (parser);
       else
 	break;
     }
