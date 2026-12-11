@@ -59,3 +59,19 @@
   [(set_attr "predicable" "yes")
    (set_attr "type" "alu_sreg")]
 )
+
+;; The jump buffer holds the address of the receiver, and code that was not
+;; compiled by GCC jumps there: the unwinder for SJLJ exceptions and Clang's
+;; __builtin_longjmp.  The lowest bit has to select Thumb mode.
+(define_expand "builtin_setjmp_setup"
+  [(match_operand 0 "general_operand")]
+  "TARGET_MACHO && TARGET_THUMB2"
+{
+  rtx addr = plus_constant (Pmode, force_reg (Pmode, operands[0]),
+			    GET_MODE_SIZE (Pmode));
+  rtx mem = gen_rtx_MEM (Pmode, addr);
+  rtx reg = force_reg (Pmode, mem);
+  emit_move_insn (mem, expand_simple_binop (Pmode, IOR, reg, const1_rtx,
+					    NULL_RTX, 1, OPTAB_DIRECT));
+  DONE;
+})
