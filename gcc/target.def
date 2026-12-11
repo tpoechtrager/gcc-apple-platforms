@@ -2414,6 +2414,16 @@ mode, and the alignment of the type is not used unless\n\
  bool, (const_tree field),
  hook_bool_const_tree_true)
 
+/* True if objects on the stack may need more alignment than the stack.  */
+DEFHOOKPOD
+(overalign_stack_temps,
+ "If this is @code{true}, temporaries and copies of parameters on the stack\n\
+whose type has a larger alignment than @code{MAX_SUPPORTED_STACK_ALIGNMENT}\n\
+get that alignment at run time, as local variables do.  Set it if functions\n\
+of the ABI may rely on the alignment of the type, such as for the memory of a\n\
+return value.  The default is @code{false}.",
+ bool, false)
+
 /* For now this is only an interface to WORDS_BIG_ENDIAN for
    target-independent code like the front ends, need performance testing
    before switching completely to the target hook.  */

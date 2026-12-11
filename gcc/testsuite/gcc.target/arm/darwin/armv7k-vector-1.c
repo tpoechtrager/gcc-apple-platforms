@@ -31,5 +31,5 @@ get (void)
    the one of 64 bytes is in s15.  */
 /* { dg-final { scan-assembler "vmov\tr3, s0\t@ int" } } */
 /* { dg-final { scan-assembler "vmov\tr3, s15\t@ int" } } */
-/* The result is returned through the address in r0.  */
-/* { dg-final { scan-assembler "sub\tr0, r7, #\[0-9\]+\n\tsub\tsp, sp, #\[0-9\]+\n\tbl\t_ret32" } } */
+/* The result is returned through the address in r0, aligned to 32 bytes.  */
+/* { dg-final { scan-assembler "bic\tr0, r0, #31\n(\[^\n\]*\n)?\tbl\t_ret32" } } */

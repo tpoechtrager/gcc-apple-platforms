@@ -958,6 +958,32 @@ assign_stack_temp (machine_mode mode, poly_int64 size)
   return assign_stack_temp_for_type (mode, size, NULL_TREE);
 }
 
+/* Allocate a stack slot of mode MODE and SIZE bytes that has the alignment
+   ALIGN, in bits, which is larger than MAX_SUPPORTED_STACK_ALIGNMENT.  If
+   TEMP_TYPE is not null, the slot is a temporary of that type.  */
+
+static rtx
+assign_overaligned_stack_slot (machine_mode mode, HOST_WIDE_INT size,
+			       unsigned int align, tree temp_type)
+{
+  rtx allocsize = gen_int_mode (size, Pmode);
+  get_dynamic_stack_size (&allocsize, 0, align, NULL);
+  rtx slot;
+  if (temp_type)
+    slot = assign_stack_temp_for_type (BLKmode, UINTVAL (allocsize),
+				       temp_type);
+  else
+    slot = assign_stack_local (BLKmode, UINTVAL (allocsize),
+			       MAX_SUPPORTED_STACK_ALIGNMENT);
+  rtx addr = align_dynamic_address (XEXP (slot, 0), align);
+  mark_reg_pointer (addr, align);
+  if (temp_type)
+    update_temp_slot_address (XEXP (slot, 0), addr);
+  rtx mem = gen_rtx_MEM (mode, addr);
+  MEM_NOTRAP_P (mem) = 1;
+  return mem;
+}
+
 /* Assign a temporary.
    If TYPE_OR_DECL is a decl, then we are doing it on behalf of the decl
    and so that should be used in error messages.  In either case, we
@@ -1017,6 +1043,18 @@ assign_temp (tree type_or_decl, int memory_required,
 	{
 	  error ("size of variable %q+D is too large", decl);
 	  size = 1;
+	}
+
+      HOST_WIDE_INT const_size;
+      if (targetm.overalign_stack_temps
+	  && TYPE_ALIGN (type) > MAX_SUPPORTED_STACK_ALIGNMENT
+	  && size.is_constant (&const_size)
+	  && const_size > 0)
+	{
+	  tmp = assign_overaligned_stack_slot (mode, const_size,
+					       TYPE_ALIGN (type), type);
+	  set_mem_attributes (tmp, type, 1);
+	  return tmp;
 	}
 
       tmp = assign_stack_temp_for_type (mode, size, type);
@@ -2851,6 +2889,7 @@ assign_parm_adjust_stack_rtl (tree parm, struct assign_parm_data_one *data)
 	      && TYPE_ALIGN (data->nominal_type) > MEM_ALIGN (stack_parm)
 	      && ((MEM_ALIGN (stack_parm)
 		   < MIN (BIGGEST_ALIGNMENT, MAX_SUPPORTED_STACK_ALIGNMENT))
+		  || targetm.overalign_stack_temps
 		  /* If its address is taken, make a local copy whose
 		     maximum alignment is MAX_SUPPORTED_STACK_ALIGNMENT.
 		   */
@@ -2959,15 +2998,9 @@ assign_parm_setup_block (struct assign_parm_data_all *all,
       SET_DECL_ALIGN (parm, parm_align);
       if (DECL_ALIGN (parm) > MAX_SUPPORTED_STACK_ALIGNMENT)
 	{
-	  rtx allocsize = gen_int_mode (size_stored, Pmode);
-	  get_dynamic_stack_size (&allocsize, 0, DECL_ALIGN (parm), NULL);
-	  stack_parm = assign_stack_local (BLKmode, UINTVAL (allocsize),
-					   MAX_SUPPORTED_STACK_ALIGNMENT);
-	  rtx addr = align_dynamic_address (XEXP (stack_parm, 0),
-					    DECL_ALIGN (parm));
-	  mark_reg_pointer (addr, DECL_ALIGN (parm));
-	  stack_parm = gen_rtx_MEM (GET_MODE (stack_parm), addr);
-	  MEM_NOTRAP_P (stack_parm) = 1;
+	  stack_parm = assign_overaligned_stack_slot (BLKmode, size_stored,
+						      DECL_ALIGN (parm),
+						      NULL_TREE);
 	}
       else
 	stack_parm = assign_stack_local (BLKmode, size_stored,
@@ -3520,7 +3553,18 @@ assign_parm_setup_stack (struct assign_parm_data_all *all, tree parm,
     {
       rtx src, dest;
 
-      if (data->stack_parm == 0)
+      if (data->stack_parm == 0
+	  && targetm.overalign_stack_temps
+	  && DECL_ALIGN (parm) > MAX_SUPPORTED_STACK_ALIGNMENT)
+	{
+	  machine_mode mode = GET_MODE (data->entry_parm);
+	  HOST_WIDE_INT size = GET_MODE_SIZE (mode).to_constant ();
+	  data->stack_parm
+	    = assign_overaligned_stack_slot (mode, size, DECL_ALIGN (parm),
+					     NULL_TREE);
+	  set_mem_attributes (data->stack_parm, parm, 1);
+	}
+      else if (data->stack_parm == 0)
 	{
 	  int align = STACK_SLOT_ALIGNMENT (data->arg.type,
 					    GET_MODE (data->entry_parm),

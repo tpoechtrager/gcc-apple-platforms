@@ -248,6 +248,11 @@ along with GCC; see the file COPYING3.  If not see
     SUBSUBTARGET_OVERRIDE_OPTIONS;					\
   } while (0)
 
+/* The stack is aligned to 4 bytes on iOS, but Clang and NEON instructions
+   rely on the alignment of the type in the memory for a return value.  */
+#undef TARGET_OVERALIGN_STACK_TEMPS
+#define TARGET_OVERALIGN_STACK_TEMPS true
+
 /* Darwin has no anchors unless the port supports them, see
    DARWIN_SECTION_ANCHORS.  The anchors would also be used after the
    optimize attribute enables -fsection-anchors for a function, as the ARM
