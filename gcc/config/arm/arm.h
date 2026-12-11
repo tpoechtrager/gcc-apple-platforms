@@ -2084,6 +2084,13 @@ enum arm_auto_incmodes
 #define ARM_INDEX_REGISTER_RTX_P(X)  \
   (REG_P (X) && ARM_REG_OK_FOR_INDEX_P (X))
 
+/* Nonzero if Thumb-2 jump tables hold differences of labels.  The other form
+   holds the addresses with the Thumb bit added, which a linker for Mach-O
+   does not keep.  */
+#ifndef THUMB2_CASESI_PIC
+#define THUMB2_CASESI_PIC flag_pic
+#endif
+
 /* Specify the machine mode that this machine uses
    for the index in the tablejump instruction.  */
 #define CASE_VECTOR_MODE Pmode

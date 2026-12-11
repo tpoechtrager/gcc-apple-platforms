@@ -203,6 +203,11 @@ along with GCC; see the file COPYING3.  If not see
   extern void sys_icache_invalidate (void *start, size_t len);	\
   sys_icache_invalidate ((beg), (size_t)((end) - (beg)))
 
+/* ld64 drops the Thumb bit that the assembler adds to the address of a label
+   in a table of addresses.  */
+#undef THUMB2_CASESI_PIC
+#define THUMB2_CASESI_PIC 1
+
 #undef SUBTARGET_ENCODE_SECTION_INFO
 #define SUBTARGET_ENCODE_SECTION_INFO darwin_encode_section_info
 

@@ -30920,7 +30920,7 @@ thumb2_output_casesi (rtx *operands)
     case E_HImode:
       return "tbh\t[%|pc, %0, lsl #1]";
     case E_SImode:
-      if (flag_pic)
+      if (THUMB2_CASESI_PIC)
 	{
 	  output_asm_insn ("adr\t%4, %l2", operands);
 	  output_asm_insn ("ldr\t%5, [%4, %0, lsl #2]", operands);

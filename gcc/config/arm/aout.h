@@ -238,7 +238,7 @@
 			   VALUE, REL);					\
 	      break;							\
 	    case E_SImode:						\
-	      if (flag_pic)						\
+	      if (THUMB2_CASESI_PIC)					\
 		asm_fprintf (STREAM, "\t.word\t%LL%d+1-%LL%d\n", VALUE, REL); \
 	      else							\
 		asm_fprintf (STREAM, "\t.word\t%LL%d+1\n", VALUE);	\
