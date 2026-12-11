@@ -26,8 +26,89 @@ along with GCC; see the file COPYING3.  If not see
 #include "opts.h"
 #include "diagnostic-core.h"
 
+/* The platforms besides macOS, from darwin-platforms.def.  */
+struct darwin_driver_platform
+{
+  const char *os;
+  const char *environment;
+  const char *option;
+  int opt_index;
+  const char *deploy_env;
+  const char *sdk;
+};
+
+static const struct darwin_driver_platform darwin_driver_platforms[] = {
+#define DEF_DARWIN_PLATFORM(ID, NUMBER, OS, ENVIRONMENT, OPTION, OPT, VAR, \
+			    DEPLOY_ENV, SDK, MACRO, BUILD_VERSION) \
+  { OS, ENVIRONMENT, OPTION, OPT_##OPT, DEPLOY_ENV, SDK },
+#include "darwin-platforms.def"
+#undef DEF_DARWIN_PLATFORM
+};
+
+/* Return the platform that OPT_INDEX selects, or NULL if it is not the option
+   of a platform.  */
+
+static const struct darwin_driver_platform *
+darwin_driver_platform_for_option (int opt_index)
+{
+  for (const darwin_driver_platform &p : darwin_driver_platforms)
+    if (p.opt_index == opt_index)
+      return &p;
+  return NULL;
+}
+
+/* Parse the argument of -mtargetos=, which has the form <os><version> or
+   <os><version>-<environment>, such as ios13.1, tvos15-simulator or
+   xros2-simulator.  Return the version, and set *PLATFORM to the platform
+   besides macOS that it selects, or to NULL for macOS.  Return NULL if the
+   argument is not valid.  Clang spells the OS of visionOS xros or
+   visionos.  */
+
+static const char *
+darwin_parse_targetos (const char *arg,
+		       const struct darwin_driver_platform **platform)
+{
+  size_t os_len = 0;
+  while (ISALPHA (arg[os_len]))
+    os_len++;
+
+  size_t vers_len = os_len;
+  while (ISDIGIT (arg[vers_len]) || arg[vers_len] == '.')
+    vers_len++;
+  if (os_len == 0 || vers_len == os_len)
+    return NULL;
+
+  const char *environment = "";
+  if (arg[vers_len] == '-')
+    environment = arg + vers_len + 1;
+  else if (arg[vers_len] != '\0')
+    return NULL;
+
+  char *os = xstrndup (arg, os_len);
+  if (strcmp (os, "visionos") == 0)
+    os = xstrdup ("xros");
+
+  *platform = NULL;
+  bool found = false;
+  if (strcmp (os, "macos") == 0 || strcmp (os, "macosx") == 0)
+    found = *environment == '\0';
+  else
+    for (const darwin_driver_platform &p : darwin_driver_platforms)
+      if (strcmp (p.os, os) == 0 && strcmp (p.environment, environment) == 0)
+	{
+	  *platform = &p;
+	  found = true;
+	  break;
+	}
+  free (os);
+  return found ? xstrndup (arg + os_len, vers_len - os_len) : NULL;
+}
+
 /* Validate a version string (either given on the command line or, perhaps
-   as MACOSX_DEPLOYMENT_TARGET).
+   as MACOSX_DEPLOYMENT_TARGET or IPHONEOS_DEPLOYMENT_TARGET).  MACOS is true
+   for a macOS version, which has the major numbers 10 to 99 and, for 10, a
+   mandatory minor number.  Other platforms (iOS) accept any major number
+   from 1 to 99.
 
    The specs %version-compare() function doesn't accept leading '0' on
    numbers so strip them out.  Do sanity checking here too.
@@ -40,7 +121,7 @@ along with GCC; see the file COPYING3.  If not see
 */
 
 static const char *
-validate_macosx_version_min (const char *version_str)
+validate_version_min (const char *version_str, bool macos)
 {
   size_t version_len;
   unsigned long major, minor = 0, tiny = 0;
@@ -49,7 +130,7 @@ validate_macosx_version_min (const char *version_str)
   bool need_rewrite = false;
 
   version_len = strlen (version_str);
-  if (version_len < 2) /* The minimum would be 11  */
+  if (version_len < (macos ? 2 : 1)) /* The minimum would be 11 for macOS.  */
     return NULL;
 
   /* Version string must consist of digits and periods only.  */
@@ -66,20 +147,21 @@ validate_macosx_version_min (const char *version_str)
 
   /* macOS 10 to 15 and 26 upwards are known.
      clang accepts up to 99.  */
-  if (major < 10 || major > 99)
+  if (major < (macos ? 10 : 1) || major > 99)
     return NULL;
 
   /* Skip a separating period, if there's one.  */
   version_str = end + ((*end == '.') ? 1 : 0);
 
-  if (major > 10 && *end != '\0' && !ISDIGIT (version_str[0]))
-     /* For macOS 11+, we allow just the major number, but if the minor is
-	there it must be numeric.  */
+  if ((major > 10 || !macos) && *end != '\0' && !ISDIGIT (version_str[0]))
+     /* For macOS 11+ and other platforms, we allow just the major number,
+	but if the minor is there it must be numeric.  */
     return NULL;
-  else if (major > 10 && *end == '\0')
+  else if ((major > 10 || !macos) && *end == '\0')
     /* We will rewrite 11 =>  11.0.0.  */
     need_rewrite = true;
-  else if (major == 10 && (*end == '\0' || !ISDIGIT (version_str[0])))
+  else if (macos && major == 10
+	   && (*end == '\0' || !ISDIGIT (version_str[0])))
     /* Otherwise, minor version components must be present and numeric.  */
     return NULL;
 
@@ -115,7 +197,7 @@ validate_macosx_version_min (const char *version_str)
   if (need_rewrite)
     {
       char *new_version;
-      asprintf (&new_version, "%2lu.%lu.%lu", major, minor, tiny);
+      asprintf (&new_version, "%lu.%lu.%lu", major, minor, tiny);
       return new_version;
     }
 
@@ -223,7 +305,7 @@ darwin_default_min_version (void)
 
   if (new_flag != NULL)
     {
-      const char *checked = validate_macosx_version_min (new_flag);
+      const char *checked = validate_version_min (new_flag, true);
       if (checked == NULL)
 	{
 	  warning (0, "could not understand version %qs", new_flag);
@@ -279,6 +361,11 @@ darwin_driver_init (unsigned int *decoded_options_count,
   bool appendM64 = false;
 #endif
   const char *vers_string = NULL;
+  /* The deployment target of a platform besides macOS, and the platform.  A
+     -mmacosx-version-min= still sets the macOS level that the specs compare
+     against, but the platform options select the platform.  */
+  const char *platform_vers_string = NULL;
+  const struct darwin_driver_platform *platform = NULL;
   bool seen_version_min = false;
   bool seen_sysroot_p = false;
   bool noexport_p = true;
@@ -335,7 +422,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	case OPT_mmacosx_version_min_:
 	  seen_version_min = true;
 	  vers_string =
-	    validate_macosx_version_min ((*decoded_options)[i].arg);
+	    validate_version_min ((*decoded_options)[i].arg, true);
 	  if (vers_string == NULL)
 	    warning (0, "%qs is not valid for %<-mmacosx-version-min%>",
 		     (*decoded_options)[i].arg);
@@ -351,6 +438,41 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  }
 	  --i;
 	  --*decoded_options_count;
+	  break;
+
+	case OPT_mtargetos_:
+	  {
+	    const darwin_driver_platform *p;
+	    const char *vers
+	      = darwin_parse_targetos ((*decoded_options)[i].arg, &p);
+	    if (vers == NULL)
+	      {
+		error ("invalid value %qs of %<-mtargetos%>",
+		       (*decoded_options)[i].arg);
+		/* Drop the option.  */
+		if (*decoded_options_count > i)
+		  memmove (*decoded_options + i,
+			   *decoded_options + i + 1,
+			   ((*decoded_options_count - i - 1)
+			    * sizeof (struct cl_decoded_option)));
+		--*decoded_options_count;
+	      }
+	    else
+	      {
+		/* The option of macOS does not select the platform of the
+		   earlier options, so -mtargetos=macos has to.  */
+		if (!p)
+		  {
+		    platform = NULL;
+		    platform_vers_string = NULL;
+		  }
+		/* Handle the option that Clang has for the platform
+		   instead.  */
+		generate_option (p ? p->opt_index : OPT_mmacosx_version_min_,
+				 vers, 1, CL_DRIVER, &(*decoded_options)[i]);
+	      }
+	    --i;
+	  }
 	  break;
 
 	case OPT__sysroot_:
@@ -376,6 +498,35 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  break;
 
 	default:
+	  if (const darwin_driver_platform *p
+	      = darwin_driver_platform_for_option
+		  ((*decoded_options)[i].opt_index))
+	    {
+	      const char *checked
+		= validate_version_min ((*decoded_options)[i].arg, false);
+	      if (checked == NULL)
+		{
+		  warning (0, "%qs is not valid for %qs",
+			   (*decoded_options)[i].arg, p->option);
+		  platform_vers_string = NULL;
+		  platform = NULL;
+		}
+	      else
+		{
+		  /* The last platform option wins.  */
+		  platform_vers_string = xstrdup (checked);
+		  platform = p;
+		}
+	      /* Like -mmacosx-version-min=, put the option to one side and
+		 append the normalized version later.  */
+	      if (*decoded_options_count > i)
+		memmove (*decoded_options + i,
+			 *decoded_options + i + 1,
+			 ((*decoded_options_count - i - 1)
+			  * sizeof (struct cl_decoded_option)));
+	      --i;
+	      --*decoded_options_count;
+	    }
 	  break;
 	}
     }
@@ -479,12 +630,60 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	}
     }
 
+  /* Like the Apple tools, let the deployment target in the environment select
+     the platform when the command line names none.  This is needed for tools
+     like libtool, that do not pass the compiler flags on to the link step.  A
+     MACOSX_DEPLOYMENT_TARGET in the environment keeps the default macOS.  */
+  if (!platform && !seen_version_min)
+    {
+      const char *macos_target = getenv ("MACOSX_DEPLOYMENT_TARGET");
+      const char *env_target = NULL;
+      if (!(macos_target && macos_target[0]))
+	for (const darwin_driver_platform &p : darwin_driver_platforms)
+	  {
+	    const char *target = p.deploy_env ? getenv (p.deploy_env) : NULL;
+	    if (!target || !target[0])
+	      continue;
+
+	    /* Like Clang, accept only one of the variables.  */
+	    if (platform)
+	      {
+		error ("conflicting deployment targets, both %qs and %qs are "
+		       "present in environment", env_target, target);
+		break;
+	      }
+
+	    const char *checked = validate_version_min (target, false);
+	    if (checked == NULL)
+	      warning (0, "could not understand version %qs", target);
+	    else
+	      {
+		platform_vers_string = xstrdup (checked);
+		platform = &p;
+		env_target = target;
+	      }
+	  }
+    }
+
+  if (platform)
+    {
+      ++*decoded_options_count;
+      *decoded_options = XRESIZEVEC (struct cl_decoded_option,
+				     *decoded_options,
+				     *decoded_options_count);
+      generate_option (platform->opt_index, platform_vers_string, 1, CL_DRIVER,
+		       &(*decoded_options)[*decoded_options_count - 1]);
+    }
+
   /* We will need to know the macOS version we're trying to build for here
      so that we can figure out the mechanism and source for the sysroot to
      be used.  */
   if (!seen_version_min)
-    /* Not set by the User, try to figure it out.  */
-    vers_string = darwin_default_min_version ();
+    /* Not set by the User, try to figure it out.  A deployment target of
+       another platform says nothing about macOS: use the default of the
+       target.  */
+    vers_string = platform ? xstrdup (DEF_MIN_OSX_VERSION)
+			       : darwin_default_min_version ();
 
   /* Create and push a cleaned up version, plus the major version for
      assemblers and other cases that need it.  */

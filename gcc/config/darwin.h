@@ -302,17 +302,39 @@ extern GTY(()) int darwin_ms_struct;
 #endif
 
 #if LD64_HAS_MACOS_VERSION_MIN
-# define DARWIN_PLATFORM_ID \
+# define DARWIN_PLATFORM_ID_MACOS \
   "%{mmacosx-version-min=*:-macos_version_min %*} "
 #else
 # if LD64_HAS_PLATFORM_VERSION
-#  define DARWIN_PLATFORM_ID \
+#  define DARWIN_PLATFORM_ID_MACOS \
   "%{mmacosx-version-min=*: -platform_version macos %* 0.0} "
 # else
-#  define DARWIN_PLATFORM_ID \
+#  define DARWIN_PLATFORM_ID_MACOS \
   "%{mmacosx-version-min=*:-macosx_version_min %*} "
 # endif
 #endif
+
+/* The version of the SDK is not known.  */
+#define DARWIN_SDK_VERSION "0.0"
+
+/* The platform options of the other platforms need the -platform_version
+   option of ld64, there is no older spelling for the simulators.  */
+#define DARWIN_PLATFORM_ID \
+  "%{mios-version-min=*: -platform_version ios %* 0.0; \
+     mios-simulator-version-min=*: -platform_version ios-simulator %* 0.0; \
+     mtvos-version-min=*: -platform_version tvos %* " DARWIN_SDK_VERSION "; \
+     mtvos-simulator-version-min=*: -platform_version tvos-simulator %* " \
+       DARWIN_SDK_VERSION "; \
+     mwatchos-version-min=*: -platform_version watchos %* " \
+       DARWIN_SDK_VERSION "; \
+     mwatchos-simulator-version-min=*: " \
+       "-platform_version watchos-simulator %* " DARWIN_SDK_VERSION "; \
+     mios-macabi-version-min=*: -platform_version mac-catalyst %* " \
+       DARWIN_SDK_VERSION "; \
+     mxros-version-min=*: -platform_version xros %* " DARWIN_SDK_VERSION "; \
+     mxros-simulator-version-min=*: -platform_version xros-simulator %* " \
+       DARWIN_SDK_VERSION "; \
+     :" DARWIN_PLATFORM_ID_MACOS "} "
 
 /* Code built with mdynamic-no-pic does not support PIE/PIC, so  we disallow
    these combinations; we also ensure that the no_pie option is passed to
@@ -330,8 +352,22 @@ extern GTY(()) int darwin_ms_struct;
 "%{no-pie|fno-pie|fno-PIE: \
    %:version-compare(>= 10.7 mmacosx-version-min= -no_pie) }"
 
+/* For a platform besides macOS the driver adds
+   -mmacosx-version-min=DEF_MIN_OSX_VERSION, for the specs that compare the
+   macOS level.  The compilers have that value as their default, and Clang
+   passes only the platform option to them.  The inner test marks the switch
+   as used, so that %> hides it from the command lines of the compilers and
+   keeps it for the later specs and for COLLECT_GCC_OPTIONS.  A %< without
+   that test would hide it from the link specs as well.  */
 #define DARWIN_CC1_SPEC							\
-  "%<dynamic %<force_cpusubtype_ALL %<multiply_defined* %<dynamiclib"
+  "%<dynamic %<force_cpusubtype_ALL %<multiply_defined* %<dynamiclib "	\
+  "%{mios-version-min=*|mios-simulator-version-min=*|"			\
+     "mtvos-version-min=*|mtvos-simulator-version-min=*|"		\
+     "mwatchos-version-min=*|mwatchos-simulator-version-min=*|"		\
+     "mxros-version-min=*|mxros-simulator-version-min=*|"		\
+     "mios-macabi-version-min=*:"					\
+       "%{mmacosx-version-min=" DEF_MIN_OSX_VERSION ":"			\
+	 "%>mmacosx-version-min=" DEF_MIN_OSX_VERSION "}}"
 
 /* When we are using embedded runpaths DARWIN_AT_RPATH is set. */
 #if DARWIN_AT_RPATH
@@ -537,6 +573,7 @@ extern GTY(()) int darwin_ms_struct;
    "%{!multiply_defined*:%{shared-libgcc: \
      %:version-compare(< 10.5 mmacosx-version-min= -multiply_defined) \
      %:version-compare(< 10.5 mmacosx-version-min= suppress) }} \
+   %{fapplication-extension:-application_extension} \
    %{sectalign*} %{sectcreate*} %{sectobjectsymbols*}  %{sectorder*} \
    %{segaddr*} %{segcreate*} %{segprot*} "
 
@@ -660,12 +697,28 @@ extern GTY(()) int darwin_ms_struct;
 
 #ifdef HAVE_AS_MMACOSX_VERSION_MIN_OPTION
 /* Emit macosx version (but only major).  */
-#define ASM_MMACOSX_VERSION_MIN_SPEC \
-"%{asm_macosx_version_min=*: -mmacosx-version-min=%* } \
-   %<asm_macosx_version_min=* "
+# define ASM_MACOSX_VERSION_MIN_ARG \
+"%{asm_macosx_version_min=*: -mmacosx-version-min=%* }"
 #else
-#define ASM_MMACOSX_VERSION_MIN_SPEC " %<asm_macosx_version_min=* "
+# define ASM_MACOSX_VERSION_MIN_ARG ""
 #endif
+
+/* The version of another platform is passed with its full name.  The
+   assembler needs to know the platform of the build version directive in
+   the output.  For visionOS and Mac Catalyst, Clang's assembler only has
+   -mtargetos=.  */
+#define ASM_MMACOSX_VERSION_MIN_SPEC \
+"%{mios-version-min=*: -mios-version-min=%* ; \
+   mios-simulator-version-min=*: -mios-simulator-version-min=%* ; \
+   mtvos-version-min=*: -mtvos-version-min=%* ; \
+   mtvos-simulator-version-min=*: -mtvos-simulator-version-min=%* ; \
+   mwatchos-version-min=*: -mwatchos-version-min=%* ; \
+   mwatchos-simulator-version-min=*: -mwatchos-simulator-version-min=%* ; \
+   mios-macabi-version-min=*: -mtargetos=ios%*-macabi ; \
+   mxros-version-min=*: -mtargetos=xros%* ; \
+   mxros-simulator-version-min=*: -mtargetos=xros%*-simulator ; \
+   : " ASM_MACOSX_VERSION_MIN_ARG "} \
+   %<asm_macosx_version_min=* "
 
 #define AS_NEEDS_DASH_FOR_PIPED_INPUT
 

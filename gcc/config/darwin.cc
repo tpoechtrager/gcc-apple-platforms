@@ -107,6 +107,22 @@ int darwin_running_cxx;
 int generating_for_darwin_version ;
 unsigned long current_os_version = 0;
 
+/* The platform that we generate code for, and its deployment target.
+   darwin_macosx_version_min stays the macOS level that decides about the
+   features of the system, also for the other platforms.  */
+enum darwin_platform_type darwin_platform = DARWIN_PLATFORM_MACOS;
+const struct darwin_platform_desc *darwin_platform_info = NULL;
+const char *darwin_platform_version_min = NULL;
+
+static const struct darwin_platform_desc darwin_platforms[] = {
+#define DEF_DARWIN_PLATFORM(ID, NUMBER, OS, ENVIRONMENT, OPTION, OPT, VAR, \
+			    DEPLOY_ENV, SDK, MACRO, BUILD_VERSION) \
+  { DARWIN_PLATFORM_##ID, OS, ENVIRONMENT, OPTION, MACRO, BUILD_VERSION, \
+    &VAR },
+#include "darwin-platforms.def"
+#undef DEF_DARWIN_PLATFORM
+};
+
 /* For older linkers we need to emit special sections (marked 'coalesced') for
    for weak or single-definition items.  */
 static bool ld_uses_coal_sects = false;
@@ -2410,6 +2426,29 @@ const char *availability_clause[NUM_AV_CLAUSES]
   = { "unavailable", "introduced", "deprecated", "obsoleted", "message",
       "replacement" };
 
+/* Return true if an availability attribute for the OS NAME applies to the
+   platform that we compile for, which is not macOS.  "ios" applies to the iOS
+   Simulator and to Mac Catalyst as well, which also has attributes of its own.
+   "visionos" is another name of "xros".  */
+
+static bool
+darwin_availability_for_platform (const char *name)
+{
+  if (!darwin_platform_info)
+    return false;
+
+  if (strcmp (name, darwin_platform_info->os) == 0)
+    return true;
+
+  if (strcmp (name, "visionos") == 0)
+    return strcmp (darwin_platform_info->os, "xros") == 0;
+
+  if (strcmp (name, "maccatalyst") == 0 || strcmp (name, "macCatalyst") == 0)
+    return strcmp (darwin_platform_info->environment, "macabi") == 0;
+
+  return false;
+}
+
 /* Validate and act upon the arguments to an 'availability' attribute.  */
 
 tree
@@ -3496,35 +3535,52 @@ darwin_asm_output_dwarf_offset (FILE *file, int size, const char * lab,
 void
 darwin_file_start (void)
 {
-#ifdef HAVE_AS_MMACOSX_VERSION_MIN_OPTION
+  const char *directive = NULL;
+  const char *version = darwin_platform_version_min;
+
   /* This should not happen with a well-formed command line, but the user could
      invoke cc1* directly without it.  */
-  if (!darwin_macosx_version_min)
+  if (!version)
     return;
+
+  /* The other platforms need the build version directive, there is no
+     equivalent of the macosx_version_min directive for them.  The simulators
+     have none: the assembler of LLVM warns about the build version directive
+     for a simulator whatever its target is.  It takes the platform of the
+     object from the version option of the driver, which
+     ASM_MMACOSX_VERSION_MIN_SPEC passes.  */
+  if (darwin_platform_info)
+    directive = darwin_platform_info->build_version;
+#ifdef HAVE_AS_MMACOSX_VERSION_MIN_OPTION
+  else
+    {
+#ifdef HAVE_AS_MACOS_BUILD_VERSION
+      /* We only handle macos here.  */
+      if (generating_for_darwin_version >= 18)
+	directive = "build_version macos, ";
+      else
+#endif
+	directive = "macosx_version_min ";
+    }
+#endif
+  if (!directive)
+    return;
+
   /* This assumes that the version passed has been validated in the driver.  */
   unsigned maj, min, tiny;
-  int count = sscanf (darwin_macosx_version_min, "%u.%u.%u", &maj, &min, &tiny);
+  int count = sscanf (version, "%u.%u.%u", &maj, &min, &tiny);
   if (count < 0)
     return;
   if (count < 3)
     tiny = 0;
   if (count < 2)
     min = 0;
-  const char *directive;
-#ifdef HAVE_AS_MACOS_BUILD_VERSION
-  /* We only handle macos, so far.  */
-  if (generating_for_darwin_version >= 18)
-    directive = "build_version macos, ";
-  else
-#endif
-    directive = "macosx_version_min ";
   if (count > 2 && tiny != 0)
     fprintf (asm_out_file, "\t.%s %u, %u, %u\n", directive, maj, min, tiny);
   else if (count > 1)
     fprintf (asm_out_file, "\t.%s %u, %u\n", directive, maj, min);
   else
-     fprintf (asm_out_file, "\t.%s %u, 0\n", directive, maj);
-#endif
+    fprintf (asm_out_file, "\t.%s %u, 0\n", directive, maj);
 }
 
 /* Called for the TARGET_ASM_FILE_END hook.
@@ -3799,6 +3855,18 @@ darwin_override_options (void)
     }
   else
     current_os_version = 1058;
+
+  darwin_platform = DARWIN_PLATFORM_MACOS;
+  darwin_platform_info = NULL;
+  darwin_platform_version_min = darwin_macosx_version_min;
+  for (const darwin_platform_desc &desc : darwin_platforms)
+    if (*desc.version_min)
+      {
+	darwin_platform = desc.platform;
+	darwin_platform_info = &desc;
+	darwin_platform_version_min = *desc.version_min;
+	break;
+      }
 
   /* Some codegen needs to account for the capabilities of the target
      linker.  */

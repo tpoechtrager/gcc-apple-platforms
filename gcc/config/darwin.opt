@@ -33,6 +33,10 @@ fapple-kext
 Target C++ Var(flag_apple_kext)
 Generate code for darwin loadable kernel extensions.
 
+fapplication-extension
+Target Var(darwin_application_extension)
+Link for an application extension.
+
 fconstant-cfstrings
 ObjC ObjC++ Alias(mconstant-cfstrings)
 Generate compile-time CFString objects.
@@ -73,6 +77,69 @@ Generate code for the kernel or loadable kernel extensions.
 mmacosx-version-min=
 Target RejectNegative Joined Var(darwin_macosx_version_min) Init(DEF_MIN_OSX_VERSION)
 The earliest macOS version on which this program will run.
+
+mmacos-version-min=
+Target RejectNegative Joined Alias(mmacosx-version-min=)
+
+; The platform options select the Mach-O platform.  The driver validates the
+; version and passes it on in the form "major.minor.tiny".  With one of them,
+; -mmacosx-version-min= does not set the deployment target of the output,
+; only the macOS level of the compiler and linker features that depend on it.
+mios-version-min=
+Target RejectNegative Joined Var(darwin_ios_version_min)
+The earliest iOS version on which this program will run.
+
+miphoneos-version-min=
+Target RejectNegative Joined Alias(mios-version-min=)
+
+mios-simulator-version-min=
+Target RejectNegative Joined Var(darwin_ios_simulator_version_min)
+The earliest iOS Simulator version on which this program will run.
+
+miphonesimulator-version-min=
+Target RejectNegative Joined Alias(mios-simulator-version-min=)
+
+mtvos-version-min=
+Target RejectNegative Joined Var(darwin_tvos_version_min)
+The earliest tvOS version on which this program will run.
+
+mappletvos-version-min=
+Target RejectNegative Joined Alias(mtvos-version-min=)
+
+mtvos-simulator-version-min=
+Target RejectNegative Joined Var(darwin_tvos_simulator_version_min)
+The earliest tvOS Simulator version on which this program will run.
+
+mappletvsimulator-version-min=
+Target RejectNegative Joined Alias(mtvos-simulator-version-min=)
+
+mwatchos-version-min=
+Target RejectNegative Joined Var(darwin_watchos_version_min)
+The earliest watchOS version on which this program will run.
+
+mwatchos-simulator-version-min=
+Target RejectNegative Joined Var(darwin_watchos_simulator_version_min)
+The earliest watchOS Simulator version on which this program will run.
+
+mwatchsimulator-version-min=
+Target RejectNegative Joined Alias(mwatchos-simulator-version-min=)
+
+; Clang has no option for visionOS and Mac Catalyst besides -mtargetos=.  The
+; driver turns it into these options, because the specs can only choose by
+; the name of an option, not by the end of its argument.
+mios-macabi-version-min=
+Target RejectNegative Joined Var(darwin_ios_macabi_version_min) Undocumented
+
+mxros-version-min=
+Target RejectNegative Joined Var(darwin_xros_version_min) Undocumented
+
+mxros-simulator-version-min=
+Target RejectNegative Joined Var(darwin_xros_simulator_version_min) Undocumented
+
+; Handled in the driver, which turns it into the option of the platform.
+mtargetos=
+Driver RejectNegative Joined
+Generate code for the given OS, version and environment.
 
 ; Really, only relevant to PowerPC which has a 4 byte bool by default.
 mone-byte-bool
