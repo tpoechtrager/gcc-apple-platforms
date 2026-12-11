@@ -1473,6 +1473,8 @@ arm*-*-darwin*)
 	with_tune=${with_tune:-cortex-a8}
 	with_float=${with_float:-softfp}
 	with_abi=${with_abi:-apcs-gnu}
+	# Clang compiles for Thumb-2 by default.
+	with_mode=${with_mode:-thumb}
 	;;
 arm*-*-freebsd*)                # ARM FreeBSD EABI
 	tm_file="elfos.h ${fbsd_tm_file} arm/elf.h"
