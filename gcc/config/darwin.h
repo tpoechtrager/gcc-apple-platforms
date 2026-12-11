@@ -355,8 +355,22 @@ extern GTY(()) int darwin_ms_struct;
 "%{no-pie|fno-pie|fno-PIE: \
    %:version-compare(>= 10.7 mmacosx-version-min= -no_pie) }"
 
+/* For a platform besides macOS the driver adds
+   -mmacosx-version-min=DEF_MIN_OSX_VERSION, for the specs that compare the
+   macOS level.  The compilers have that value as their default, and Clang
+   passes only the platform option to them.  The inner test marks the switch
+   as used, so that %> hides it from the command lines of the compilers and
+   keeps it for the later specs and for COLLECT_GCC_OPTIONS.  A %< without
+   that test would hide it from the link specs as well.  */
 #define DARWIN_CC1_SPEC							\
-  "%<dynamic %<force_cpusubtype_ALL %<multiply_defined* %<dynamiclib"
+  "%<dynamic %<force_cpusubtype_ALL %<multiply_defined* %<dynamiclib "	\
+  "%{mios-version-min=*|mios-simulator-version-min=*|"			\
+     "mtvos-version-min=*|mtvos-simulator-version-min=*|"		\
+     "mwatchos-version-min=*|mwatchos-simulator-version-min=*|"		\
+     "mxros-version-min=*|mxros-simulator-version-min=*|"		\
+     "mios-macabi-version-min=*:"					\
+       "%{mmacosx-version-min=" DEF_MIN_OSX_VERSION ":"			\
+	 "%>mmacosx-version-min=" DEF_MIN_OSX_VERSION "}}"
 
 /* When we are using embedded runpaths DARWIN_AT_RPATH is set. */
 #if DARWIN_AT_RPATH
