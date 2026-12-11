@@ -6165,6 +6165,12 @@ arm_libcall_value_1 (machine_mode mode)
 static rtx
 arm_libcall_value (machine_mode mode, const_rtx libcall)
 {
+  /* The helper that truncates a double to half precision returns the result
+     as an integer in r0 on armv7k, as that of compiler-rt does, although the
+     other floating point results of helpers are in VFP registers.  */
+  if (TARGET_AAPCS16 && mode == HFmode)
+    return gen_rtx_REG (mode, ARG_REGISTER (1));
+
   if (TARGET_AAPCS_PCS && arm_pcs_default != ARM_PCS_AAPCS
       && GET_MODE_CLASS (mode) == MODE_FLOAT)
     {
