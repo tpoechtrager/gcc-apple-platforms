@@ -572,6 +572,19 @@ extern GTY(()) int darwin_ms_struct;
   "%{static|static-libgcc|static-libstdc++:%(darwin_hide_libstdcxx); :"	\
   "%(darwin_hide_libstdcxx_if_static)}}}} "
 
+/* The static libstdc++ has the functions of std::format and std::text_encoding
+   that convert from the encoding of a locale with iconv.  On Darwin iconv is
+   in libiconv and not in libSystem, so a program that links the static library
+   needs -liconv.  The shared library links it itself.  The test for -lstdc++
+   keeps the spec from adding the library for -nostdlib++, -nodefaultlibs and
+   -nostdlib, and for the programs that are not C++.  It runs before the specs
+   that replace or remove -lstdc++.  Without -static-libstdc++ the static
+   library is used only if there is no shared one.  */
+#define DARWIN_LIBICONV_SPEC						\
+  "%{%:has-outfile(-lstdc++):"						\
+  "%{static|static-libgcc|static-libstdc++:-liconv; :"			\
+  "%:if-exists-then-else(libstdc++.dylib%s %%{!E:} -liconv)}} "
+
 /* The three specs are separate because the arguments of a spec function are
    expanded before the call, and a function in an argument would run for both
    results.  "%%" turns the reference into text that is expanded for the
@@ -592,6 +605,7 @@ extern GTY(()) int darwin_ms_struct;
    line with different arguments each time, so put a * after their names so
    all of them get passed.  */
 #define DARWIN_LINK_SPEC \
+   DARWIN_LIBICONV_SPEC \
    DARWIN_HIDE_LIBSTDCXX_SPEC \
    "%:remove-outfile(-ldl) \
    %:remove-outfile(-lm) \
