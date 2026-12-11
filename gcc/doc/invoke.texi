@@ -21556,9 +21556,15 @@ performance of the code.  Permissible values for this option are:
 @samp{cortex-x2}, @samp{cortex-x3}, @samp{cortex-x4}, @samp{cortex-a510},
 @samp{cortex-a520}, @samp{cortex-a520ae}, @samp{cortex-a710}, @samp{cortex-a715},
 @samp{cortex-a720}, @samp{cortex-a720ae}, @samp{ampere1}, @samp{ampere1a},
-@samp{ampere1b}, @samp{ampere1c}, @samp{cobalt-100}, @samp{apple-m1},
-@samp{apple-m2}, @samp{apple-m3}, @samp{apple-m4}, @samp{apple-m5}, @samp{c1-nano},
-@samp{c1-pro}, @samp{c1-premium} @samp{c1-ultra} and @samp{native}.
+@samp{ampere1b}, @samp{ampere1c}, @samp{cobalt-100}, @samp{apple-a7},
+@samp{apple-a8}, @samp{apple-a9}, @samp{apple-a10}, @samp{apple-a11},
+@samp{apple-a12}, @samp{apple-a13}, @samp{apple-a14}, @samp{apple-a15},
+@samp{apple-a16}, @samp{apple-a17}, @samp{apple-a18}, @samp{apple-a19},
+@samp{apple-s4}, @samp{apple-s5}, @samp{apple-s6}, @samp{apple-s7},
+@samp{apple-s8}, @samp{apple-s9}, @samp{apple-s10}, @samp{cyclone},
+@samp{apple-m1}, @samp{apple-m2}, @samp{apple-m3}, @samp{apple-m4},
+@samp{apple-m5}, @samp{c1-nano}, @samp{c1-pro}, @samp{c1-premium}
+@samp{c1-ultra} and @samp{native}.
 
 The values @samp{cortex-a57.cortex-a53}, @samp{cortex-a72.cortex-a53},
 @samp{cortex-a73.cortex-a35}, @samp{cortex-a73.cortex-a53},
