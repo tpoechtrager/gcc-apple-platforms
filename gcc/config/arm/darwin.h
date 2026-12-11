@@ -209,6 +209,12 @@ along with GCC; see the file COPYING3.  If not see
 #undef THUMB2_CASESI_PIC
 #define THUMB2_CASESI_PIC 1
 
+/* ld64 inserts the branch islands that Thumb code of more than 16 MB needs
+   only within a section, so all the code is in __text (the sections for
+   static initializers and the coalesced code are renamed to it).  */
+#undef DARWIN_SPLIT_TEXT_SECTIONS
+#define DARWIN_SPLIT_TEXT_SECTIONS 0
+
 #undef SUBTARGET_ENCODE_SECTION_INFO
 #define SUBTARGET_ENCODE_SECTION_INFO darwin_encode_section_info
 

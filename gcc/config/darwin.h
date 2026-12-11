@@ -1017,6 +1017,14 @@ extern GTY(()) section * darwin_sections[NUM_DARWIN_SECTIONS];
 #undef	TARGET_ASM_SELECT_SECTION
 #define TARGET_ASM_SELECT_SECTION machopic_select_section
 
+/* Nonzero if the functions of rare, hot, startup and exit code go into the
+   sections __text_cold, __text_hot, __text_startup and __text_exit.  A
+   target whose code can be larger than the range of a branch needs 0: ld64
+   makes branch islands only within one section.  */
+#ifndef DARWIN_SPLIT_TEXT_SECTIONS
+#define DARWIN_SPLIT_TEXT_SECTIONS 1
+#endif
+
 #undef	TARGET_ASM_FUNCTION_SECTION
 #define TARGET_ASM_FUNCTION_SECTION darwin_function_section
 

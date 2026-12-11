@@ -4517,7 +4517,7 @@ darwin_function_section (tree decl, enum node_frequency freq,
   /* We always put unlikely executed stuff in the cold section; we have to put
      this ahead of the global init section, since partitioning within a section
      breaks some assumptions made in the DWARF handling.  */
-  if (freq == NODE_FREQUENCY_UNLIKELY_EXECUTED)
+  if (DARWIN_SPLIT_TEXT_SECTIONS && freq == NODE_FREQUENCY_UNLIKELY_EXECUTED)
     return (use_coal) ? darwin_sections[text_cold_coal_section]
 		      : darwin_sections[text_cold_section];
 
@@ -4533,7 +4533,7 @@ darwin_function_section (tree decl, enum node_frequency freq,
   /* If we have LTO *and* feedback information, then let LTO handle
      the function ordering, it makes a better job (for normal, hot,
      startup and exit - hence the bailout for cold above).  */
-  if (in_lto_p && flag_profile_values)
+  if (!DARWIN_SPLIT_TEXT_SECTIONS || (in_lto_p && flag_profile_values))
     goto default_function_sections;
 
   /* Non-cold startup code should go to startup subsection.  */
