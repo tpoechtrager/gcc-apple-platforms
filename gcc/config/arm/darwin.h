@@ -33,6 +33,9 @@ along with GCC; see the file COPYING3.  If not see
 #define TARGET_OS_CPP_BUILTINS()		\
   do {						\
     builtin_define ("__LITTLE_ENDIAN__");	\
+    /* Clang says 4 as well, whatever the alignment of the vectors.  */ \
+    cpp_undef (pfile, "__BIGGEST_ALIGNMENT__");	\
+    builtin_define ("__BIGGEST_ALIGNMENT__=4");	\
     darwin_cpp_builtins (pfile);		\
   } while (0)
 
@@ -60,6 +63,18 @@ along with GCC; see the file COPYING3.  If not see
 /* A bit-field is not an ordinary field, whatever its width.  */
 #undef ARM_ORDINARY_BIT_FIELDS
 #define ARM_ORDINARY_BIT_FIELDS 0
+
+/* The vectors of the ABI have their natural alignment, up to 16 bytes, but
+   the scalar types of 8 bytes only the alignment of a word (see
+   ARM_ALIGN_8BYTE_MODES).  The stack stays aligned to a word, and a
+   vector in memory is not assumed to be aligned to more than that of its
+   location.  */
+#undef BIGGEST_ALIGNMENT
+#define BIGGEST_ALIGNMENT 128
+
+/* Apple documents 16 bytes for malloc, 8 are safe on every iOS.  */
+#undef MALLOC_ABI_ALIGNMENT
+#define MALLOC_ABI_ALIGNMENT 64
 
 /* Little-endian only.  */
 #undef TARGET_ENDIAN_DEFAULT

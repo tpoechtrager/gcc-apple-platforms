@@ -692,6 +692,14 @@ extern const int arm_arch_cde_coproc_bits[];
 
 #define BIGGEST_ALIGNMENT (ARM_DOUBLEWORD_ALIGN ? DOUBLEWORD_ALIGNMENT : 32)
 
+/* The alignment in bytes of the modes of 8 bytes or more.  With a larger
+   BIGGEST_ALIGNMENT they would be aligned to their size.  */
+#define ARM_ALIGN_8BYTE_MODES (ARM_DOUBLEWORD_ALIGN ? 8 : 4)
+
+/* The alignment in bytes of the vector modes and the modes of structures of
+   vectors, which BIGGEST_ALIGNMENT and the size of the mode would give.  */
+#define ARM_ALIGN_VECTOR_MODES (ARM_DOUBLEWORD_ALIGN ? 8 : 4)
+
 #define MALLOC_ABI_ALIGNMENT  BIGGEST_ALIGNMENT
 
 /* XXX Blah -- this macro is used directly by libobjc.  Since it
