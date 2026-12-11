@@ -118,6 +118,12 @@ extern tree arm_bf16_ptr_type_node;
 #define SUBTARGET_ENCODE_SECTION_INFO default_encode_section_info
 #endif
 
+/* Whether the functions that call others have a frame record (see
+   arm_frame_record_p).  arm/darwin.h sets it to 1.  */
+#ifndef ARM_FRAME_RECORD
+#define ARM_FRAME_RECORD 0
+#endif
+
 /* Whether the target uses Mach-O.  arm/darwin.h sets it to 1.  */
 #define TARGET_MACHO 0
 
