@@ -50,6 +50,45 @@ static _ITM_transactionId_t global_tid;
 static pthread_mutex_t global_tid_lock = PTHREAD_MUTEX_INITIALIZER;
 #endif
 
+#ifdef __USING_SJLJ_EXCEPTIONS__
+// With SjLj exceptions, a function that needs cleanups or handlers registers a
+// function context in a per-thread list of the unwinder, most recent first.
+// GTM_longjmp skips the frames between a transaction and its abort or restart,
+// so their contexts must leave the list first.  Those frames lie below the
+// stack pointer of the caller of _ITM_beginTransaction, which the jump buffer
+// keeps in cfa.  The unwinder does not export the head of the list.  It is
+// read by registering a dummy context, whose prev member is the old head.
+struct sjlj_dummy_context
+{
+  void *prev;
+  void *rest[8];
+};
+
+static void
+sjlj_unregister_below (const gtm_jmpbuf *jb)
+{
+  sjlj_dummy_context dummy;
+  _Unwind_SjLj_Register ((struct SjLj_Function_Context *) &dummy);
+  void *fc = dummy.prev;
+  _Unwind_SjLj_Unregister ((struct SjLj_Function_Context *) &dummy);
+
+  // Unregistering the last context below cfa makes the next one the head.
+  void *last = NULL;
+  while (fc && (uintptr_t) fc < (uintptr_t) jb->cfa)
+    {
+      last = fc;
+      fc = *(void **) fc;
+    }
+  if (last)
+    _Unwind_SjLj_Unregister ((struct SjLj_Function_Context *) last);
+}
+#else
+static inline void
+sjlj_unregister_below (const gtm_jmpbuf *)
+{
+}
+#endif
+
 
 // Provides a on-thread-exit callback used to release per-thread data.
 static pthread_key_t thr_release_key;
@@ -548,6 +587,7 @@ _ITM_abortTransaction (_ITM_abortReason reason)
       tx->rollback (cp, true);
 
       // Jump to nested transaction (use the saved jump buffer).
+      sjlj_unregister_below (&longjmp_jb);
       GTM_longjmp (a_abortTransaction | a_restoreLiveVariables,
 		   &longjmp_jb, longjmp_prop);
     }
@@ -565,6 +605,7 @@ _ITM_abortTransaction (_ITM_abortReason reason)
 	gtm_thread::serial_lock.read_unlock (tx);
       tx->state = 0;
 
+      sjlj_unregister_below (&tx->jb);
       GTM_longjmp (a_abortTransaction | a_restoreLiveVariables,
 		   &tx->jb, tx->prop);
     }
@@ -705,6 +746,7 @@ GTM::gtm_thread::restart (gtm_restart_reason r, bool finish_serial_upgrade)
       disp = abi_disp();
     }
 
+  sjlj_unregister_below (&jb);
   GTM_longjmp (choose_code_path(prop, disp) | a_restoreLiveVariables,
 	       &jb, prop);
 }
