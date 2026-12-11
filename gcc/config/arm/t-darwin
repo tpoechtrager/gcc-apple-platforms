@@ -16,5 +16,10 @@
 # along with GCC; see the file COPYING3.  If not see
 # <http://www.gnu.org/licenses/>.
 
-# There are no multilibs.  The libgcc support routines of Darwin come from
-# libgcc itself, not from the ELF assembler sources of arm/lib1funcs.S.
+# The libraries for the sub-architecture armv7s (-arch armv7s, which the
+# Darwin driver turns into -march=armv7s) are a multilib in the directory
+# armv7s, as those for i386 in the one of x86_64.  ld64 does not link armv7
+# objects into an armv7s program.  The libgcc support routines of Darwin come
+# from libgcc itself, not from the ELF assembler sources of arm/lib1funcs.S.
+MULTILIB_OPTIONS = march=armv7s
+MULTILIB_DIRNAMES = armv7s
