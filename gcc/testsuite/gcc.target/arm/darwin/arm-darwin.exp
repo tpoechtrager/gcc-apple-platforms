@@ -42,6 +42,9 @@ dg-init
 set tests [lsort [glob -nocomplain $srcdir/$subdir/*.\[cCS\]]]
 if { ![string match "*emu*" [target_info name]] } {
     set tests [lsearch -all -inline -not -glob $tests "*/emu-*"]
+} else {
+    # These boards link static programs with their own libraries.
+    set tests [lsearch -all -inline -not -glob $tests "*/link-*"]
 }
 
 # Main loop.
