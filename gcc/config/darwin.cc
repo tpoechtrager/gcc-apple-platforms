@@ -4004,6 +4004,14 @@ darwin_override_options (void)
       flag_reorder_blocks = 1;
     }
 
+  /* Weak functions that are not COMDAT, such as the replaceable operator new
+     of libstdc++, can be split into hot and cold parts.  The jump from the
+     cold part back to the hot one is then relative to the weak symbol, and
+     ld64 warns about the direct access to it.  Clang does not split
+     functions by default.  */
+  if (!OPTION_SET_P (flag_reorder_blocks_and_partition))
+    flag_reorder_blocks_and_partition = 0;
+
     /* FIXME: flag_objc_sjlj_exceptions is no longer needed since there is only
        one valid choice of exception scheme for each runtime.  */
     if (!OPTION_SET_P (flag_objc_sjlj_exceptions))
