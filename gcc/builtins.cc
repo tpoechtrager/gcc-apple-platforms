@@ -879,6 +879,18 @@ expand_builtin_return_addr (enum built_in_function fndecl_code, int count)
 /* Alias set used for setjmp buffer.  */
 static alias_set_type setjmp_alias_set = -1;
 
+/* Return the mode of the frame pointer and label slots in the jump buffer.  */
+
+static scalar_int_mode
+builtin_setjmp_slot_mode ()
+{
+#ifdef BUILTIN_SETJMP_SLOT_MODE
+  return BUILTIN_SETJMP_SLOT_MODE;
+#else
+  return Pmode;
+#endif
+}
+
 /* Construct the leading half of a __builtin_setjmp call.  Control will
    return to RECEIVER_LABEL.  This is also called directly by the SJLJ
    exception handling code.  */
@@ -886,6 +898,7 @@ static alias_set_type setjmp_alias_set = -1;
 void
 expand_builtin_setjmp_setup (rtx buf_addr, rtx receiver_label)
 {
+  scalar_int_mode slot_mode = builtin_setjmp_slot_mode ();
   machine_mode sa_mode = STACK_SAVEAREA_MODE (SAVE_NONLOCAL);
   rtx stack_save;
   rtx mem;
@@ -901,20 +914,22 @@ expand_builtin_setjmp_setup (rtx buf_addr, rtx receiver_label)
      the buffer and use the rest of it for the stack save area, which
      is machine-dependent.  */
 
-  mem = gen_rtx_MEM (Pmode, buf_addr);
+  mem = gen_rtx_MEM (slot_mode, buf_addr);
   set_mem_alias_set (mem, setjmp_alias_set);
-  emit_move_insn (mem, hard_frame_pointer_rtx);
+  emit_move_insn (mem, convert_memory_address (slot_mode,
+					      hard_frame_pointer_rtx));
 
-  mem = gen_rtx_MEM (Pmode, plus_constant (Pmode, buf_addr,
-					   GET_MODE_SIZE (Pmode))),
+  mem = gen_rtx_MEM (slot_mode, plus_constant (Pmode, buf_addr,
+					      GET_MODE_SIZE (slot_mode)));
   set_mem_alias_set (mem, setjmp_alias_set);
 
+  rtx label = force_reg (Pmode, gen_rtx_LABEL_REF (Pmode, receiver_label));
   emit_move_insn (validize_mem (mem),
-		  force_reg (Pmode, gen_rtx_LABEL_REF (Pmode, receiver_label)));
+		  convert_memory_address (slot_mode, label));
 
   stack_save = gen_rtx_MEM (sa_mode,
 			    plus_constant (Pmode, buf_addr,
-					   2 * GET_MODE_SIZE (Pmode)));
+					   2 * GET_MODE_SIZE (slot_mode)));
   set_mem_alias_set (stack_save, setjmp_alias_set);
   emit_stack_save (SAVE_NONLOCAL, &stack_save);
 
@@ -1015,15 +1030,18 @@ expand_builtin_longjmp (rtx buf_addr, rtx value)
     emit_insn (targetm.gen_builtin_longjmp (buf_addr));
   else
     {
-      fp = gen_rtx_MEM (Pmode, buf_addr);
-      lab = gen_rtx_MEM (Pmode, plus_constant (Pmode, buf_addr,
-					       GET_MODE_SIZE (Pmode)));
+      scalar_int_mode slot_mode = builtin_setjmp_slot_mode ();
+      fp = gen_rtx_MEM (slot_mode, buf_addr);
+      lab = gen_rtx_MEM (slot_mode, plus_constant (Pmode, buf_addr,
+						  GET_MODE_SIZE (slot_mode)));
 
       stack = gen_rtx_MEM (sa_mode, plus_constant (Pmode, buf_addr,
-						   2 * GET_MODE_SIZE (Pmode)));
+						   2 * GET_MODE_SIZE (slot_mode)));
       set_mem_alias_set (fp, setjmp_alias_set);
       set_mem_alias_set (lab, setjmp_alias_set);
       set_mem_alias_set (stack, setjmp_alias_set);
+      fp = convert_memory_address (Pmode, fp);
+      lab = convert_memory_address (Pmode, lab);
 
       /* Pick up FP, label, and SP from the block and jump.  This code is
 	 from expand_goto in stmt.cc; see there for detailed comments.  */
@@ -1272,13 +1290,14 @@ void
 expand_builtin_update_setjmp_buf (rtx buf_addr)
 {
   machine_mode sa_mode = STACK_SAVEAREA_MODE (SAVE_NONLOCAL);
+  scalar_int_mode slot_mode = builtin_setjmp_slot_mode ();
   buf_addr = convert_memory_address (Pmode, buf_addr);
   rtx stack_save
     = gen_rtx_MEM (sa_mode,
 		   memory_address
 		   (sa_mode,
 		    plus_constant (Pmode, buf_addr,
-				   2 * GET_MODE_SIZE (Pmode))));
+				   2 * GET_MODE_SIZE (slot_mode))));
 
   emit_stack_save (SAVE_NONLOCAL, &stack_save);
 }

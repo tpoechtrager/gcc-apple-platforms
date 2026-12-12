@@ -23,6 +23,12 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_MACHO
 #define TARGET_MACHO 1
 
+/* The five-pointer builtin jump buffer has room for 32-bit FP, label
+   and SP slots followed by an optional 64-bit GCSPR slot.  */
+#ifdef DARWIN_ARM64_32
+#define BUILTIN_SETJMP_SLOT_MODE ptr_mode
+#endif
+
 #undef DARWIN_ARM64
 #define DARWIN_ARM64 1
 

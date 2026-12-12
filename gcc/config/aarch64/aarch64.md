@@ -1481,8 +1481,9 @@
         (match_operand 1 "register_operand"))]
   ""
 {
-  rtx stack_slot = adjust_address (operands[0], Pmode, 0);
-  emit_move_insn (stack_slot, operands[1]);
+  scalar_int_mode stack_mode = TARGET_MACHO && TARGET_ILP32 ? ptr_mode : Pmode;
+  rtx stack_slot = adjust_address (operands[0], stack_mode, 0);
+  emit_move_insn (stack_slot, convert_memory_address (stack_mode, operands[1]));
 
   if (aarch64_gcs_enabled ())
     {
@@ -1491,7 +1492,7 @@
 		chkfeat x16
 		cbnz    x16, .L_done
 		mrs     tmp, gcspr_el0
-		str     tmp, [%0, 8]
+		str     tmp, [%0, sizeof (saved SP)]
 	.L_done:  */
 
       auto done_label = gen_label_rtx ();
@@ -1499,7 +1500,8 @@
       emit_move_insn (r16, const1_rtx);
       emit_insn (gen_aarch64_chkfeat ());
       emit_jump_insn (aarch64_gen_compare_zero_and_branch (NE, r16, done_label));
-      rtx gcs_slot = adjust_address (operands[0], Pmode, GET_MODE_SIZE (Pmode));
+      rtx gcs_slot = adjust_address (operands[0], Pmode,
+				     GET_MODE_SIZE (stack_mode));
       rtx gcs = gen_reg_rtx (Pmode);
       emit_insn (gen_aarch64_load_gcspr (gcs));
       emit_move_insn (gcs_slot, gcs);
@@ -1513,8 +1515,9 @@
 	(match_operand 1 "memory_operand" ""))]
   ""
 {
-  rtx stack_slot = adjust_address (operands[1], Pmode, 0);
-  emit_move_insn (operands[0], stack_slot);
+  scalar_int_mode stack_mode = TARGET_MACHO && TARGET_ILP32 ? ptr_mode : Pmode;
+  rtx stack_slot = adjust_address (operands[1], stack_mode, 0);
+  emit_move_insn (operands[0], convert_memory_address (Pmode, stack_slot));
 
   if (aarch64_gcs_enabled ())
     {
@@ -1522,7 +1525,7 @@
 		mov     x16, 1
 		chkfeat x16
 		cbnz    x16, .L_done
-		ldr     tmp1, [%1, 8]
+		ldr     tmp1, [%1, sizeof (saved SP)]
 		mrs     tmp2, gcspr_el0
 		subs    tmp2, tmp1, tmp2
 		b.eq    .L_done
@@ -1538,7 +1541,8 @@
       emit_move_insn (r16, const1_rtx);
       emit_insn (gen_aarch64_chkfeat ());
       emit_jump_insn (aarch64_gen_compare_zero_and_branch (NE, r16, done_label));
-      rtx gcs_slot = adjust_address (operands[1], Pmode, GET_MODE_SIZE (Pmode));
+      rtx gcs_slot = adjust_address (operands[1], Pmode,
+				     GET_MODE_SIZE (stack_mode));
       rtx gcs_old = gen_reg_rtx (Pmode);
       emit_move_insn (gcs_old, gcs_slot);
       rtx gcs_now = gen_reg_rtx (Pmode);
