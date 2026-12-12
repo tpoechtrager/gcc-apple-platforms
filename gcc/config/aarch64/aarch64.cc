@@ -3483,8 +3483,7 @@ aarch64_load_symref_appropriately (rtx dest, rtx imm,
 	      {
 		emit_move_insn (tmp_reg, gen_rtx_HIGH (mode, sym));
 		emit_insn (gen_add_losym (dest, tmp_reg, sym));
-		/* FIXME: add the SI option if/when we support ilp32.  */
-		emit_insn (gen_adddi3 (dest, dest, off));
+		emit_insn (gen_add3_insn (dest, dest, off));
 		return;
 	      }
 	   /* else small enough positive offset is OK.  */
