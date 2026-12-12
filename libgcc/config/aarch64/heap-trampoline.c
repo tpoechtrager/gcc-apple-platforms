@@ -3,6 +3,39 @@
 /* libc is required to allocate trampolines.  */
 #ifndef inhibit_libc
 
+/* The platforms other than macOS do not run code made at run time.  They
+   use a table of finished trampolines, see darwin-tramp-table.h.  */
+#if defined (__APPLE__) \
+    && !defined (__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)
+
+#define TRAMP_SLOTS 1024
+#define TRAMP_SLOT_SIZE 16
+#define TRAMP_FIRST 0
+
+/* A slot at address A loads the chain into x9 and the function into x17
+   from the entry at A - 0x4000.  All the slots are one atom with this
+   label.  */
+__asm__ (".section __TEXT,__tramp,regular,pure_instructions\n"
+	 ".p2align 14\n"
+	 ".globl ___gcc_tramp_table\n"
+	 ".private_extern ___gcc_tramp_table\n"
+	 "___gcc_tramp_table:\n"
+	 ".rept 1024\n"
+	 "adr x17, .-16384\n"
+#if __SIZEOF_POINTER__ == 4
+	 "ldp w9, w17, [x17]\n"
+#else
+	 "ldp x9, x17, [x17]\n"
+#endif
+	 "br x17\n"
+	 "brk #1\n"
+	 ".endr\n"
+	 ".text\n");
+
+#include "../darwin-tramp-table.h"
+
+#else /* macOS */
+
 #include <unistd.h>
 #include <sys/mman.h>
 #include <stdint.h>
@@ -10,9 +43,12 @@
 #include <stdio.h>
 #include <string.h>
 
-#if __APPLE__
+/* Only the macOS SDKs have pthread_jit_write_protect_np.  The SDKs of the
+   other platforms mark it as unavailable.  */
+#if __APPLE__ && defined (__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)
+# define HAVE_JIT_WRITE_PROTECT 1
 /* For pthread_jit_write_protect_np */
-#include <pthread.h>
+# include <pthread.h>
 #endif
 
 /* HEAP_T_ATTR is provided to allow targets to build the exported functions
@@ -137,7 +173,7 @@ __gcc_nested_func_ptr_created (void *chain, void *func, void *dst)
     = &tramp_ctrl_curr->trampolines[get_trampolines_per_page ()
 				    - tramp_ctrl_curr->free_trampolines];
 
-#if __APPLE__
+#ifdef HAVE_JIT_WRITE_PROTECT
   /* Disable write protection for the MAP_JIT regions in this thread (see
      https://developer.apple.com/documentation/apple-silicon/porting-just-in-time-compilers-to-apple-silicon) */
   pthread_jit_write_protect_np (0);
@@ -148,7 +184,7 @@ __gcc_nested_func_ptr_created (void *chain, void *func, void *dst)
   trampoline->func_ptr = func;
   trampoline->chain_ptr = chain;
 
-#if __APPLE__
+#ifdef HAVE_JIT_WRITE_PROTECT
   /* Re-enable write protection.  */
   pthread_jit_write_protect_np (1);
 #endif
@@ -181,5 +217,7 @@ __gcc_nested_func_ptr_deleted (void)
       tramp_ctrl_curr = prev;
     }
 }
+
+#endif /* macOS */
 
 #endif /* !inhibit_libc */
