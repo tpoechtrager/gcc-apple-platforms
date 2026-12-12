@@ -3,3 +3,7 @@
 HOST_LIBGCC2_CFLAGS += -mmacosx-version-min=11.0
 
 LIB2_SIDITI_CONV_FUNCS = yes
+
+# Heap trampolines are needed even when linking without libgcc_eh.
+LIB2ADD += $(srcdir)/config/aarch64/heap-trampoline.c
+heap-trampoline.o heap-trampoline_s.o: HOST_LIBGCC2_CFLAGS += -fexceptions
