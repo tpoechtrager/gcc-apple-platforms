@@ -53,7 +53,12 @@ namespace
 	{
 	  __gthread_key_delete(_M_key);
 	  ::operator delete(static_cast<void*>(_M_thread_freelist_array));
-	  _M_thread_freelist = 0;
+	  // The freelist is constructed after a global container that
+	  // uses the allocator, so it is destroyed before that container.
+	  // The destructor of the container then reads this pointer.  The
+	  // store has to survive -flifetime-dse, or it reads the array
+	  // that was just freed.
+	  static_cast<_Thread_record* volatile&>(_M_thread_freelist) = 0;
 	}
     }
   };
