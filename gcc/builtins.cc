@@ -6444,6 +6444,39 @@ get_builtin_sync_mode (int fcode_diff)
 /* Expand the memory expression LOC and return the appropriate memory operand
    for the builtin_sync operations.  */
 
+/* Return the alignment in bits that an object of the _Atomic type pointed
+   to by LOC has, or 0 if LOC does not point to one.  C11 gives such an
+   object the alignment of its type, which a pointer does not show.  The
+   address of a member of a packed structure is the exception: the member
+   can be less aligned than its type.  */
+
+static unsigned int
+atomic_pointee_align (tree loc)
+{
+  tree type = TREE_TYPE (loc);
+  if (!POINTER_TYPE_P (type) || !TYPE_ATOMIC (TREE_TYPE (type)))
+    return 0;
+
+  if (TREE_CODE (loc) == SSA_NAME)
+    {
+      gimple *def = SSA_NAME_DEF_STMT (loc);
+      if (is_gimple_assign (def)
+	  && gimple_assign_rhs_code (def) == ADDR_EXPR)
+	loc = gimple_assign_rhs1 (def);
+    }
+  if (TREE_CODE (loc) == ADDR_EXPR)
+    for (tree t = TREE_OPERAND (loc, 0); handled_component_p (t);
+	 t = TREE_OPERAND (t, 0))
+      if (TREE_CODE (t) == COMPONENT_REF)
+	{
+	  tree field = TREE_OPERAND (t, 1);
+	  if (DECL_PACKED (field)
+	      || DECL_ALIGN (field) < TYPE_ALIGN (TREE_TYPE (field)))
+	    return 0;
+	}
+  return TYPE_ALIGN (TREE_TYPE (type));
+}
+
 static rtx
 get_builtin_sync_mem (tree loc, machine_mode mode)
 {
@@ -6466,8 +6499,9 @@ get_builtin_sync_mem (tree loc, machine_mode mode)
   mem = validize_mem (mem);
 
   /* The alignment needs to be at least according to that of the mode.  */
-  set_mem_align (mem, MAX (GET_MODE_ALIGNMENT (mode),
-			   get_pointer_alignment (loc)));
+  set_mem_align (mem, MAX (MAX (GET_MODE_ALIGNMENT (mode),
+				get_pointer_alignment (loc)),
+			   atomic_pointee_align (loc)));
   set_mem_alias_set (mem, ALIAS_SET_MEMORY_BARRIER);
   MEM_VOLATILE_P (mem) = 1;
 
