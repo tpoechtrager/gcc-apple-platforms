@@ -89,6 +89,13 @@ against the format specifiers in @var{format_arg} where the type of\n\
  NULL)
 
 DEFHOOK
+(register_features,
+ "Register target-specific features and extensions for @code{__has_feature}\n\
+and @code{__has_extension} using @code{c_common_register_feature}.",
+ void, (void),
+ hook_void_void)
+
+DEFHOOK
 (c_preinclude,
  "Define this hook to return the name of a header file to be included at\n\
 the start of all compilations, as if it had been included with\n\

@@ -1045,6 +1045,7 @@ Objective-C and Objective-C++ Dialects}.
 -dependency-file  -dylib_file  -dylinker  -dylinker_install_name
 -dynamic  -dynamiclib  -exported_symbols_list
 -fapple-kext  -fapplication-extension  -fconstant-cfstrings
+-fdefine-target-os-macros
 -ffix-and-continue
 -filelist  -findirect-data  -flat_namespace  -force_cpusubtype_ALL
 -force_flat_namespace  -framework @var{name}  -gfull  -gused
@@ -25771,6 +25772,14 @@ available to extensions.  The compiler defines no macro for it.
 @opindex fno-apple-kext
 @item -fapple-kext
 Generate code for Darwin loadable kernel extensions.
+
+@opindex fdefine-target-os-macros
+@opindex fno-define-target-os-macros
+@item -fdefine-target-os-macros
+Predefine the @code{TARGET_OS_*} macros and @code{TARGET_IPHONE_SIMULATOR}
+for the deployment target.  This is the default.  Use
+@option{-fno-define-target-os-macros} to leave these definitions to
+@code{TargetConditionals.h} in the SDK.
 
 @opindex gused
 @item -gused

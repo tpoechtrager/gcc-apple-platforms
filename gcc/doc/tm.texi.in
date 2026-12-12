@@ -7732,6 +7732,8 @@ convention when processing system header files, but when processing user
 files @code{__STDC__} will always expand to 1.
 @end defmac
 
+@hook TARGET_REGISTER_FEATURES
+
 @hook TARGET_C_PREINCLUDE
 
 @hook TARGET_CXX_IMPLICIT_EXTERN_C

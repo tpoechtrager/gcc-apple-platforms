@@ -12074,6 +12074,11 @@ convention when processing system header files, but when processing user
 files @code{__STDC__} will always expand to 1.
 @end defmac
 
+@deftypefn {C Target Hook} void TARGET_REGISTER_FEATURES (void)
+Register target-specific features and extensions for @code{__has_feature}
+and @code{__has_extension} using @code{c_common_register_feature}.
+@end deftypefn
+
 @deftypefn {C Target Hook} {const char *} TARGET_C_PREINCLUDE (void)
 Define this hook to return the name of a header file to be included at
 the start of all compilations, as if it had been included with

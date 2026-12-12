@@ -26,6 +26,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "function.h"
 #include "tree.h"
 #include "memmodel.h"
+#include "c-target.h"
 #include "c-common.h"
 #include "gimple-expr.h"
 #include "tm_p.h"
@@ -10747,8 +10748,8 @@ init_has_feature ()
       c_common_register_feature (info->ident, feature_p);
     }
 
-  /* Register language-specific features.  */
   c_family_register_lang_features ();
+  targetcm.register_features ();
 }
 
 /* If STRICT_P is true, evaluate __has_feature (IDENT).
