@@ -1401,7 +1401,14 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
     {
       static_assert(is_floating_point_v<_Fp>);
 
+#if defined __APPLE__ && defined __arm__
+      // The 8-byte atomic operations need 8-byte alignment, but double has
+      // alignment 4 here.  Clang and libc++ align atomic<double> to 8.
+      static constexpr size_t _S_alignment
+	= sizeof(_Fp) == 8 ? 8 : __alignof__(_Fp);
+#else
       static constexpr size_t _S_alignment = __alignof__(_Fp);
+#endif
 
     public:
       using value_type = _Fp;
@@ -1665,7 +1672,14 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
       _S_required_alignment()
       {
 	if constexpr (is_floating_point_v<_Vt> || is_pointer_v<_Vt>)
-	  return __alignof__(_Vt);
+	  {
+#if defined __APPLE__ && defined __arm__
+	    // See __atomic_float::_S_alignment.
+	    if constexpr (sizeof(_Vt) == 8)
+	      return 8;
+#endif
+	    return __alignof__(_Vt);
+	  }
 	else if constexpr ((sizeof(_Vt) & (sizeof(_Vt) - 1)) || sizeof(_Vt) > 16)
 	  return alignof(_Vt);
 	else
