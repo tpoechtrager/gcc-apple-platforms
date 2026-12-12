@@ -374,6 +374,15 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 
       alignas(_S_alignment) __int_type _M_i _GLIBCXX20_INIT(0);
 
+      // The member is aligned to _S_alignment, but a pointer to it does not
+      // say so.  Without this, a target that needs 8-byte alignment for its
+      // inline 8-byte atomics (32-bit ARM Darwin) calls a library function.
+      template<typename _Tp>
+	static _GLIBCXX_ALWAYS_INLINE _Tp*
+	_S_aligned(_Tp* __p) noexcept
+	{ return (_Tp*) __builtin_assume_aligned((const void*) __p,
+						  _S_alignment); }
+
     public:
       __atomic_base() noexcept = default;
       ~__atomic_base() noexcept = default;
@@ -421,59 +430,73 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 
       __int_type
       operator++() noexcept
-      { return __atomic_add_fetch(&_M_i, 1, int(memory_order_seq_cst)); }
+      { return __atomic_add_fetch(_S_aligned(&_M_i), 1,
+				  int(memory_order_seq_cst)); }
 
       __int_type
       operator++() volatile noexcept
-      { return __atomic_add_fetch(&_M_i, 1, int(memory_order_seq_cst)); }
+      { return __atomic_add_fetch(_S_aligned(&_M_i), 1,
+				  int(memory_order_seq_cst)); }
 
       __int_type
       operator--() noexcept
-      { return __atomic_sub_fetch(&_M_i, 1, int(memory_order_seq_cst)); }
+      { return __atomic_sub_fetch(_S_aligned(&_M_i), 1,
+				  int(memory_order_seq_cst)); }
 
       __int_type
       operator--() volatile noexcept
-      { return __atomic_sub_fetch(&_M_i, 1, int(memory_order_seq_cst)); }
+      { return __atomic_sub_fetch(_S_aligned(&_M_i), 1,
+				  int(memory_order_seq_cst)); }
 
       __int_type
       operator+=(__int_type __i) noexcept
-      { return __atomic_add_fetch(&_M_i, __i, int(memory_order_seq_cst)); }
+      { return __atomic_add_fetch(_S_aligned(&_M_i), __i,
+				  int(memory_order_seq_cst)); }
 
       __int_type
       operator+=(__int_type __i) volatile noexcept
-      { return __atomic_add_fetch(&_M_i, __i, int(memory_order_seq_cst)); }
+      { return __atomic_add_fetch(_S_aligned(&_M_i), __i,
+				  int(memory_order_seq_cst)); }
 
       __int_type
       operator-=(__int_type __i) noexcept
-      { return __atomic_sub_fetch(&_M_i, __i, int(memory_order_seq_cst)); }
+      { return __atomic_sub_fetch(_S_aligned(&_M_i), __i,
+				  int(memory_order_seq_cst)); }
 
       __int_type
       operator-=(__int_type __i) volatile noexcept
-      { return __atomic_sub_fetch(&_M_i, __i, int(memory_order_seq_cst)); }
+      { return __atomic_sub_fetch(_S_aligned(&_M_i), __i,
+				  int(memory_order_seq_cst)); }
 
       __int_type
       operator&=(__int_type __i) noexcept
-      { return __atomic_and_fetch(&_M_i, __i, int(memory_order_seq_cst)); }
+      { return __atomic_and_fetch(_S_aligned(&_M_i), __i,
+				  int(memory_order_seq_cst)); }
 
       __int_type
       operator&=(__int_type __i) volatile noexcept
-      { return __atomic_and_fetch(&_M_i, __i, int(memory_order_seq_cst)); }
+      { return __atomic_and_fetch(_S_aligned(&_M_i), __i,
+				  int(memory_order_seq_cst)); }
 
       __int_type
       operator|=(__int_type __i) noexcept
-      { return __atomic_or_fetch(&_M_i, __i, int(memory_order_seq_cst)); }
+      { return __atomic_or_fetch(_S_aligned(&_M_i), __i,
+				 int(memory_order_seq_cst)); }
 
       __int_type
       operator|=(__int_type __i) volatile noexcept
-      { return __atomic_or_fetch(&_M_i, __i, int(memory_order_seq_cst)); }
+      { return __atomic_or_fetch(_S_aligned(&_M_i), __i,
+				 int(memory_order_seq_cst)); }
 
       __int_type
       operator^=(__int_type __i) noexcept
-      { return __atomic_xor_fetch(&_M_i, __i, int(memory_order_seq_cst)); }
+      { return __atomic_xor_fetch(_S_aligned(&_M_i), __i,
+				  int(memory_order_seq_cst)); }
 
       __int_type
       operator^=(__int_type __i) volatile noexcept
-      { return __atomic_xor_fetch(&_M_i, __i, int(memory_order_seq_cst)); }
+      { return __atomic_xor_fetch(_S_aligned(&_M_i), __i,
+				  int(memory_order_seq_cst)); }
 
       bool
       is_lock_free() const noexcept
@@ -502,7 +525,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 	__glibcxx_assert(__b != memory_order_acq_rel);
 	__glibcxx_assert(__b != memory_order_consume);
 
-	__atomic_store_n(&_M_i, __i, int(__m));
+	__atomic_store_n(_S_aligned(&_M_i), __i, int(__m));
       }
 
       _GLIBCXX_ALWAYS_INLINE void
@@ -515,7 +538,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 	__glibcxx_assert(__b != memory_order_acq_rel);
 	__glibcxx_assert(__b != memory_order_consume);
 
-	__atomic_store_n(&_M_i, __i, int(__m));
+	__atomic_store_n(_S_aligned(&_M_i), __i, int(__m));
       }
 #pragma GCC diagnostic pop
 
@@ -527,7 +550,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 	__glibcxx_assert(__b != memory_order_release);
 	__glibcxx_assert(__b != memory_order_acq_rel);
 
-	return __atomic_load_n(&_M_i, int(__m));
+	return __atomic_load_n(_S_aligned(&_M_i), int(__m));
       }
 
       _GLIBCXX_ALWAYS_INLINE __int_type
@@ -538,14 +561,14 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 	__glibcxx_assert(__b != memory_order_release);
 	__glibcxx_assert(__b != memory_order_acq_rel);
 
-	return __atomic_load_n(&_M_i, int(__m));
+	return __atomic_load_n(_S_aligned(&_M_i), int(__m));
       }
 
       _GLIBCXX_ALWAYS_INLINE __int_type
       exchange(__int_type __i,
 	       memory_order __m = memory_order_seq_cst) noexcept
       {
-	return __atomic_exchange_n(&_M_i, __i, int(__m));
+	return __atomic_exchange_n(_S_aligned(&_M_i), __i, int(__m));
       }
 
 
@@ -553,7 +576,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
       exchange(__int_type __i,
 	       memory_order __m = memory_order_seq_cst) volatile noexcept
       {
-	return __atomic_exchange_n(&_M_i, __i, int(__m));
+	return __atomic_exchange_n(_S_aligned(&_M_i), __i, int(__m));
       }
 
       _GLIBCXX_ALWAYS_INLINE bool
@@ -562,7 +585,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
       {
 	__glibcxx_assert(__is_valid_cmpexch_failure_order(__m2));
 
-	return __atomic_compare_exchange_n(&_M_i, &__i1, __i2, 1,
+	return __atomic_compare_exchange_n(_S_aligned(&_M_i), &__i1, __i2, 1,
 					   int(__m1), int(__m2));
       }
 
@@ -573,7 +596,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
       {
 	__glibcxx_assert(__is_valid_cmpexch_failure_order(__m2));
 
-	return __atomic_compare_exchange_n(&_M_i, &__i1, __i2, 1,
+	return __atomic_compare_exchange_n(_S_aligned(&_M_i), &__i1, __i2, 1,
 					   int(__m1), int(__m2));
       }
 
@@ -599,7 +622,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
       {
 	__glibcxx_assert(__is_valid_cmpexch_failure_order(__m2));
 
-	return __atomic_compare_exchange_n(&_M_i, &__i1, __i2, 0,
+	return __atomic_compare_exchange_n(_S_aligned(&_M_i), &__i1, __i2, 0,
 					   int(__m1), int(__m2));
       }
 
@@ -610,7 +633,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
       {
 	__glibcxx_assert(__is_valid_cmpexch_failure_order(__m2));
 
-	return __atomic_compare_exchange_n(&_M_i, &__i1, __i2, 0,
+	return __atomic_compare_exchange_n(_S_aligned(&_M_i), &__i1, __i2, 0,
 					   int(__m1), int(__m2));
       }
 
@@ -635,7 +658,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
       wait(__int_type __old,
 	  memory_order __m = memory_order_seq_cst) const noexcept
       {
-	std::__atomic_wait_address_v(&_M_i, __old,
+	std::__atomic_wait_address_v(_S_aligned(&_M_i), __old,
 			   [__m, this] { return this->load(__m); });
       }
 
@@ -643,13 +666,13 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 
       _GLIBCXX_ALWAYS_INLINE void
       notify_one() noexcept
-      { std::__atomic_notify_address(&_M_i, false); }
+      { std::__atomic_notify_address(_S_aligned(&_M_i), false); }
 
       // TODO add const volatile overload
 
       _GLIBCXX_ALWAYS_INLINE void
       notify_all() noexcept
-      { std::__atomic_notify_address(&_M_i, true); }
+      { std::__atomic_notify_address(_S_aligned(&_M_i), true); }
 
       // TODO add const volatile overload
 #endif // __glibcxx_atomic_wait
@@ -657,52 +680,52 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
       _GLIBCXX_ALWAYS_INLINE __int_type
       fetch_add(__int_type __i,
 		memory_order __m = memory_order_seq_cst) noexcept
-      { return __atomic_fetch_add(&_M_i, __i, int(__m)); }
+      { return __atomic_fetch_add(_S_aligned(&_M_i), __i, int(__m)); }
 
       _GLIBCXX_ALWAYS_INLINE __int_type
       fetch_add(__int_type __i,
 		memory_order __m = memory_order_seq_cst) volatile noexcept
-      { return __atomic_fetch_add(&_M_i, __i, int(__m)); }
+      { return __atomic_fetch_add(_S_aligned(&_M_i), __i, int(__m)); }
 
       _GLIBCXX_ALWAYS_INLINE __int_type
       fetch_sub(__int_type __i,
 		memory_order __m = memory_order_seq_cst) noexcept
-      { return __atomic_fetch_sub(&_M_i, __i, int(__m)); }
+      { return __atomic_fetch_sub(_S_aligned(&_M_i), __i, int(__m)); }
 
       _GLIBCXX_ALWAYS_INLINE __int_type
       fetch_sub(__int_type __i,
 		memory_order __m = memory_order_seq_cst) volatile noexcept
-      { return __atomic_fetch_sub(&_M_i, __i, int(__m)); }
+      { return __atomic_fetch_sub(_S_aligned(&_M_i), __i, int(__m)); }
 
       _GLIBCXX_ALWAYS_INLINE __int_type
       fetch_and(__int_type __i,
 		memory_order __m = memory_order_seq_cst) noexcept
-      { return __atomic_fetch_and(&_M_i, __i, int(__m)); }
+      { return __atomic_fetch_and(_S_aligned(&_M_i), __i, int(__m)); }
 
       _GLIBCXX_ALWAYS_INLINE __int_type
       fetch_and(__int_type __i,
 		memory_order __m = memory_order_seq_cst) volatile noexcept
-      { return __atomic_fetch_and(&_M_i, __i, int(__m)); }
+      { return __atomic_fetch_and(_S_aligned(&_M_i), __i, int(__m)); }
 
       _GLIBCXX_ALWAYS_INLINE __int_type
       fetch_or(__int_type __i,
 	       memory_order __m = memory_order_seq_cst) noexcept
-      { return __atomic_fetch_or(&_M_i, __i, int(__m)); }
+      { return __atomic_fetch_or(_S_aligned(&_M_i), __i, int(__m)); }
 
       _GLIBCXX_ALWAYS_INLINE __int_type
       fetch_or(__int_type __i,
 	       memory_order __m = memory_order_seq_cst) volatile noexcept
-      { return __atomic_fetch_or(&_M_i, __i, int(__m)); }
+      { return __atomic_fetch_or(_S_aligned(&_M_i), __i, int(__m)); }
 
       _GLIBCXX_ALWAYS_INLINE __int_type
       fetch_xor(__int_type __i,
 		memory_order __m = memory_order_seq_cst) noexcept
-      { return __atomic_fetch_xor(&_M_i, __i, int(__m)); }
+      { return __atomic_fetch_xor(_S_aligned(&_M_i), __i, int(__m)); }
 
       _GLIBCXX_ALWAYS_INLINE __int_type
       fetch_xor(__int_type __i,
 		memory_order __m = memory_order_seq_cst) volatile noexcept
-      { return __atomic_fetch_xor(&_M_i, __i, int(__m)); }
+      { return __atomic_fetch_xor(_S_aligned(&_M_i), __i, int(__m)); }
 
 #if __glibcxx_atomic_min_max
       _GLIBCXX_ALWAYS_INLINE __int_type
