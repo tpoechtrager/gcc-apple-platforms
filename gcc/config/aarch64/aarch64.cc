@@ -7584,6 +7584,11 @@ aarch64_function_arg_alignment (machine_mode mode, const_tree type,
       return bitfield_alignment;
     }
 
+  /* Clang for Darwin honors an alignment that the user gave to the
+     aggregate itself.  */
+  if (TARGET_MACHO && TYPE_USER_ALIGN (type))
+    alignment = std::max (alignment, TYPE_ALIGN (type));
+
   return alignment;
 }
 
@@ -7920,7 +7925,9 @@ aarch64_layout_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
 						 &nregs);
 #else
   /* We care if the value is a homogenous aggregate when laying out the stack,
-     so use this call directly.  */
+     so use this call directly.  The mode is not set when the type is not a
+     candidate, and the stack layout below tests it.  */
+  pcum->aapcs_vfp_rmode = VOIDmode;
   allocate_nvrn
     = aarch64_vfp_is_call_or_return_candidate (mode, type,
 						&pcum->aapcs_vfp_rmode,
@@ -8138,8 +8145,10 @@ on_stack:
 	  pcum->darwinpcs_sub_word_offset = 0;
 	  pcum->darwinpcs_sub_word_pos = 0;
 	  pcum->darwinpcs_arg_boundary = MAX (alignment, PARM_BOUNDARY);
-	  if (!pcum->named_p)
-	    pcum->darwinpcs_arg_padding = PARM_BOUNDARY;
+	  /* Clang rounds the slot of a structure, union or complex type to a
+	     multiple of 8 bytes, as AAPCS64 does.  Only scalars and homogeneous
+	     aggregates are packed.  */
+	  pcum->darwinpcs_arg_padding = PARM_BOUNDARY;
 	  return;
 	}
 
@@ -8522,7 +8531,7 @@ gcc_checking_assert (named_p == pcum->named_p);
    the values out of the cumulative args struct.  */
 
 static unsigned int
-aarch64_function_arg_round_boundary_ca (machine_mode mode ATTRIBUTE_UNUSED,
+aarch64_function_arg_round_boundary_ca (machine_mode mode,
 					const_tree type ATTRIBUTE_UNUSED,
 					cumulative_args_t ca)
 {
@@ -8536,8 +8545,25 @@ gcc_checking_assert (pcum->aapcs_arg_processed);
   bool named_p = pcum->darwinpcs_n_args_processed < pcum->darwinpcs_n_named;
 gcc_checking_assert (named_p == pcum->named_p);
 
+  machine_mode comp_mode = VOIDmode;
+  int nregs = 0;
+  bool is_ha = false;
+  if (type)
+    aarch64_vfp_is_call_or_return_candidate (mode, type, &comp_mode, &nregs,
+					     &is_ha, /*silent*/true);
+  /* See aarch64_layout_arg: the slot of a structure, union or complex type
+     on the stack is a multiple of 8 bytes.  */
+  bool no_pack = (type
+		  && int_size_in_bytes (type) != 0
+		  && (TREE_CODE (type) == COMPLEX_TYPE
+		      || (TREE_CODE (type) == RECORD_TYPE
+			  && !is_ha && !SCALAR_FLOAT_MODE_P (comp_mode))
+		      || TREE_CODE (type) == UNION_TYPE));
+
   unsigned boundary = BITS_PER_UNIT;
-  if (named_p)
+  if (no_pack && pcum->aapcs_reg == NULL_RTX)
+    boundary = PARM_BOUNDARY;
+  else if (named_p)
     /* Named args are naturally aligned, but with no rounding.  */
     ;
   else
