@@ -58,6 +58,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "gimple-iterator.h"
 #include "gimple-fold.h"
 #include "attr-fnspec.h"
+#include "common/common-target.h"
 #include "value-query.h"
 #include "tree-pretty-print.h"
 #include "tree-eh.h"
@@ -2589,6 +2590,20 @@ can_implement_as_sibling_call_p (tree exp,
     {
       maybe_complain_about_tail_call (exp, _("target is not able to optimize "
 					     "the call into a sibling call"));
+      return false;
+    }
+
+  /* With SJLJ exceptions, a function that has exception handlers registers
+     its function context and unregisters it at the return label.  A sibling
+     call leaves the function without that, so the context of the dead frame
+     stays in the chain.  The tail call pass already checks this, but the
+     front end can mark a call as a tail call itself (the symmetric transfer
+     of a coroutine).  */
+  if (targetm_common.except_unwind_info (&global_options) == UI_SJLJ
+      && flag_exceptions
+      && current_function_has_exception_handlers ())
+    {
+      maybe_complain_about_tail_call (exp, _("caller uses sjlj exceptions"));
       return false;
     }
 
