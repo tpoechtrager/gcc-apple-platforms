@@ -22,7 +22,11 @@ __asm__ (".section __TEXT,__tramp,regular,pure_instructions\n"
 	 "___gcc_tramp_table:\n"
 	 ".rept 1024\n"
 	 "adr x17, .-16384\n"
+#if __SIZEOF_POINTER__ == 4
+	 "ldp w16, w17, [x17]\n"
+#else
 	 "ldp x16, x17, [x17]\n"
+#endif
 	 "br x17\n"
 	 "brk #1\n"
 	 ".endr\n"
