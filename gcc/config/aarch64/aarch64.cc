@@ -33918,6 +33918,25 @@ aarch64_check_target_clone_version (string_slice str, location_t *loc)
 }
 
 #if TARGET_MACHO
+/* A zero-width arm64_32 bit-field retains its natural alignment, with
+   EMPTY_FIELD_BOUNDARY as the minimum.  */
+unsigned
+aarch64_darwin_adjust_field_align (tree field, tree type, unsigned align)
+{
+  if (TARGET_ILP32 && field && DECL_BIT_FIELD_TYPE (field)
+      && integer_zerop (DECL_SIZE (field)))
+    return MAX (align, TYPE_ALIGN (type));
+  return align;
+}
+
+/* Preserve bit packing even when a bit-field has the width of an
+   integer mode.  */
+static bool
+aarch64_darwin_ordinary_bit_field_p (const_tree)
+{
+  return !TARGET_ILP32;
+}
+
 /* This handles the promotion of function return values.
    It also handles function args under two specific curcumstances:
      - called from combine with a register argument

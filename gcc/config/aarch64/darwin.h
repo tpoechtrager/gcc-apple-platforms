@@ -31,6 +31,25 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_64BIT
 #define TARGET_64BIT 1
 
+/* The arm64_32 ABI lays out nonzero bit-fields without using the
+   alignment of their declared type.  */
+#undef PCC_BITFIELD_TYPE_MATTERS
+#define PCC_BITFIELD_TYPE_MATTERS (!TARGET_ILP32)
+
+/* layout_decl skips ADJUST_FIELD_ALIGN when the field has explicit
+   alignment.  Use the field decl in that scope to retain the natural
+   alignment of explicitly aligned arm64_32 zero-width bit-fields.  */
+#undef EMPTY_FIELD_BOUNDARY
+#define EMPTY_FIELD_BOUNDARY \
+  (TARGET_ILP32 && DECL_USER_ALIGN (decl) \
+   ? MAX (32U, TYPE_ALIGN (TREE_TYPE (decl))) : 32U)
+
+#define ADJUST_FIELD_ALIGN(FIELD, TYPE, ALIGN) \
+  aarch64_darwin_adjust_field_align (FIELD, TYPE, ALIGN)
+
+#undef TARGET_ORDINARY_BIT_FIELD_P
+#define TARGET_ORDINARY_BIT_FIELD_P aarch64_darwin_ordinary_bit_field_p
+
 #ifdef DARWIN_ARM64_32
 #undef AARCH64_ABI_DEFAULT
 #define AARCH64_ABI_DEFAULT AARCH64_ABI_ILP32
