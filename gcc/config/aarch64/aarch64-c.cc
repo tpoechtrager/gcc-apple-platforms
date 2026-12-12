@@ -61,7 +61,16 @@ aarch64_define_unconditional_macros (cpp_reader *pfile)
 
   builtin_define ("__ARM_ARCH_ISA_A64");
   builtin_define_with_int_value ("__ARM_ALIGN_MAX_PWR", 28);
+#ifdef DARWIN_ARM64_32
+  builtin_define ("__ARM64_ARCH_8_32__");
+  builtin_define_with_int_value ("__ARM_ALIGN_MAX_STACK_PWR", 4);
+  /* Match Darwin's source-level alignment macro while retaining the
+     backend's 128-bit alignment for types such as __int128.  */
+  cpp_undef (pfile, "__BIGGEST_ALIGNMENT__");
+  builtin_define_with_int_value ("__BIGGEST_ALIGNMENT__", 8);
+#else
   builtin_define_with_int_value ("__ARM_ALIGN_MAX_STACK_PWR", 16);
+#endif
 
   /* __ARM_ARCH_8A is not mandated by ACLE but we define it unconditionally
      as interoperability with the same arm macro.  */

@@ -1,6 +1,8 @@
 /* { dg-do compile } */
 /* { dg-options "-O -fcommon -mno-pc-relative-literal-loads" } */
 /* { dg-final { check-function-bodies "**" "" "" { target *-*-darwin* } } } */
+/* { dg-final { scan-assembler-not {ldr\s+w[0-9]+, \[x[0-9]+, _[a-z]+@GOTPAGEOFF\]} { target lp64 } } } */
+/* { dg-final { scan-assembler-not {ldr\s+x[0-9]+, \[x[0-9]+, _[a-z]+@GOTPAGEOFF\]} { target ilp32 } } } */
 
 /* This checks that we perform the correct accesses for file-scope vars
    including GOT indirections.  */
@@ -37,7 +39,7 @@ double arr[3] = { 6.0, 7.0, 8.0 };
 **	ldr	d[0-9]+, \[x[0-9]+, #lC0@PAGEOFF\]
 **	fadd	d[0-9]+, d[0-9]+, d[0-9]+
 **	adrp	x[0-9]+, _wd@GOTPAGE
-**	ldr	x[0-9]+, \[x[0-9]+, _wd@GOTPAGEOFF\]
+**	ldr	[wx][0-9]+, \[x[0-9]+, _wd@GOTPAGEOFF\]
 **	ldr	d[0-9]+, \[x[0-9]+\]
 **	fadd	d[0-9]+, d[0-9]+, d[0-9]+
 **	adrp	x[0-9]+, _hd@PAGE
@@ -47,11 +49,11 @@ double arr[3] = { 6.0, 7.0, 8.0 };
 **	ldr	d[0-9]+, \[x[0-9]+, #_whd@PAGEOFF\]
 **	fadd	d[0-9]+, d[0-9]+, d[0-9]+
 **	adrp	x[0-9]+, _ed@GOTPAGE
-**	ldr	x[0-9]+, \[x[0-9]+, _ed@GOTPAGEOFF\]
+**	ldr	[wx][0-9]+, \[x[0-9]+, _ed@GOTPAGEOFF\]
 **	ldr	d[0-9]+, \[x[0-9]+\]
 **	fadd	d[0-9]+, d[0-9]+, d[0-9]+
 **	adrp	x[0-9]+, _cd@GOTPAGE
-**	ldr	x[0-9]+, \[x[0-9]+, _cd@GOTPAGEOFF\]
+**	ldr	[wx][0-9]+, \[x[0-9]+, _cd@GOTPAGEOFF\]
 **	ldr	d[0-9]+, \[x[0-9]+\]
 **	fadd	d[0-9]+, d[0-9]+, d[0-9]+
 **	fmov	d[0-9]+, 5.0e\+0

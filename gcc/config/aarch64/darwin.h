@@ -26,10 +26,22 @@ along with GCC; see the file COPYING3.  If not see
 #undef DARWIN_ARM64
 #define DARWIN_ARM64 1
 
-/* This is used in generic code in darwin.cc (at present, we have no support
-   for the arm64_32 target).  */
+/* Use the AArch64 Darwin paths in the shared Mach-O code.  The AArch64
+   backend uses TARGET_ILP32 to select the pointer and long widths.  */
 #undef TARGET_64BIT
 #define TARGET_64BIT 1
+
+#ifdef DARWIN_ARM64_32
+#undef AARCH64_ABI_DEFAULT
+#define AARCH64_ABI_DEFAULT AARCH64_ABI_ILP32
+#define DARWIN_ARM64_ABI_SPEC \
+  "%{mabi=lp64:%earm64_32 requires '-mabi=ilp32'} " \
+  "%{!mabi=*:-mabi=ilp32} "
+#else
+#define DARWIN_ARM64_ABI_SPEC \
+  "%{mabi=ilp32:%earm64 requires '-mabi=lp64'} " \
+  "%{!mabi=*:-mabi=lp64} "
+#endif
 
 #undef  PTRDIFF_TYPE
 #define PTRDIFF_TYPE "long int"
@@ -40,8 +52,6 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_PROMOTE_FUNCTION_MODE_CA
 #define TARGET_PROMOTE_FUNCTION_MODE_CA aarch64_darwin_promote_function_mode_ca
 
-/* NOTE that arm64_32 is a valid thing and corresponds to darwinpcs
-   and TARGET_ILP32, but we are not implementing that for now.  */
 #define TARGET_OS_CPP_BUILTINS()		\
   do {						\
     builtin_define ("__LITTLE_ENDIAN__");	\
@@ -101,8 +111,7 @@ along with GCC; see the file COPYING3.  If not see
 #define DRIVER_SELF_SPECS \
 "%{mbig-endian:%eDarwin platforms do not support big-endian arm64}" \
 "%{!mlittle-endian:-mlittle-endian} " \
-"%{mabi=ilp32:%eSorry, support for Darwin ilp32 arm64 is not implemented} " \
-"%{!mabi=*:-mabi=lp64} " \
+  DARWIN_ARM64_ABI_SPEC \
 " %<mdynamic-no-pic* " \
   MCPU_MTUNE_NATIVE_SPECS \
   SUBTARGET_DRIVER_SELF_SPECS
@@ -122,8 +131,12 @@ along with GCC; see the file COPYING3.  If not see
 #define ENDFILE_SPEC \
   " " TM_DESTRUCTOR
 
-/* The arch is known as 'arm64' by the system tools.  */
+/* Use the architecture names recognized by the system tools.  */
+#ifdef DARWIN_ARM64_32
+#define DARWIN_ARCH_SPEC "arm64_32"
+#else
 #define DARWIN_ARCH_SPEC "arm64"
+#endif
 
 #undef SUBTARGET_EXTRA_SPECS
 #define SUBTARGET_EXTRA_SPECS					\

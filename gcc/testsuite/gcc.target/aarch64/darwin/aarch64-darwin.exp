@@ -22,7 +22,7 @@
 
 # Exit immediately if this isn't aarch64-darwin.
 
-if { ![istarget aarch64*-*-darwin*] } then {
+if { ![istarget aarch64*-*-darwin*] && ![istarget arm64_32-*-darwin*] } then {
   return
 }
 

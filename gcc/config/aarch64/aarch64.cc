@@ -7306,7 +7306,8 @@ aarch64_function_value (const_tree type, const_tree func,
   int unsignedp;
 
   mode = TYPE_MODE (type);
-  if (INTEGRAL_TYPE_P (type))
+  if (INTEGRAL_TYPE_P (type)
+      || (TARGET_MACHO && TARGET_ILP32 && POINTER_TYPE_P (type)))
     mode = promote_function_mode (type, mode, &unsignedp, func, 1);
 
   pure_scalable_type_info pst_info;
@@ -7518,7 +7519,10 @@ aarch64_function_arg_alignment (machine_mode mode, const_tree type,
       type = TYPE_MAIN_VARIANT (type);
       if (POINTER_TYPE_P (type))
 	{
-	  gcc_assert (known_eq (POINTER_SIZE, GET_MODE_BITSIZE (mode)));
+	  /* Darwin can promote an ILP32 pointer argument to a full register.
+	     Its natural alignment is still that of a pointer in memory.  */
+	  gcc_assert (known_eq (POINTER_SIZE, GET_MODE_BITSIZE (mode))
+		      || (TARGET_MACHO && TARGET_ILP32 && mode == Pmode));
 	  return POINTER_SIZE;
 	}
       if (TREE_CODE (type) == ENUMERAL_TYPE && TREE_TYPE (type))
@@ -20701,12 +20705,11 @@ aarch64_override_options (void)
     }
 
 #ifndef HAVE_AS_MABI_OPTION
-  /* The compiler may have been configured with 2.23.* binutils, which does
-     not have support for ILP32.  */
-  if (TARGET_ILP32)
+  /* ELF ILP32 requires assembler support for -mabi.  Darwin uses -arch.  */
+  if (TARGET_ILP32 && !TARGET_MACHO)
     error ("assembler does not support %<-mabi=ilp32%>");
 #endif
-  if (TARGET_ILP32)
+  if (TARGET_ILP32 && !TARGET_MACHO)
     warning (OPT_Wdeprecated, "%<-mabi=ilp32%> is deprecated");
 
   /* Convert -msve-vector-bits to a VG count.  */
@@ -33951,6 +33954,13 @@ aarch64_darwin_promote_function_mode_ca (cumulative_args_t ca,
   tree type = arg.type;
   machine_mode mode = arg.mode;
   machine_mode new_mode = promote_mode (type, mode, punsignedp);
+  if (TARGET_ILP32 && type && POINTER_TYPE_P (type))
+    {
+      CUMULATIVE_ARGS *pcum = get_cumulative_args (ca);
+      if (!arg.named || pcum->aapcs_ncrn >= num_pcs_arg_regs (pcum->pcs_variant))
+	return mode;
+    }
+
   if (new_mode == mode || arg.named == false
       || GET_MODE_CLASS (new_mode) != MODE_INT
       || known_gt (GET_MODE_SIZE (new_mode), 4))
