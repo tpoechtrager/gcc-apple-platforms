@@ -34165,12 +34165,19 @@ aarch64_run_selftests (void)
 #undef TARGET_ADDRESS_COST
 #define TARGET_ADDRESS_COST aarch64_address_cost
 
-/* This hook will determines whether unnamed bitfields affect the alignment
-   of the containing structure.  The hook returns true if the structure
-   should inherit the alignment requirements of an unnamed bitfield's
-   type.  */
+/* Implement TARGET_ALIGN_ANON_BITFIELD.  AAPCS64 says that an unnamed
+   bit-field gives the structure the alignment of its type.  Clang does not
+   do this on Darwin: struct { char a; long : 0; char b; } has size 9 and
+   alignment 1 there, and size 16 and alignment 8 with AAPCS64.  */
+
+static bool
+aarch64_align_anon_bitfield (void)
+{
+  return !TARGET_MACHO;
+}
+
 #undef TARGET_ALIGN_ANON_BITFIELD
-#define TARGET_ALIGN_ANON_BITFIELD hook_bool_void_true
+#define TARGET_ALIGN_ANON_BITFIELD aarch64_align_anon_bitfield
 
 #undef TARGET_ASM_ALIGNED_DI_OP
 #define TARGET_ASM_ALIGNED_DI_OP "\t.xword\t"
