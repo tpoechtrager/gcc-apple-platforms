@@ -39,6 +39,9 @@ see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see
 #include "time_1.h"
 #ifdef HAVE_SYS_RANDOM_H
 #include <sys/random.h>
+#elif defined(HAVE_GETENTROPY) && defined(__APPLE__)
+/* The iOS SDKs of this port have no sys/random.h.  */
+extern int getentropy (void *, size_t);
 #endif
 
 #ifdef __MINGW32__

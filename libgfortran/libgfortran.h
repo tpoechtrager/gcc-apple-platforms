@@ -47,6 +47,14 @@ see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see
 #include <stdarg.h>
 #include <stdbool.h>
 
+#ifdef __APPLE__
+/* The SDKs of iOS, tvOS, watchOS and visionOS mark system() as unavailable,
+   but libSystem still exports it.  Call it under another name so that the
+   availability attribute does not apply.  */
+extern int gfortran_system (const char *) __asm__ ("_system");
+# define system gfortran_system
+#endif
+
 #if HAVE_COMPLEX_H
 /* Must appear before math.h on VMS systems.  */
 # include <complex.h>
