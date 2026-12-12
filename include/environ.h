@@ -24,7 +24,21 @@ Boston, MA 02110-1301, USA.  */
 
 #ifndef HAVE_ENVIRON_DECL
 #  ifdef __APPLE__
-#     include <crt_externs.h>
+#     ifdef __has_include
+#       if !__has_include (<crt_externs.h>)
+	  /* The SDKs of older iOS versions lack this header, but their
+	     libSystem has the function.  */
+#         define NO_CRT_EXTERNS_H
+#       endif
+#     endif
+#     ifdef NO_CRT_EXTERNS_H
+#       ifdef __cplusplus
+extern "C"
+#       endif
+char ***_NSGetEnviron (void);
+#     else
+#       include <crt_externs.h>
+#     endif
 #     define environ (*_NSGetEnviron ())
 #  else
 #    ifndef environ

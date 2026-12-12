@@ -26,6 +26,17 @@ see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see
 #include "libgfortran.h"
 #include <string.h>
 
+#ifdef __APPLE__
+# include <TargetConditionals.h>
+/* configure finds posix_spawn and fork with a link test, because libSystem
+   exports them, but the SDKs of tvOS and watchOS mark them as unavailable
+   and GCC rejects the call to posix_spawn.  Use system() there.  */
+# if TARGET_OS_TV || TARGET_OS_WATCH
+#  undef HAVE_POSIX_SPAWN
+#  undef HAVE_FORK
+# endif
+#endif
+
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
 #endif
@@ -35,7 +46,8 @@ see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see
 #ifdef HAVE_POSIX_SPAWN
 #include <spawn.h>
 # ifdef __APPLE__
-#  include <crt_externs.h>
+/* The iOS 4.2 and 11.4 SDKs of this port have no crt_externs.h.  */
+extern char ***_NSGetEnviron (void);
 #  define environ (*_NSGetEnviron ())
 # else
 extern char **environ;
@@ -70,7 +82,8 @@ set_cmdstat (int *cmdstat, int value)
 }
 
 
-#if defined(HAVE_WAITPID) && defined(HAVE_SIGACTION)
+#if defined(HAVE_WAITPID) && defined(HAVE_SIGACTION) \
+    && (defined(HAVE_POSIX_SPAWN) || defined(HAVE_FORK))
 static void
 sigchld_handler (int signum __attribute__((unused)))
 {
