@@ -1287,7 +1287,6 @@ typedef struct
   unsigned darwinpcs_n_named;	/* Number of named arguments.  */
   unsigned darwinpcs_n_args_processed; /* Processed so far.  */
   bool named_p;			/* Is this arg named? */
-  bool last_named_p;		/* Is this the last named arg? */
   bool silent_p;		/* True if we should act silently, rather than
 				   raise an error for invalid calls.  */
 

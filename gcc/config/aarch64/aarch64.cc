@@ -8170,16 +8170,6 @@ on_stack:
 	pcum->darwinpcs_sub_word_offset = new_off;
       pcum->darwinpcs_sub_word_pos = new_pos;
       pcum->darwinpcs_arg_boundary = alignment ;
-      if (pcum->last_named_p && new_pos > 0)
-	{
-	  /* Round the last named arg to the start of the next stack slot.  */
-	  if (new_pos <= 4)
-	    pcum->darwinpcs_arg_padding = PARM_BOUNDARY;
-	  else if (new_pos <= 6)
-	    pcum->darwinpcs_arg_padding = 4 * BITS_PER_UNIT;
-	  else if (pcum->darwinpcs_sub_word_pos <= 7)
-	    pcum->darwinpcs_arg_padding = 2 * BITS_PER_UNIT;
-	}
       return;
     }
 
@@ -8327,7 +8317,6 @@ aarch64_init_cumulative_args (CUMULATIVE_ARGS *pcum,
     }
   pcum->darwinpcs_n_args_processed = 0;
   pcum->named_p = pcum->darwinpcs_n_named != 0;
-  pcum->last_named_p = pcum->darwinpcs_n_named == 1;
   pcum->silent_p = silent_p;
   pcum->shared_za_flags
     = (fntype ? aarch64_fntype_shared_flags (fntype, "za") : 0U);
@@ -8390,8 +8379,6 @@ aarch64_function_arg_advance (cumulative_args_t pcum_v,
       pcum->darwinpcs_arg_padding = BITS_PER_UNIT;
       pcum->named_p
 	= pcum->darwinpcs_n_args_processed < pcum->darwinpcs_n_named;
-      pcum->last_named_p
-	= pcum->darwinpcs_n_args_processed + 1 == pcum->darwinpcs_n_named;
     }
 }
 
@@ -8548,21 +8535,9 @@ gcc_checking_assert (pcum->aapcs_arg_processed);
 
   bool named_p = pcum->darwinpcs_n_args_processed < pcum->darwinpcs_n_named;
 gcc_checking_assert (named_p == pcum->named_p);
-  bool last_named_p = pcum->darwinpcs_n_args_processed + 1 == pcum->darwinpcs_n_named;
-gcc_checking_assert (last_named_p == pcum->last_named_p);
 
   unsigned boundary = BITS_PER_UNIT;
-  if (last_named_p && pcum->darwinpcs_sub_word_pos > 0)
-    {
-      /* Round the last named arg to the start of the next stack slot.  */
-      if (pcum->darwinpcs_sub_word_pos <= 4)
-	boundary = PARM_BOUNDARY;
-      else if (pcum->darwinpcs_sub_word_pos <= 6)
-	boundary = 4 * BITS_PER_UNIT;
-      else if (pcum->darwinpcs_sub_word_pos <= 7)
-	boundary = 2 * BITS_PER_UNIT;
-    }
-  else if (named_p)
+  if (named_p)
     /* Named args are naturally aligned, but with no rounding.  */
     ;
   else
@@ -23076,6 +23051,16 @@ aarch64_expand_builtin_va_start (tree valist, rtx nextarg)
   /* darwinpcs uses the default, char * va_list impl.  */
   if (TARGET_MACHO)
     {
+      /* The unnamed arguments start at the next multiple of 8 bytes after the
+	 named ones.  The named arguments end at a smaller offset when the
+	 last of them on the stack is a packed scalar, even if an empty class
+	 or an argument in a register follows it.  */
+      if (CONST_INT_P (crtl->args.arg_offset_rtx))
+	{
+	  HOST_WIDE_INT off = INTVAL (crtl->args.arg_offset_rtx);
+	  nextarg = plus_constant (Pmode, nextarg,
+				   ROUND_UP (off, UNITS_PER_WORD) - off);
+	}
       std_expand_builtin_va_start (valist, nextarg);
       return;
     }
