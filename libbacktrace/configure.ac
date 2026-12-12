@@ -93,8 +93,15 @@ backtrace_supported=yes
 
 if test -n "${with_target_subdir}"; then
   # We are compiling a GCC library.  We can assume that the unwind
-  # library exists.
-  BACKTRACE_FILE="backtrace.lo simple.lo"
+  # library exists, except that the unwinder for SJLJ exceptions has no
+  # _Unwind_Backtrace.
+  AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+#ifndef __USING_SJLJ_EXCEPTIONS__
+#error SJLJ exceptions are not used
+#endif]])],
+    [BACKTRACE_FILE="nounwind.lo"
+     backtrace_supported=no],
+    [BACKTRACE_FILE="backtrace.lo simple.lo"])
 else
   AC_CHECK_HEADER([unwind.h],
     [AC_CHECK_FUNC([_Unwind_Backtrace],

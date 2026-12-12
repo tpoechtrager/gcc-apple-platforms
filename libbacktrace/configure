@@ -12583,8 +12583,29 @@ backtrace_supported=yes
 
 if test -n "${with_target_subdir}"; then
   # We are compiling a GCC library.  We can assume that the unwind
-  # library exists.
+  # library exists, except that the unwinder for SJLJ exceptions has no
+  # _Unwind_Backtrace.
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#ifndef __USING_SJLJ_EXCEPTIONS__
+#error SJLJ exceptions are not used
+#endif
+int
+main ()
+{
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"; then :
+  BACKTRACE_FILE="nounwind.lo"
+     backtrace_supported=no
+else
   BACKTRACE_FILE="backtrace.lo simple.lo"
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.$ac_ext
 else
   ac_fn_c_check_header_mongrel "$LINENO" "unwind.h" "ac_cv_header_unwind_h" "$ac_includes_default"
 if test "x$ac_cv_header_unwind_h" = xyes; then :
