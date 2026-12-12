@@ -16,6 +16,29 @@ endif
 # files of arm/lib1funcs.S are for ELF.
 LIB2ADD += $(srcdir)/config/arm/darwin-div.c
 
+# __sync_*_8, which the compiler calls for 8-byte atomic operations that it
+# does not expand inline and which no libSystem has, and __atomic_fetch_nand_8,
+# which libSystem lacks as well.  The libSystem of watchOS has the other
+# __atomic_*_8 for every deployment target of armv7k, and nothing there needs
+# __sync_*_8 that GCC does not expand inline.
+ifeq ($(filter armv7k%,$(host_noncanonical)),)
+LIB2ADD += $(srcdir)/config/arm/darwin-atomic-8.c
+# Only the static libgcc has the NAND: libgcc_s.dylib is linked for iOS 6.0,
+# before the libSystem functions that it calls are visible.
+LIB2ADD_ST += $(srcdir)/config/arm/darwin-atomic-8-nand.c
+
+# __atomic_*_8 for the deployment targets before iOS 7.0, where libSystem has
+# none.  This is an archive, because the driver links it only for those
+# targets (LIB_SPEC in config/arm/darwin.h).  From iOS 7.0 on, the linker
+# takes the functions from libSystem.
+atomic8_pre7.o: $(srcdir)/config/arm/darwin-atomic-8-pre7.c
+	$(crt_compile) $(DARWIN_MIN_LIB_VERSION) -c $<
+
+libatomic8_pre7.a: atomic8_pre7.o
+	$(AR_CREATE_FOR_TARGET) $@ $<
+	$(RANLIB_FOR_TARGET) $@
+endif
+
 # __fp16 is IEEE.  Clang calls __extendhfsf2 and __truncsfhf2 for it, and the
 # compiler uses the same names.
 LIB2ADD += $(srcdir)/config/arm/fp16.c $(srcdir)/config/arm/darwin-fp16.c

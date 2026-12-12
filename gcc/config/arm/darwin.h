@@ -188,11 +188,16 @@ along with GCC; see the file COPYING3.  If not see
      %:version-compare(>= 10.6 mmacosx-version-min= -no_compact_unwind)}}}"
 
 /* Before iOS 5, the unwinder for SJLJ exceptions is in libgcc_s.1.dylib of the
-   system.  */
+   system.  Before iOS 7.0, libSystem has no __atomic_*_8 functions, and
+   libatomic8_pre7.a of libgcc provides them (armv7k has none, and its
+   libSystem has them for every deployment target).  From iOS 7.0 on, the
+   linker takes them from libSystem.  */
 #undef LIB_SPEC
 #define LIB_SPEC							\
   "%{!static:-lSystem %{!mabi=aapcs16:					\
-     %:version-compare(< 5.0 mios-version-min= -lgcc_s.1)}}"
+     %:version-compare(< 5.0 mios-version-min= -lgcc_s.1)}}		\
+   %{!mabi=aapcs16:							\
+     %:version-compare(< 7.0 mios-version-min= -latomic8_pre7)}"
 
 /* Darwin binds locally for PIC code (the default).  */
 #undef TARGET_BINDS_LOCAL_P
