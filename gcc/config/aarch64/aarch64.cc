@@ -7228,6 +7228,11 @@ aarch64_pass_by_reference (cumulative_args_t pcum_v,
   if (!arg.type)
     return aarch64_pass_by_reference_1 (pcum, arg);
 
+  /* An empty class that Clang ignores is not passed at all, also when its
+     alignment makes it larger than 16 bytes.  */
+  if (TARGET_MACHO && TYPE_EMPTY_P (arg.type))
+    return false;
+
   pure_scalable_type_info pst_info;
   switch (pst_info.analyze (arg.type))
     {
@@ -7832,6 +7837,20 @@ aarch64_layout_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
 	= aarch64_function_arg_alignment (mode, type, &abi_break_gcc_9,
 					  &abi_break_gcc_13, &abi_break_gcc_14);
       pcum->darwinpcs_arg_padding = BITS_PER_UNIT;
+
+      /* Clang does not pass an empty class: it takes no register and no
+	 stack space, and the next argument goes where it would go without
+	 it.  */
+      if (type && TYPE_EMPTY_P (type))
+	{
+	  pcum->aapcs_nextncrn = pcum->aapcs_ncrn;
+	  pcum->aapcs_nextnvrn = pcum->aapcs_nvrn;
+	  pcum->aapcs_nextnprn = pcum->aapcs_nprn;
+	  pcum->aapcs_reg = NULL_RTX;
+	  pcum->aapcs_stack_words = 0;
+	  pcum->darwinpcs_arg_boundary = BITS_PER_UNIT;
+	  return;
+	}
     }
 
   pure_scalable_type_info pst_info;
@@ -8474,6 +8493,11 @@ aarch64_function_arg_boundary_ca (machine_mode mode ATTRIBUTE_UNUSED,
   CUMULATIVE_ARGS *pcum = get_cumulative_args (ca);
 gcc_checking_assert (pcum->aapcs_arg_processed);
 
+  /* An empty class takes no stack space, so it must not align the offset
+     of the next argument.  */
+  if (type && TYPE_EMPTY_P (type))
+    return BITS_PER_UNIT;
+
   bool named_p = pcum->darwinpcs_n_args_processed < pcum->darwinpcs_n_named;
 gcc_checking_assert (named_p == pcum->named_p);
   machine_mode comp_mode = VOIDmode;
@@ -8517,6 +8541,11 @@ aarch64_function_arg_round_boundary_ca (machine_mode mode ATTRIBUTE_UNUSED,
 {
   CUMULATIVE_ARGS *pcum = get_cumulative_args (ca);
 gcc_checking_assert (pcum->aapcs_arg_processed);
+
+  /* An empty class takes no stack space; see aarch64_layout_arg.  */
+  if (type && TYPE_EMPTY_P (type))
+    return BITS_PER_UNIT;
+
   bool named_p = pcum->darwinpcs_n_args_processed < pcum->darwinpcs_n_named;
 gcc_checking_assert (named_p == pcum->named_p);
   bool last_named_p = pcum->darwinpcs_n_args_processed + 1 == pcum->darwinpcs_n_named;
@@ -34164,6 +34193,81 @@ aarch64_run_selftests (void)
 
 #undef TARGET_ADDRESS_COST
 #define TARGET_ADDRESS_COST aarch64_address_cost
+
+static bool aarch64_darwin_empty_class_p (const_tree);
+
+/* Return true if the non-static data member or base class FIELD does not
+   make its class non-empty for Clang (isEmptyField).  */
+
+static bool
+aarch64_darwin_empty_field_p (const_tree field)
+{
+  /* Unnamed bit-fields, of any width.  */
+  if (DECL_BIT_FIELD_TYPE (field) && !DECL_NAME (field))
+    return true;
+
+  tree type = TREE_TYPE (field);
+  bool array_p = false;
+  while (TREE_CODE (type) == ARRAY_TYPE)
+    {
+      /* A flexible array member makes the class not empty.  */
+      if (!TYPE_DOMAIN (type))
+	return false;
+      if (integer_minus_onep (array_type_nelts_minus_one (type)))
+	return true;
+      type = TREE_TYPE (type);
+      array_p = true;
+    }
+
+  if (!RECORD_OR_UNION_TYPE_P (type))
+    return false;
+
+  /* A base class (an artificial field) is empty if all of its members are.
+     A member of class type is not empty, except for a
+     [[no_unique_address]] member that is not an array.  */
+  if (!DECL_ARTIFICIAL (field)
+      && (array_p
+	  || !lookup_attribute ("no_unique_address", DECL_ATTRIBUTES (field))))
+    return false;
+
+  return aarch64_darwin_empty_class_p (type);
+}
+
+/* Return true if TYPE is a class that Clang ignores as an argument and as a
+   return value on Darwin (isEmptyRecord).  */
+
+static bool
+aarch64_darwin_empty_class_p (const_tree type)
+{
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL
+	&& !DECL_PADDING_P (field)
+	&& !aarch64_darwin_empty_field_p (field))
+      return false;
+  return true;
+}
+
+/* Implement TARGET_EMPTY_RECORD_P.  Clang for Darwin does not pass empty
+   classes in C++, while AAPCS64 passes them in a register or on the stack,
+   as GCC does for other aarch64 targets.  Clang's notion of "empty" differs
+   from is_empty_type: a member of class type, and an array of such members,
+   make a class not empty.  C needs no hook: a structure without members has
+   size 0 and takes no register.  */
+
+static bool
+aarch64_is_empty_record (const_tree type)
+{
+  if (!TARGET_MACHO || !lang_GNU_CXX ()
+      || !RECORD_OR_UNION_TYPE_P (type)
+      || !abi_version_at_least (12)
+      || TREE_ADDRESSABLE (type))
+    return false;
+
+  return aarch64_darwin_empty_class_p (TYPE_MAIN_VARIANT (type));
+}
+
+#undef TARGET_EMPTY_RECORD_P
+#define TARGET_EMPTY_RECORD_P aarch64_is_empty_record
 
 /* Implement TARGET_ALIGN_ANON_BITFIELD.  AAPCS64 says that an unnamed
    bit-field gives the structure the alignment of its type.  Clang does not
