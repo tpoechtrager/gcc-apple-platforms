@@ -7294,6 +7294,16 @@ aarch64_return_in_msb (const_tree valtype)
   return true;
 }
 
+/* Darwin ILP32 uses the ordinary composite return convention for
+   homogeneous aggregates returned by variadic functions.  */
+static bool
+aarch64_darwin_ilp32_variadic_result_p (const_tree type, const_tree fn)
+{
+  return (TARGET_MACHO && TARGET_ILP32 && fn
+	  && aarch64_composite_type_p (type, TYPE_MODE (type))
+	  && stdarg_p (TREE_CODE (fn) == FUNCTION_DECL ? TREE_TYPE (fn) : fn));
+}
+
 /* Implement TARGET_FUNCTION_VALUE.
    Define how to find the value returned by a function.  */
 
@@ -7331,8 +7341,9 @@ aarch64_function_value (const_tree type, const_tree func,
 
   int count;
   machine_mode ag_mode;
-  if (aarch64_vfp_is_call_or_return_candidate (mode, type, &ag_mode, &count,
-					       NULL, false))
+  if (!aarch64_darwin_ilp32_variadic_result_p (type, func)
+      && aarch64_vfp_is_call_or_return_candidate (mode, type, &ag_mode, &count,
+							 NULL, false))
     {
       gcc_assert (!sve_p);
       if (!aarch64_composite_type_p (type, mode))
@@ -7450,6 +7461,9 @@ aarch64_return_in_memory_1 (const_tree type)
 static bool
 aarch64_return_in_memory (const_tree type, const_tree fndecl ATTRIBUTE_UNUSED)
 {
+  if (aarch64_darwin_ilp32_variadic_result_p (type, fndecl))
+    return int_size_in_bytes (type) > 2 * UNITS_PER_WORD;
+
   pure_scalable_type_info pst_info;
   switch (pst_info.analyze (type))
     {
@@ -7743,6 +7757,23 @@ aarch64_ms_variadic_abi_layout_arg (cumulative_args_t pcum_v,
     }
 
   pcum->aapcs_arg_processed = true;
+}
+
+/* Darwin ILP32 uses four-byte slots for unnamed arguments and for
+   composites lowered to general registers.  */
+static constexpr unsigned int darwin_ilp32_slot = 4 * BITS_PER_UNIT;
+
+/* Return the stack alignment override for an over-aligned homogeneous
+   aggregate in the Darwin ILP32 variadic argument area, or zero to keep
+   the default.  Half HFAs keep their object alignment.  */
+
+static unsigned int
+aarch64_darwin_ilp32_ha_alignment (const_tree type, machine_mode element_mode)
+{
+  unsigned int alignment = GET_MODE_ALIGNMENT (element_mode);
+  if (element_mode != HFmode && TYPE_ALIGN (type) > alignment)
+    return MAX (alignment, darwin_ilp32_slot);
+  return 0;
 }
 
 /* Layout a function argument according to the AAPCS64 rules.  The rule
@@ -8120,6 +8151,46 @@ on_stack:
 
   if (TARGET_MACHO)
     {
+      if (TARGET_ILP32)
+	{
+	  /* Clang coerces ordinary composites to integer chunks based
+	     on the type's alignment.  Homogeneous aggregates use the
+	     alignment of their element type on the outgoing stack.  */
+	  if (!allocate_nvrn && type && AGGREGATE_TYPE_P (type))
+	    alignment = TYPE_ALIGN (type);
+
+	  if (type && is_ha && pcum->aapcs_vfp_rmode == HFmode)
+	    {
+	      if (arg.named)
+		{
+		  /* A named half HFA spills as consecutive half elements.  */
+		  alignment = GET_MODE_ALIGNMENT (HFmode);
+		  pcum->darwinpcs_arg_boundary = alignment;
+		}
+	      else
+		/* Keep the object layout used by GCC's va_arg.  Clang
+		   widens the outgoing elements but reads the original
+		   object layout in va_arg.  */
+		alignment = TYPE_ALIGN (type);
+	    }
+	  else if (type && AGGREGATE_TYPE_P (type) && is_ha && !arg.named)
+	    {
+	      unsigned int ha_alignment
+		= aarch64_darwin_ilp32_ha_alignment (type,
+						    pcum->aapcs_vfp_rmode);
+	      if (ha_alignment)
+		alignment = ha_alignment;
+	    }
+
+	  if (!arg.named || (!allocate_nvrn
+			     && aarch64_composite_type_p (type, mode)))
+	    {
+	      pcum->darwinpcs_arg_boundary = MAX (alignment, darwin_ilp32_slot);
+	      pcum->darwinpcs_arg_padding = darwin_ilp32_slot;
+	    }
+	  return;
+	}
+
       /* Darwin does not round up the allocation for smaller entities to 8
 	 bytes.  It only requires the natural alignment for these.
 
@@ -8437,8 +8508,7 @@ aarch64_function_arg_regno_p (unsigned regno)
    the layout of each argument, the Next Stacked Argument Address (NSAA)
    will have a minimum alignment of 8 bytes.
 
-   For darwinpcs, this is only called to lower va_arg entries which are
-   always aligned as for AAPCS64.  */
+   Darwin uses this hook when lowering va_arg.  */
 
 static unsigned int
 aarch64_function_arg_boundary (machine_mode mode, const_tree type)
@@ -8453,6 +8523,13 @@ aarch64_function_arg_boundary (machine_mode mode, const_tree type)
   /* We rely on aarch64_layout_arg and aarch64_gimplify_va_arg_expr
      to emit warnings about ABI incompatibility.  */
 #if TARGET_MACHO
+  if (TARGET_ILP32)
+    {
+      if (type && AGGREGATE_TYPE_P (type))
+	alignment = TYPE_ALIGN (type);
+      return MIN (MAX (alignment, darwin_ilp32_slot), STACK_BOUNDARY);
+    }
+
   /* This can only work for unnamed args.  */
   machine_mode comp_mode = VOIDmode;
   int nregs = 0;
@@ -8496,6 +8573,8 @@ gcc_checking_assert (pcum->aapcs_arg_processed);
      of the next argument.  */
   if (type && TYPE_EMPTY_P (type))
     return BITS_PER_UNIT;
+  if (TARGET_ILP32)
+    return MIN (pcum->darwinpcs_arg_boundary, STACK_BOUNDARY);
 
   bool named_p = pcum->darwinpcs_n_args_processed < pcum->darwinpcs_n_named;
 gcc_checking_assert (named_p == pcum->named_p);
@@ -8544,6 +8623,8 @@ gcc_checking_assert (pcum->aapcs_arg_processed);
   /* An empty class takes no stack space; see aarch64_layout_arg.  */
   if (type && TYPE_EMPTY_P (type))
     return BITS_PER_UNIT;
+  if (TARGET_ILP32)
+    return pcum->darwinpcs_arg_padding;
 
   bool named_p = pcum->darwinpcs_n_args_processed < pcum->darwinpcs_n_named;
 gcc_checking_assert (named_p == pcum->named_p);
@@ -23079,12 +23160,23 @@ aarch64_expand_builtin_va_start (tree valist, rtx nextarg)
   /* darwinpcs uses the default, char * va_list impl.  */
   if (TARGET_MACHO)
     {
-      /* The unnamed arguments start at the next multiple of 8 bytes after the
-	 named ones.  The named arguments end at a smaller offset when the
-	 last of them on the stack is a packed scalar, even if an empty class
-	 or an argument in a register follows it.  */
-      if (CONST_INT_P (crtl->args.arg_offset_rtx))
+      if (TARGET_ILP32)
 	{
+	  /* The last named stack argument may end within a slot.  */
+	  unsigned int slot = darwin_ilp32_slot / BITS_PER_UNIT;
+	  rtx offset = crtl->args.arg_offset_rtx;
+	  gcc_assert (CONST_INT_P (offset));
+	  rtx addr = plus_constant (Pmode, crtl->args.internal_arg_pointer,
+				     ROUND_UP (INTVAL (offset), slot));
+	  nextarg = convert_to_mode (ptr_mode, copy_to_mode_reg (Pmode, addr),
+				     1);
+	}
+      else if (CONST_INT_P (crtl->args.arg_offset_rtx))
+	{
+	  /* The unnamed arguments start at the next multiple of 8 bytes after
+	     the named ones.  The named arguments end at a smaller offset when
+	     the last of them on the stack is a packed scalar, even if an empty
+	     class or an argument in a register follows it.  */
 	  HOST_WIDE_INT off = INTVAL (crtl->args.arg_offset_rtx);
 	  nextarg = plus_constant (Pmode, nextarg,
 				   ROUND_UP (off, UNITS_PER_WORD) - off);
@@ -23184,6 +23276,56 @@ aarch64_gimplify_va_arg_expr (tree valist, tree type, gimple_seq *pre_p,
   tree stack, f_top, f_off, off, arg, roundup, on_stack;
   HOST_WIDE_INT size, rsize, adjust, align;
   tree t, u, cond1, cond2;
+
+  if (TARGET_MACHO && TARGET_ILP32)
+    {
+      bool indirect = pass_va_arg_by_reference (type);
+      if (indirect)
+	type = build_pointer_type (type);
+
+      unsigned int slot = darwin_ilp32_slot / BITS_PER_UNIT;
+      unsigned int boundary
+	= aarch64_function_arg_boundary (TYPE_MODE (type), type);
+      if (AGGREGATE_TYPE_P (type) && TYPE_ALIGN (type) > darwin_ilp32_slot)
+	{
+	  bool homogeneous;
+	  machine_mode element_mode;
+	  int count;
+	  if (aarch64_vfp_is_call_or_return_candidate (TYPE_MODE (type), type,
+						       &element_mode, &count,
+						       &homogeneous, true)
+	      && homogeneous)
+	    {
+	      unsigned int ha_alignment
+		= aarch64_darwin_ilp32_ha_alignment (type, element_mode);
+	      if (ha_alignment)
+		{
+		  boundary = ha_alignment;
+		  /* The stack address guarantees only the ABI alignment.  */
+		  type = build_variant_type_copy (type);
+		  SET_TYPE_ALIGN (type, boundary);
+		}
+	    }
+	}
+      boundary /= BITS_PER_UNIT;
+      tree ptr_type = TREE_TYPE (valist);
+      tree cursor = get_initialized_tmp_var (valist, pre_p);
+      tree bytes = arg_size_in_bytes (type);
+      if (boundary > slot && !integer_zerop (bytes))
+	{
+	  tree aligned = fold_build_pointer_plus_hwi (cursor, boundary - 1);
+	  aligned = fold_build2 (BIT_AND_EXPR, ptr_type, aligned,
+				 build_int_cst (ptr_type, -boundary));
+	  cursor = get_initialized_tmp_var (aligned, pre_p);
+	}
+
+      tree next = fold_build_pointer_plus (cursor, round_up (bytes, slot));
+      gimplify_and_add (build2 (MODIFY_EXPR, ptr_type, valist, next), pre_p);
+      tree addr = fold_convert (build_pointer_type (type), cursor);
+      if (indirect)
+	addr = build_va_arg_indirect_ref (addr);
+      return build_va_arg_indirect_ref (addr);
+    }
 
   if (TARGET_MACHO)
     return std_gimplify_va_arg_expr (valist, type, pre_p, post_p);

@@ -4,7 +4,7 @@
 // scalar on the stack.
 // { dg-do compile }
 // { dg-options "-O2 -Wno-varargs" }
-// { dg-final { check-function-bodies "**" "" "" { target *-*-darwin* } } }
+// { dg-final { check-function-bodies "**" "" "" { target lp64 } } }
 
 #include <stdarg.h>
 

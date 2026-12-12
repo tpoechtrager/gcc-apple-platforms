@@ -2,7 +2,7 @@
 
 /* We use the sections anchors to make the code easier to match.  */
 /* { dg-additional-options " -O -fsection-anchors -fno-schedule-insns -fno-schedule-insns2 " } */
-/* { dg-final { check-function-bodies "**" "" "" { target *-*-darwin* } } } */
+/* { dg-final { check-function-bodies "**" "" "" { target lp64 } } } */
 
 #include <stdarg.h>
 

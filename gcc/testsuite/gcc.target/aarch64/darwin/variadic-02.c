@@ -4,7 +4,7 @@
 /* { dg-options "-std=gnu99 " } */
 /* We use the sections anchors to make the code easier to match.  */
 /* { dg-additional-options " -O2 -fsection-anchors " } */
-/* { dg-final { check-function-bodies "**" "" "" { target *-*-darwin* } } } */
+/* { dg-final { check-function-bodies "**" "" "" { target lp64 } } } */
 
 #include <stdarg.h>
 

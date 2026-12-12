@@ -5,7 +5,7 @@
    Clang uses for arm64-apple-macos.  */
 /* { dg-do compile } */
 /* { dg-options "-O2" } */
-/* { dg-final { check-function-bodies "**" "" "" { target *-*-darwin* } } } */
+/* { dg-final { check-function-bodies "**" "" "" { target lp64 } } } */
 
 struct S1 { char c; };
 struct S2 { short s; };
