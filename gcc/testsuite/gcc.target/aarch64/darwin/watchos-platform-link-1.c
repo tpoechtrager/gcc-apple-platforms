@@ -1,6 +1,6 @@
 /* Test that the link command names the watchOS platform and the version.  */
 /* { dg-do link } */
-/* { dg-additional-options "-mwatchos-version-min=10 -###" } */
+/* { dg-additional-options "-mwatchos-version-min=10 -isysroot $srcdir/gcc.target/aarch64/darwin -###" } */
 
 int main (void)
 {

@@ -1602,10 +1602,14 @@ extern const char *host_detect_local_cpu (int argc, const char **argv);
 extern const char *aarch64_rewrite_march (int argc, const char **argv);
 extern const char *aarch64_rewrite_mcpu (int argc, const char **argv);
 extern const char *is_host_cpu_not_armv8_base (int argc, const char **argv);
+#ifndef SUBTARGET_SPEC_FUNCTIONS
+#define SUBTARGET_SPEC_FUNCTIONS
+#endif
 #define AARCH64_BASE_SPEC_FUNCTIONS		       \
   { "rewrite_march", aarch64_rewrite_march },          \
   { "rewrite_mcpu",            aarch64_rewrite_mcpu }, \
-  { "is_local_not_armv8_base", is_host_cpu_not_armv8_base },
+  { "is_local_not_armv8_base", is_host_cpu_not_armv8_base }, \
+  SUBTARGET_SPEC_FUNCTIONS
 
 
 #define ASM_CPU_SPEC \

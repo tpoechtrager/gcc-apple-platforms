@@ -42,5 +42,39 @@ dg-init
 dg-runtest [lsort [glob -nocomplain $srcdir/$subdir/*.\[cCS\]]] \
 	"" $DEFAULT_CFLAGS
 
+# Compare the configured SDK with the same SDK passed as an explicit sysroot.
+if { ([istarget aarch64_32-*-darwin*] || [istarget arm64_32-*-darwin*])
+     && [runtest_file_p $runtests "watchos-platform-link-1.c"] } {
+    set test "arm64_32 configured watchOS SDK version"
+    set saved_sdkroot [array get env SDKROOT]
+    unset -nocomplain env(SDKROOT)
+    set sysroot_result [remote_exec host "$GCC_UNDER_TEST -print-sysroot"]
+    set sysroot [string trim [lindex $sysroot_result 1]]
+    if { [lindex $sysroot_result 0] != 0 } {
+	fail $test
+    } elseif { $sysroot eq "" } {
+	unsupported $test
+    } else {
+	set source "$srcdir/$subdir/watchos-platform-link-1.c"
+	set command "$GCC_UNDER_TEST -mwatchos-version-min=10.2 -### \"$source\""
+	set pattern {-platform_version watchos 10\.2 ([0-9.]+)}
+	set explicit [remote_exec host "$command -isysroot \"$sysroot\""]
+	set implicit [remote_exec host $command]
+	if { [lindex $explicit 0] != 0
+	     || ![regexp -- $pattern [lindex $explicit 1] unused expected] } {
+	    fail $test
+	} elseif { $expected eq "0.0" } {
+	    unsupported $test
+	} elseif { [lindex $implicit 0] == 0
+		   && [regexp -- $pattern [lindex $implicit 1] unused actual]
+		   && $actual eq $expected } {
+	    pass $test
+	} else {
+	    fail $test
+	}
+    }
+    array set env $saved_sdkroot
+}
+
 # All done.
 dg-finish

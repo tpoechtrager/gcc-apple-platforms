@@ -99,8 +99,9 @@ along with GCC; see the file COPYING3.  If not see
 /* The default CPU depends on the platform, and for iOS on the minimum
    version, as in Clang.  Newer versions of iOS drop the older CPUs: iOS 18
    does not run on the A7, iOS 26 does not run on the A10.  The devices of
-   tvOS and watchOS get the A7 and the S9 for all versions, and visionOS
-   devices get the A12.  The simulators, which run on a Mac, get the M1.
+   tvOS gets the A7, LP64 watchOS gets the S9, and visionOS gets the A12.
+   ARM64_32 watchOS 26 requires the S6, and earlier versions use the S4.
+   The simulators, which run on a Mac, get the M1.
    macOS and Mac Catalyst keep the CPU of the Mac, which is the M1.  */
 #define DARWIN_IOS_CPU_PLATFORM \
   "mios-version-min=*:" \
@@ -111,13 +112,29 @@ along with GCC; see the file COPYING3.  If not see
   "mios-simulator-version-min=*|mtvos-simulator-version-min=*|" \
   "mwatchos-simulator-version-min=*|mxros-simulator-version-min=*"
 
+#ifdef DARWIN_ARM64_32
+#define DARWIN_WATCHOS_CPU \
+  "%:version-compare(>= 26.0 mwatchos-version-min= -mcpu=apple-s6)" \
+  "%:version-compare(< 26.0 mwatchos-version-min= -mcpu=%(VALUE))"
+
+extern const char *darwin_sysroot_sdk_version (int, const char **);
+#undef SUBTARGET_SPEC_FUNCTIONS
+#define SUBTARGET_SPEC_FUNCTIONS \
+  { "darwin-sysroot-sdk-version", darwin_sysroot_sdk_version },
+#undef DARWIN_WATCHOS_SDK_VERSION
+#define DARWIN_WATCHOS_SDK_VERSION \
+  "%{target_sdk_version=*:%*; isysroot*:0.0; :%:darwin-sysroot-sdk-version(%R/)}"
+#else
+#define DARWIN_WATCHOS_CPU "-mcpu=apple-s9"
+#endif
+
 #undef OPTION_DEFAULT_SPECS
 #define OPTION_DEFAULT_SPECS						\
   {"arch", "%{!march=*:%{!mcpu=*:-march=%(VALUE)}}" },			\
   {"cpu",  "%{!march=*:%{!mcpu=*:"					\
 	   "%{" DARWIN_IOS_CPU_PLATFORM					\
 	   "mtvos-version-min=*:-mcpu=apple-a7;"			\
-	   "mwatchos-version-min=*:-mcpu=apple-s9;"			\
+	   "mwatchos-version-min=*:" DARWIN_WATCHOS_CPU ";"		\
 	   DARWIN_SIMULATOR_CPU_PLATFORMS ":-mcpu=apple-m1;"		\
 	   "mxros-version-min=*:-mcpu=apple-a12;"			\
 	   ":-mcpu=%(VALUE)}}}" },					\

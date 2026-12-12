@@ -448,6 +448,21 @@ darwin_read_sdk_settings (const char *sysroot,
   return version;
 }
 
+#ifdef DARWIN_ARM64_32
+/* Read the SDK version after the driver has resolved the link sysroot.  */
+
+const char *
+darwin_sysroot_sdk_version (int argc, const char **argv)
+{
+  if (argc != 1)
+    return "0.0";
+
+  const darwin_driver_platform *simulator;
+  const char *version = darwin_read_sdk_settings (argv[0], &simulator, false);
+  return version && !simulator ? version : "0.0";
+}
+#endif
+
 /* Handle the deduction of m32/m64 from -arch flags and the interactions
    between them (i.e. try to warn a user who thinks that they have a driver
    that can produce multi-slice "FAT" outputs with more than one arch).
