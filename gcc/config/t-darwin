@@ -18,6 +18,11 @@
 
 TM_H += $(srcdir)/config/darwin-sections.def
 
+# The SDK tests these names directly.  If fixincludes treats them as
+# machine names, it rewrites the guards in TargetConditionals.h and the
+# header replaces the compiler's definitions with zeros.
+FIXINC_MACRO_FLAGS = -fno-define-target-os-macros
+
 darwin.o: $(srcdir)/config/darwin.cc config/darwin-sections.def
 	$(COMPILE) $<
 	$(POSTCOMPILE)

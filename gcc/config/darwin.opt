@@ -41,6 +41,10 @@ fconstant-cfstrings
 ObjC ObjC++ Alias(mconstant-cfstrings)
 Generate compile-time CFString objects.
 
+fdefine-target-os-macros
+Target Var(darwin_define_target_os_macros) Init(1)
+Predefine the TARGET_OS_* macros for the deployment target.
+
 iframework
 Target RejectNegative C ObjC C++ ObjC++ Joined Separate
 -iframework <dir>	Add <dir> to the end of the system framework include path.

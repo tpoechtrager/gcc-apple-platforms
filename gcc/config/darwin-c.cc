@@ -716,6 +716,51 @@ version_as_macro (const char *version, const char *option)
   return "1000";
 }
 
+/* TargetConditionals.h would otherwise select the platform of the SDK,
+   which is macOS even when compiling for Mac Catalyst.  */
+
+static void
+darwin_register_features (void)
+{
+  if (darwin_define_target_os_macros)
+    c_common_register_feature ("define_target_os_macros", false);
+}
+
+static void
+darwin_define_os_macros (void)
+{
+  bool macos = darwin_platform == DARWIN_PLATFORM_MACOS;
+  const char *os = macos ? "macos" : darwin_platform_info->os;
+  const char *env = macos ? "" : darwin_platform_info->environment;
+  bool simulator = strcmp (env, "simulator") == 0;
+  bool catalyst = strcmp (env, "macabi") == 0;
+  bool watch = strcmp (os, "watchos") == 0;
+
+  builtin_define_with_int_value ("TARGET_OS_MAC", 1);
+  builtin_define_with_int_value ("TARGET_OS_OSX", macos);
+  builtin_define_with_int_value ("TARGET_OS_IPHONE", !macos);
+  builtin_define_with_int_value ("TARGET_OS_IOS", strcmp (os, "ios") == 0);
+  builtin_define_with_int_value ("TARGET_OS_TV", strcmp (os, "tvos") == 0);
+  builtin_define_with_int_value ("TARGET_OS_WATCH", watch);
+  builtin_define_with_int_value ("TARGET_OS_VISION", strcmp (os, "xros") == 0);
+  builtin_define_with_int_value ("TARGET_OS_SIMULATOR", simulator);
+  builtin_define_with_int_value ("TARGET_OS_MACCATALYST", catalyst);
+
+  /* Older SDKs and applications still use these names.  */
+  builtin_define_with_int_value ("TARGET_OS_EMBEDDED", !macos && !*env);
+  builtin_define_with_int_value ("TARGET_OS_NANO", watch);
+  builtin_define_with_int_value ("TARGET_IPHONE_SIMULATOR", simulator);
+  builtin_define_with_int_value ("TARGET_OS_UIKITFORMAC", catalyst);
+
+  builtin_define_with_int_value ("TARGET_OS_DRIVERKIT", 0);
+  builtin_define_with_int_value ("TARGET_OS_FIRMWARE", 0);
+  builtin_define_with_int_value ("TARGET_OS_LINUX", 0);
+  builtin_define_with_int_value ("TARGET_OS_UEFI", 0);
+  builtin_define_with_int_value ("TARGET_OS_UNIX", 0);
+  builtin_define_with_int_value ("TARGET_OS_WIN32", 0);
+  builtin_define_with_int_value ("TARGET_OS_WINDOWS", 0);
+}
+
 /* Define additional CPP flags for Darwin.   */
 
 #define builtin_define(TXT) cpp_define (pfile, TXT)
@@ -723,6 +768,9 @@ version_as_macro (const char *version, const char *option)
 void
 darwin_cpp_builtins (cpp_reader *pfile)
 {
+  if (darwin_define_target_os_macros)
+    darwin_define_os_macros ();
+
   builtin_define ("__MACH__");
   builtin_define ("__APPLE__");
 
@@ -885,6 +933,9 @@ darwin_objc_declare_class_definition (const char *name)
   snprintf (buf, len, "%s = 0", xname);
   symtab->finalize_toplevel_asm (build_string (strlen (buf), buf));
 }
+
+#undef TARGET_REGISTER_FEATURES
+#define TARGET_REGISTER_FEATURES darwin_register_features
 
 #undef  TARGET_HANDLE_C_OPTION
 #define TARGET_HANDLE_C_OPTION handle_c_option
