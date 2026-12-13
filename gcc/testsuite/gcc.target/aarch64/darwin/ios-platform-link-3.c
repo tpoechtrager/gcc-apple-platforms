@@ -9,6 +9,6 @@ int main (void)
   return 0;
 }
 
-/* { dg-message "-platform_version ios 13.0 0.0" "ios" { target *-*-* } 0 } */
+/* { dg-message "-platform_version ios 13.0 \[0-9\]+(\\.\[0-9\]+)*" "ios" { target *-*-* } 0 } */
 /* { dg-bogus "-platform_version macos" "macos" { target *-*-* } 0 } */
 /* { dg-excess-errors "" } */

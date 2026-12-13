@@ -45,6 +45,9 @@ static const struct darwin_driver_platform darwin_driver_platforms[] = {
 #undef DEF_DARWIN_PLATFORM
 };
 
+static const darwin_driver_platform *darwin_sysroot_platform;
+static const char *darwin_sysroot_platform_version;
+
 /* Return the platform that OPT_INDEX selects, or NULL if it is not the option
    of a platform.  */
 
@@ -338,6 +341,136 @@ maybe_get_sysroot_from_sdkroot ()
   return xstrndup (maybe_sysroot, strlen (maybe_sysroot));
 }
 
+/* Return the version of the SDK in the directory SYSROOT according to its name,
+   such as iPhoneOS11.4.sdk, or NULL, and set *SIMULATOR like
+   darwin_read_sdk_settings.  The SDKs of Xcode 9 and older, which are the ones
+   with 32-bit iOS, have no SDKSettings.json.  */
+
+static const char *
+darwin_sdk_version_from_name (const char *sysroot,
+			      const struct darwin_driver_platform **simulator)
+{
+  size_t len = strlen (sysroot);
+  while (len > 0 && IS_DIR_SEPARATOR (sysroot[len - 1]))
+    len--;
+  if (len < 4 || strncmp (sysroot + len - 4, ".sdk", 4) != 0)
+    return NULL;
+
+  char *path = xstrndup (sysroot, len - 4);
+  const char *name = lbasename (path);
+  const char *start = name + strcspn (name, "0123456789");
+  const char *version = NULL;
+  if (*start != '\0' && start[strspn (start, "0123456789.")] == '\0')
+    {
+      /* The result may be the argument.  */
+      version = validate_version_min (xstrdup (start), false);
+      for (const darwin_driver_platform &p : darwin_driver_platforms)
+	if (strcmp (p.environment, "simulator") == 0
+	    && strncasecmp (name, p.sdk, strlen (p.sdk)) == 0)
+	  *simulator = &p;
+    }
+  free (path);
+  return version;
+}
+
+/* Read the SDKSettings.json of the SDK in the directory SYSROOT.  Return the
+   "Version" of the SDK, or NULL if there is none, and set *SIMULATOR to the
+   simulator platform whose SDK it is according to the "CanonicalName", such as
+   iphonesimulator27.2, or to NULL.  Clang reads the version of the SDK from
+   the same file.  With CATALYST, the SDK is one of macOS, and the version
+   that Mac Catalyst has for it is the one that "VersionMap" maps it to.  */
+
+static const char *
+darwin_read_sdk_settings (const char *sysroot,
+			  const struct darwin_driver_platform **simulator,
+			  bool catalyst)
+{
+  *simulator = NULL;
+
+  char *path = concat (sysroot, "/SDKSettings.json", NULL);
+  FILE *file = fopen (path, "r");
+  free (path);
+  if (file == NULL)
+    return catalyst ? NULL : darwin_sdk_version_from_name (sysroot, simulator);
+
+  /* The file of an SDK is a few kilobytes up to some ten kilobytes.  */
+  char *buf = XNEWVEC (char, 1 << 20);
+  size_t len = fread (buf, 1, (1 << 20) - 1, file);
+  fclose (file);
+  buf[len] = '\0';
+
+  const char *name = strstr (buf, "\"CanonicalName\":\"");
+  if (name != NULL)
+    {
+      name += strlen ("\"CanonicalName\":\"");
+      for (const darwin_driver_platform &p : darwin_driver_platforms)
+	if (strcmp (p.environment, "simulator") == 0
+	    && startswith (name, p.sdk))
+	  *simulator = &p;
+    }
+
+  const char *version = NULL;
+  const char *key = "\"Version\":\"";
+  const char *start = strstr (buf, key);
+  if (start != NULL)
+    {
+      start += strlen (key);
+      size_t version_len = strspn (start, "0123456789.");
+      if (version_len > 0 && start[version_len] == '"')
+	{
+	  char *copy = xstrndup (start, version_len);
+	  if (catalyst)
+	    {
+	      /* "macOS_iOSMac":{"15.0":"18.0",...}  */
+	      const char *map = strstr (buf, "\"macOS_iOSMac\":{");
+	      char *key_str = concat ("\"", copy, "\":\"", NULL);
+	      const char *mapped = map ? strstr (map, key_str) : NULL;
+	      if (mapped != NULL)
+		{
+		  mapped += strlen (key_str);
+		  size_t mapped_len = strspn (mapped, "0123456789.");
+		  if (mapped_len > 0 && mapped[mapped_len] == '"')
+		    {
+		      free (copy);
+		      copy = xstrndup (mapped, mapped_len);
+		    }
+		}
+	      free (key_str);
+	    }
+	  version = validate_version_min (copy, false);
+	  if (version == copy)
+	    copy = NULL;
+	  free (copy);
+	}
+    }
+  free (buf);
+  return version;
+}
+
+/* Apply SDK settings after the driver has resolved the configured sysroot.  */
+
+const char *
+darwin_sysroot_sdk_options (int argc, const char **argv)
+{
+  if (argc != 1 || !darwin_sysroot_platform)
+    return NULL;
+
+  const darwin_driver_platform *simulator;
+  const char *version
+    = darwin_read_sdk_settings (argv[0], &simulator,
+				strcmp (darwin_sysroot_platform->environment,
+					"macabi") == 0);
+  const char *options = "";
+  if (simulator && darwin_sysroot_platform->environment[0] == '\0'
+      && strcmp (simulator->os, darwin_sysroot_platform->os) == 0)
+    options = concat ("%<", darwin_sysroot_platform->option + 1, "=* ",
+		      simulator->option, "=", darwin_sysroot_platform_version,
+		      " ", NULL);
+  if (version)
+    return concat (options, "-target_sdk_version=", version, NULL);
+  return *options ? options : NULL;
+}
+
 /* Handle the deduction of m32/m64 from -arch flags and the interactions
    between them (i.e. try to warn a user who thinks that they have a driver
    that can produce multi-slice "FAT" outputs with more than one arch).
@@ -368,7 +501,12 @@ darwin_driver_init (unsigned int *decoded_options_count,
   const struct darwin_driver_platform *platform = NULL;
   bool seen_version_min = false;
   bool seen_sysroot_p = false;
+  const char *isysroot = NULL;
+  const char *sysroot = NULL;
   bool noexport_p = true;
+
+  /* The JIT runs the driver more than once in a process.  */
+  darwin_sysroot_platform = NULL;
 
   for (i = 1; i < *decoded_options_count; i++)
     {
@@ -476,8 +614,13 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  break;
 
 	case OPT__sysroot_:
+	  seen_sysroot_p = true;
+	  sysroot = (*decoded_options)[i].arg;
+	  break;
+
 	case OPT_isysroot:
 	  seen_sysroot_p = true;
+	  isysroot = (*decoded_options)[i].arg;
 	  break;
 
 	case OPT_Xlinker:
@@ -627,6 +770,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
 					 *decoded_options_count);
 	  generate_option (OPT__sysroot_, sdkroot, 1, CL_DRIVER,
 			   &(*decoded_options)[*decoded_options_count - 1]);
+	  sysroot = sdkroot;
 	}
     }
 
@@ -667,12 +811,45 @@ darwin_driver_init (unsigned int *decoded_options_count,
 
   if (platform)
     {
+      /* The linker records the version of the SDK next to the deployment
+	 target.  Like Clang, take it from the SDK.  Unlike Clang, the SDK of
+	 a simulator selects the simulator for the option of its device
+	 platform and for the environment variable.  The device platform cannot
+	 link against that SDK anyway, and the tools that link without the
+	 compiler options get the platform from SDKROOT.  */
+      const char *sdk_dir = isysroot ? isysroot : sysroot;
+      if (!sdk_dir)
+	{
+	  /* The driver resolves the configured sysroot later.  */
+	  darwin_sysroot_platform = platform;
+	  darwin_sysroot_platform_version = platform_vers_string;
+	}
+      const darwin_driver_platform *simulator = NULL;
+      const char *sdk_version
+	= sdk_dir ? darwin_read_sdk_settings (sdk_dir, &simulator,
+					      strcmp (platform->environment,
+						      "macabi") == 0)
+		  : NULL;
+      if (simulator && platform->environment[0] == '\0'
+	  && strcmp (simulator->os, platform->os) == 0)
+	platform = simulator;
+
       ++*decoded_options_count;
       *decoded_options = XRESIZEVEC (struct cl_decoded_option,
 				     *decoded_options,
 				     *decoded_options_count);
       generate_option (platform->opt_index, platform_vers_string, 1, CL_DRIVER,
 		       &(*decoded_options)[*decoded_options_count - 1]);
+
+      if (sdk_version != NULL)
+	{
+	  ++*decoded_options_count;
+	  *decoded_options = XRESIZEVEC (struct cl_decoded_option,
+					 *decoded_options,
+					 *decoded_options_count);
+	  generate_option (OPT_target_sdk_version_, sdk_version, 1, CL_DRIVER,
+			   &(*decoded_options)[*decoded_options_count - 1]);
+	}
     }
 
   /* We will need to know the macOS version we're trying to build for here

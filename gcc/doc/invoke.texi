@@ -26276,6 +26276,12 @@ variable @env{IPHONEOS_DEPLOYMENT_TARGET} selects iOS and its version, unless
 @env{MACOSX_DEPLOYMENT_TARGET} is also set.  The tools that link, for example
 libtool, may drop the compiler options, but keep the environment.
 
+The linker also gets the version of the SDK, which it records in the
+output next to the deployment target.  The compiler reads it from the file
+@file{SDKSettings.json} in the directory that @option{-isysroot},
+@option{--sysroot} or the environment variable @env{SDKROOT} names, as
+Clang does.  Without that file, the version is unknown (0.0).
+
 The option does not change the code generation.  The target must be
 @code{aarch64} Darwin, where the compiler generates code for the arm64 iOS
 devices.  The linker needs to support @option{-platform_version}.
@@ -26291,6 +26297,12 @@ configuration provides by default.
 Like @option{-mios-version-min}, but for the iOS Simulator.  The macros are
 the same as for the device, and the compiler also defines
 @code{__APPLE_EMBEDDED_SIMULATOR__}.
+
+If the SDK is one of the iOS Simulator, as @file{SDKSettings.json} says,
+@option{-mios-version-min} and @env{IPHONEOS_DEPLOYMENT_TARGET} select the
+simulator, too.  A program for the device cannot be linked with that SDK
+anyway, and this way a tool that links without the compiler options gets the
+platform from @env{SDKROOT}.
 
 @opindex mtvos-version-min
 @opindex mappletvos-version-min
