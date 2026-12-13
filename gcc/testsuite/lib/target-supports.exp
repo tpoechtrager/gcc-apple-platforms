@@ -4082,6 +4082,18 @@ proc check_effective_target_int16 { } {
     }]
 }
 
+# Return 1 if the compiler targets macOS and not another platform of
+# Darwin, 0 otherwise.  The triple does not tell: a cross compiler for
+# tvOS can be configured with a Darwin triple.
+
+proc check_effective_target_darwin_macos { } {
+    return [check_no_compiler_messages darwin_macos assembly {
+	#if !defined (TARGET_OS_OSX) || !TARGET_OS_OSX
+	#error "not macOS"
+	#endif
+    }]
+}
+
 # Return 1 if we're generating 64-bit code using default options, 0
 # otherwise.
 

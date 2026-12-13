@@ -2970,6 +2970,11 @@ Target supports @code{posix_memalign}.
 @item pow10
 Target provides @code{pow10} function.
 
+@item darwin_macos
+Target compiles for macOS, not for another platform of Darwin.  The
+configured triple of a cross compiler for iOS, tvOS, watchOS or visionOS can
+also be a Darwin triple.
+
 @item pthread
 Target can compile using @code{pthread.h} with no errors or warnings.
 
