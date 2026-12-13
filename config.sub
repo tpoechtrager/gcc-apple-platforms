@@ -127,6 +127,45 @@ $1
 EOF
 IFS=$saved_IFS
 
+# The port's Darwin configurations also serve Clang-style Apple targets.
+# Keep the original name in configure's target_alias for the driver defaults.
+apple_os=
+case $field1-$field2 in
+	aarch64-apple | arm64-apple | aarch64_32-apple | arm64_32-apple \
+	| arm-apple | armv6-apple | armv7-apple | armv7s-apple | armv7k-apple \
+	| x86_64-apple | i386-apple)
+		apple_os=${field3%%[!a-z]*} ;;
+esac
+case $apple_os in
+	macos | macosx | ios | tvos | watchos | xros | visionos)
+		apple_version=${field3#"$apple_os"}
+		case $apple_version in
+			*[!0-9.]* | .* | *. | *..* | *.*.*.*)
+				echo "Invalid version: $1" >&2
+				exit 1 ;;
+		esac
+		case $apple_os-$field4 in
+			*- | ios-simulator | tvos-simulator | ios-macabi \
+			| watchos-simulator | xros-simulator \
+			| visionos-simulator) ;;
+			*) echo "Invalid environment: $1" >&2
+			   exit 1 ;;
+		esac
+		case $1 in
+			*-*-*-*-* | *-)
+				echo Invalid configuration \`"$1"\' >&2
+				exit 1 ;;
+		esac
+		# Use the modern Darwin runtime configuration except on
+		# i386, which GCC supports only through Darwin 17.
+		case $field1 in
+			i386) field3=darwin17 ;;
+			*) field3=darwin25 ;;
+		esac
+		set -- "$field1-apple-$field3"
+		;;
+esac
+
 # Separate into logical components for further validation
 case $1 in
 	*-*-*-*-*)

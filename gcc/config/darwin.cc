@@ -3571,7 +3571,9 @@ darwin_file_start (void)
   /* This assumes that the version passed has been validated in the driver.  */
   unsigned maj, min, tiny;
   int count = sscanf (version, "%u.%u.%u", &maj, &min, &tiny);
-  if (count < 0)
+  /* Like Clang, omit the directive for an unversioned tvOS target.
+     The assembler rejects a zero major version.  */
+  if (count < 1 || !maj)
     return;
   if (count < 3)
     tiny = 0;

@@ -1,6 +1,7 @@
-# Ensure we have a suitable minimum OS version.
-
+# Only a Darwin triple needs a separate macOS minimum.
+ifneq ($(findstring -darwin,$(host_noncanonical)),)
 HOST_LIBGCC2_CFLAGS += -mmacosx-version-min=11.0
+endif
 
 LIB2_SIDITI_CONV_FUNCS = yes
 

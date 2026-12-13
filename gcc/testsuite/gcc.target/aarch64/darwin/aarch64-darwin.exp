@@ -42,6 +42,47 @@ dg-init
 dg-runtest [lsort [glob -nocomplain $srcdir/$subdir/*.\[cCS\]]] \
 	"" $DEFAULT_CFLAGS
 
+# Check the deployment target encoded in a configured platform triple.
+if { [runtest_file_p $runtests "configured-triple"] } {
+    set machine [remote_exec host "$GCC_UNDER_TEST -dumpmachine"]
+    set triple [string trim [lindex $machine 1]]
+    set checks {}
+    if { [regexp {^(aarch64|arm64)-apple-ios([0-9]+)(\.([0-9]+))?$} \
+	      $triple unused arch major dot minor] } {
+	scan $major %d major
+	if { $minor eq "" } {
+	    set minor 0
+	} else {
+	    scan $minor %d minor
+	}
+	set version [expr {$major * 10000 + $minor * 100}]
+	lappend checks "iOS default" "" IPHONE $version
+	lappend checks "iOS override" "-mtargetos=ios16.0" IPHONE 160000
+    } elseif { [regexp {^(aarch64|arm64)-apple-tvos$} $triple] } {
+	lappend checks "tvOS without version" "" TV 00000
+    }
+    set saved_env [array get env]
+    foreach name {MACOSX_DEPLOYMENT_TARGET IPHONEOS_DEPLOYMENT_TARGET
+		  TVOS_DEPLOYMENT_TARGET WATCHOS_DEPLOYMENT_TARGET
+		  XROS_DEPLOYMENT_TARGET SDKROOT} {
+	unset -nocomplain env($name)
+    }
+    foreach {label options os expected} $checks {
+	set test "configured $label"
+	set command "$GCC_UNDER_TEST $options -dM -E -x c /dev/null"
+	set result [remote_exec host $command]
+	set pattern "#define __ENVIRONMENT_${os}_OS_VERSION_MIN_REQUIRED__"
+	append pattern " ${expected}(\\n|\\r|$)"
+	if { [lindex $result 0] == 0
+	     && [regexp $pattern [lindex $result 1]] } {
+	    pass $test
+	} else {
+	    fail $test
+	}
+    }
+    array set env $saved_env
+}
+
 # Compare the configured SDK with the same SDK passed as an explicit sysroot.
 if { ([istarget aarch64_32-*-darwin*] || [istarget arm64_32-*-darwin*])
      && [runtest_file_p $runtests "watchos-platform-link-1.c"] } {

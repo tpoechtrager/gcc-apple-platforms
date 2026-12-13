@@ -844,9 +844,9 @@ darwin_driver_init (unsigned int *decoded_options_count,
      the platform when the command line names none.  This is needed for tools
      like libtool, that do not pass the compiler flags on to the link step.  A
      MACOSX_DEPLOYMENT_TARGET in the environment keeps the default macOS.  */
+  const char *macos_target = getenv ("MACOSX_DEPLOYMENT_TARGET");
   if (!platform && !seen_version_min)
     {
-      const char *macos_target = getenv ("MACOSX_DEPLOYMENT_TARGET");
       const char *env_target = NULL;
       if (!(macos_target && macos_target[0]))
 	for (const darwin_driver_platform &p : darwin_driver_platforms)
@@ -875,7 +875,36 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  }
     }
 
-#ifdef DARWIN_DEFAULT_PLATFORM_OS
+#ifdef DARWIN_CONFIGURED_TARGET
+  if (!platform && !seen_version_min && !(macos_target && macos_target[0]))
+    {
+      const darwin_driver_platform *configured_platform;
+      const char *configured = DARWIN_CONFIGURED_TARGET;
+      const char *configured_version
+	= darwin_parse_targetos (configured, &configured_platform);
+      if (configured_version
+	  && !(configured_platform
+	       && strcmp (configured_platform->os, "tvos") == 0
+	       && strcmp (configured_version, "0.0") == 0))
+	configured_version = validate_version_min (configured_version,
+						   !configured_platform);
+      if (configured_version)
+	{
+	  if (configured_platform)
+	    {
+	      platform = configured_platform;
+	      platform_vers_string = configured_version;
+	    }
+	  else
+	    {
+	      vers_string = configured_version;
+	      seen_version_min = true;
+	    }
+	}
+      else
+	error ("invalid configured Darwin target %qs", configured);
+    }
+#elif defined (DARWIN_DEFAULT_PLATFORM_OS)
   /* A target that exists only for one platform besides macOS, such as ARM,
      uses that platform when nothing else selects one.  The only watchOS
      architecture of 32 bits, -arch armv7k, selects watchOS.  */

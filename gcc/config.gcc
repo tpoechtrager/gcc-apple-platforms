@@ -840,6 +840,47 @@ case ${target} in
         exit 1
         ;;
   esac
+  # Keep the platform specified by the user after config.sub has mapped the
+  # Apple platform triple to a Darwin target.
+  case ${target_alias} in
+    *-apple-macos* | *-apple-ios* | *-apple-tvos* | *-apple-watchos* \
+    | *-apple-xros* | *-apple-visionos*)
+	configured_os=${target_alias#*-apple-}
+	os_name=`echo "$configured_os" | sed 's/[0-9-].*//'`
+	os_version=`echo "$configured_os" | sed 's/^[a-z]*//; s/-.*//'`
+	os_environment=${configured_os#*-}
+	if test "$os_environment" = "$configured_os"; then
+	  os_environment=""
+	fi
+	if test -z "$os_version"; then
+	  case $os_name:$os_environment in
+	    macos:* | macosx:*) os_version=10.4 ;;
+	    ios:macabi) os_version=13.1 ;;
+	    ios:*)
+	      case $target in
+		aarch64-*) os_version=7.0 ;;
+		armv6-*) os_version=4.2 ;;
+		arm*-*) os_version=6.0 ;;
+		*) os_version=5.0 ;;
+	      esac ;;
+	    tvos:*) os_version=0.0 ;;
+	    watchos:*) os_version=2.0 ;;
+	    xros:* | visionos:*) os_version=1.0 ;;
+	  esac
+	fi
+	# Clang infers the simulator for Intel mobile targets.
+	case $target:$os_name:$os_environment in
+	  i?86-*:*: | x86_64-*:*:)
+	    case $os_name in
+	      ios | tvos | watchos | xros | visionos)
+		os_environment=simulator ;;
+	    esac ;;
+	esac
+	configured_os=$os_name$os_version${os_environment:+-$os_environment}
+	tm_defines="$tm_defines DARWIN_CONFIGURED_TARGET=\\\"$configured_os\\\""
+	;;
+  esac
+
   tm_defines="$tm_defines DEF_MIN_OSX_VERSION=\\\"${macos_maj}.${macos_min}\\\""
   tm_defines="$tm_defines DEF_LD64=\\\"${def_ld64}\\\""
   tm_file="${tm_file} ${cpu_type}/darwin.h"
@@ -1507,8 +1548,12 @@ arm*-*-darwin*)
 		;;
 	  *)
 		# The oldest device with armv7 is the iPhone 3GS, a Cortex-A8.
-		with_arch=${with_arch:-armv7-a+simd}
-		with_tune=${with_tune:-cortex-a8}
+		case ${target_alias} in
+		  armv7s-apple-ios*) with_cpu=${with_cpu:-swift} ;;
+		  *)
+		    with_arch=${with_arch:-armv7-a+simd}
+		    with_tune=${with_tune:-cortex-a8} ;;
+		esac
 		with_mode=${with_mode:-thumb}
 		;;
 	esac

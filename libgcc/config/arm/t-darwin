@@ -1,6 +1,7 @@
 # The oldest iOS that GCC's libgcc supports.  This overrides the macOS
 # minimum that config.host selects for darwin13.  The last iOS for armv6 is
 # 4.2.1.  armv7k is for watchOS, which starts with 2.0.
+ifneq ($(findstring -darwin,$(host_noncanonical)),)
 ifneq ($(filter armv6%,$(host_noncanonical)),)
 DARWIN_MIN_LIB_VERSION = -miphoneos-version-min=4.2
 DARWIN_MIN_CRT_VERSION = -miphoneos-version-min=4.2
@@ -10,6 +11,7 @@ DARWIN_MIN_CRT_VERSION = -mwatchos-version-min=2.0
 else
 DARWIN_MIN_LIB_VERSION = -miphoneos-version-min=6.0
 DARWIN_MIN_CRT_VERSION = -miphoneos-version-min=6.0
+endif
 endif
 
 # The processors of these systems have no divide instruction, and the

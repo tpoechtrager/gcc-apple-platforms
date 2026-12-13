@@ -245,6 +245,14 @@ case ${host} in
       echo "Warning: libgcc configured to support macOS 10.5" 1>&2
       ;;
   esac
+  # A platform triple already sets the deployment target in the driver.
+  # A macOS minimum would override it even when building for another OS.
+  case ${host_alias} in
+    *-apple-macos* | *-apple-ios* | *-apple-tvos* | *-apple-watchos* \
+    | *-apple-xros* | *-apple-visionos*)
+      tmake_file=${tmake_file#t-darwin-min-* }
+      ;;
+  esac
   # We are not using libtool to build the libs here, so we need to replicate
   # a little of the logic around setting Darwin rpaths.  Setting an explicit
   # yes or no is honoured, otherwise we choose a suitable default.
