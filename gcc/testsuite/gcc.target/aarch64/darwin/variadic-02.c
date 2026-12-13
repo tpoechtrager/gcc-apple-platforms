@@ -3,7 +3,9 @@
 /* we need this for __int128.  */
 /* { dg-options "-std=gnu99 " } */
 /* We use the sections anchors to make the code easier to match.  */
-/* { dg-additional-options " -O2 -fsection-anchors " } */
+/* The order of the loads depends on the scheduler model, which differs
+   for the default CPU of each platform (apple-a7 for tvOS), so pick one.  */
+/* { dg-additional-options " -O2 -fsection-anchors -mtune=apple-m1 " } */
 /* { dg-final { check-function-bodies "**" "" "" { target lp64 } } } */
 
 #include <stdarg.h>
