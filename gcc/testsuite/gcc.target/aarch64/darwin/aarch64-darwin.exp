@@ -20,14 +20,16 @@
 
 # GCC testsuite that uses the `dg.exp' driver.
 
-# Exit immediately if this isn't aarch64-darwin.
+# Load support procs.
+load_lib gcc-dg.exp
 
-if { ![istarget aarch64*-*-darwin*] && ![istarget arm64_32-*-darwin*] } then {
+# Exit immediately if this isn't aarch64-darwin.
+if { ![darwin_istarget aarch64*] && ![darwin_istarget arm64_32] } then {
   return
 }
 
-# Load support procs.
-load_lib gcc-dg.exp
+# Let the *-*-darwin* of the tests match a Clang-style triple too.
+darwin_use_darwin_target_triplet
 
 # If a testcase doesn't have special options, use these.
 global DEFAULT_CFLAGS
@@ -90,7 +92,7 @@ if { [runtest_file_p $runtests "configured-triple"] } {
 }
 
 # Compare the configured SDK with the same SDK passed as an explicit sysroot.
-if { ([istarget aarch64*-*-darwin*] || [istarget arm64_32-*-darwin*])
+if { ([darwin_istarget aarch64*] || [darwin_istarget arm64_32])
      && [runtest_file_p $runtests "watchos-platform-link-1.c"] } {
     set test "configured simulator SDK version"
     set saved_sdkroot [array get env SDKROOT]
@@ -125,3 +127,5 @@ if { ([istarget aarch64*-*-darwin*] || [istarget arm64_32-*-darwin*])
 
 # All done.
 dg-finish
+
+darwin_restore_target_triplet

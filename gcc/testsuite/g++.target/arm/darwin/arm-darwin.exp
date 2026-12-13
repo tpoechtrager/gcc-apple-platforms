@@ -20,14 +20,16 @@
 
 # GCC testsuite that uses the `dg.exp' driver.
 
-# Exit immediately if this isn't arm-darwin.
+# Load support procs.
+load_lib g++-dg.exp
 
-if { ![istarget arm*-*-darwin*] } then {
+# Exit immediately if this isn't arm-darwin.
+if { ![darwin_istarget arm*] } then {
   return
 }
 
-# Load support procs.
-load_lib g++-dg.exp
+# Let the *-*-darwin* of the tests match a Clang-style triple too.
+darwin_use_darwin_target_triplet
 
 # If a testcase doesn't have special options, use these.
 global DEFAULT_CXXFLAGS
@@ -49,7 +51,7 @@ if { ![string match "*emu*" [target_info name]] } {
 
 # The tests of the shared runtime libraries for armv6 need the libraries of
 # that target.
-if { ![istarget armv6*-*-darwin*] || [string match "*emu*" [target_info name]] } {
+if { ![darwin_istarget armv6*] || [string match "*emu*" [target_info name]] } {
     set tests [lsearch -all -inline -not -glob $tests "*/armv6-shared-*"]
 }
 
@@ -58,3 +60,5 @@ dg-runtest $tests "" $DEFAULT_CXXFLAGS
 
 # All done.
 dg-finish
+
+darwin_restore_target_triplet

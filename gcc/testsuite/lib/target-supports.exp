@@ -4082,6 +4082,37 @@ proc check_effective_target_int16 { } {
     }]
 }
 
+# Return 1 if the target triple is ARCH-*-darwin* or the Clang-style
+# Apple triple ARCH-apple-*, such as aarch64-apple-tvos.  ARCH is a
+# glob pattern.  A cross compiler for iOS, tvOS, watchOS or visionOS
+# can be configured with either form.
+
+proc darwin_istarget { arch } {
+    return [expr { [istarget "$arch-*-darwin*"]
+		   || [istarget "$arch-apple-*"] }]
+}
+
+# The directives of the Darwin tests name the target as *-*-darwin*,
+# and so do the procs of the support libraries.  For a Clang-style triple
+# ARCH-apple-OS, make them see ARCH-apple-darwin until
+# darwin_restore_target_triplet.  Darwin triples stay as they are.
+
+proc darwin_use_darwin_target_triplet { } {
+    global target_triplet saved_darwin_target_triplet
+
+    set saved_darwin_target_triplet $target_triplet
+    if { [istarget "*-apple-*"] && ![istarget "*-*-darwin*"] } {
+	regexp {^[^-]+} $target_triplet arch
+	set target_triplet "$arch-apple-darwin"
+    }
+}
+
+proc darwin_restore_target_triplet { } {
+    global target_triplet saved_darwin_target_triplet
+
+    set target_triplet $saved_darwin_target_triplet
+}
+
 # Return 1 if the compiler targets macOS and not another platform of
 # Darwin, 0 otherwise.  The triple does not tell: a cross compiler for
 # tvOS can be configured with a Darwin triple.

@@ -21,14 +21,16 @@
 
 # GCC testsuite that uses the `dg.exp' driver.
 
-# Exit immediately if this isn't aarch64-darwin.
+# Load support procs.
+load_lib g++-dg.exp
 
-if { ![istarget aarch64*-*-darwin*] } then {
+# Exit immediately if this isn't aarch64-darwin.
+if { ![darwin_istarget aarch64*] } then {
   return
 }
 
-# Load support procs.
-load_lib g++-dg.exp
+# Let the *-*-darwin* of the tests match a Clang-style triple too.
+darwin_use_darwin_target_triplet
 
 # If a testcase doesn't have special options, use these.
 global DEFAULT_CXXFLAGS
@@ -45,3 +47,5 @@ dg-runtest [lsort [glob -nocomplain $srcdir/$subdir/*.C]] \
 
 # All done.
 dg-finish
+
+darwin_restore_target_triplet
