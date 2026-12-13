@@ -693,12 +693,6 @@ version_as_macro (const char *version, const char *option)
   const char *version_macro;
   bool macos = darwin_platform == DARWIN_PLATFORM_MACOS;
 
-  /* Clang uses 0.0 when a tvOS triple does not specify a version.  */
-  if (!macos && darwin_platform_info
-      && strcmp (darwin_platform_info->os, "tvos") == 0
-      && strcmp (version, "0.0") == 0)
-    return "00000";
-
   version_array = parse_version (version);
   if (!version_array)
     goto fail;

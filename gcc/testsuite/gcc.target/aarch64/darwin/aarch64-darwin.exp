@@ -59,7 +59,13 @@ if { [runtest_file_p $runtests "configured-triple"] } {
 	lappend checks "iOS default" "" IPHONE $version
 	lappend checks "iOS override" "-mtargetos=ios16.0" IPHONE 160000
     } elseif { [regexp {^(aarch64|arm64)-apple-tvos$} $triple] } {
-	lappend checks "tvOS without version" "" TV 00000
+	lappend checks "tvOS default" "" TV 90000
+	lappend checks "tvOS override" "-mtargetos=tvos16.0" TV 160000
+    } elseif { [regexp {^(aarch64|arm64)-apple-tvos-simulator$} $triple] } {
+	# The first tvOS with Apple silicon simulators is 14.0.
+	lappend checks "tvOS simulator default" "" TV 140000
+	lappend checks "tvOS simulator override" "-mtargetos=tvos16.0-simulator" \
+	    TV 160000
     }
     set saved_env [array get env]
     foreach name {MACOSX_DEPLOYMENT_TARGET IPHONEOS_DEPLOYMENT_TARGET

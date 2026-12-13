@@ -863,7 +863,14 @@ case ${target} in
 		arm*-*) os_version=6.0 ;;
 		*) os_version=5.0 ;;
 	      esac ;;
-	    tvos:*) os_version=0.0 ;;
+	    tvos:*)
+	      # The first tvOS is 9.0.  The loader of an Apple silicon
+	      # simulator starts at 14.0, and the linker raises a lower
+	      # version to that.
+	      case $target:$os_environment in
+		aarch64-*:simulator) os_version=14.0 ;;
+		*) os_version=9.0 ;;
+	      esac ;;
 	    watchos:*) os_version=2.0 ;;
 	    xros:* | visionos:*) os_version=1.0 ;;
 	  esac

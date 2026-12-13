@@ -894,10 +894,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
       const char *configured = DARWIN_CONFIGURED_TARGET;
       const char *configured_version
 	= darwin_parse_targetos (configured, &configured_platform);
-      if (configured_version
-	  && !(configured_platform
-	       && strcmp (configured_platform->os, "tvos") == 0
-	       && strcmp (configured_version, "0.0") == 0))
+      if (configured_version)
 	configured_version = validate_version_min (configured_version,
 						   !configured_platform);
       if (configured_version)
