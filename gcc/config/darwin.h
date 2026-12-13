@@ -318,7 +318,6 @@ extern GTY(()) int darwin_ms_struct;
 /* The driver finds the version of the SDK for the platforms that have a
    platform option.  0.0 means that it is not known.  */
 #define DARWIN_SDK_VERSION "%{target_sdk_version=*:%*; :0.0}"
-#define DARWIN_WATCHOS_SDK_VERSION DARWIN_SDK_VERSION
 
 /* The platform options of the other platforms need the -platform_version
    option of ld64, there is no older spelling for the simulators.  */
@@ -330,7 +329,7 @@ extern GTY(()) int darwin_ms_struct;
      mtvos-simulator-version-min=*: -platform_version tvos-simulator %* " \
        DARWIN_SDK_VERSION "; \
      mwatchos-version-min=*: -platform_version watchos %* " \
-       DARWIN_WATCHOS_SDK_VERSION "; \
+       DARWIN_SDK_VERSION "; \
      mwatchos-simulator-version-min=*: " \
        "-platform_version watchos-simulator %* " DARWIN_SDK_VERSION "; \
      mios-macabi-version-min=*: -platform_version mac-catalyst %* " \
@@ -1399,6 +1398,10 @@ void add_framework_path (char *);
 
 #ifndef USED_FOR_TARGET
 extern void darwin_driver_init (unsigned int *,struct cl_decoded_option **);
+extern const char *darwin_sysroot_sdk_options (int, const char **);
+#define TARGET_OS_SPEC_FUNCTIONS \
+  { "darwin-sysroot-sdk-options", darwin_sysroot_sdk_options },
+#define TARGET_OS_DRIVER_SELF_SPEC "%:darwin-sysroot-sdk-options(%R/)"
 #define GCC_DRIVER_HOST_INITIALIZATION \
   darwin_driver_init (&decoded_options_count, &decoded_options)
 #endif

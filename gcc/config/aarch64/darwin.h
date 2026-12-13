@@ -123,13 +123,6 @@ along with GCC; see the file COPYING3.  If not see
   "%:version-compare(>= 26.0 mwatchos-version-min= -mcpu=apple-s6)" \
   "%:version-compare(< 26.0 mwatchos-version-min= -mcpu=%(VALUE))"
 
-extern const char *darwin_sysroot_sdk_version (int, const char **);
-#undef SUBTARGET_SPEC_FUNCTIONS
-#define SUBTARGET_SPEC_FUNCTIONS \
-  { "darwin-sysroot-sdk-version", darwin_sysroot_sdk_version },
-#undef DARWIN_WATCHOS_SDK_VERSION
-#define DARWIN_WATCHOS_SDK_VERSION \
-  "%{target_sdk_version=*:%*; isysroot*:0.0; :%:darwin-sysroot-sdk-version(%R/)}"
 #else
 #define DARWIN_WATCHOS_CPU "-mcpu=apple-s9"
 #endif

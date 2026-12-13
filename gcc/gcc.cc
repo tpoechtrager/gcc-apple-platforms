@@ -1831,6 +1831,9 @@ static const struct spec_function static_spec_functions[] =
 #ifdef EXTRA_SPEC_FUNCTIONS
   EXTRA_SPEC_FUNCTIONS
 #endif
+#ifdef TARGET_OS_SPEC_FUNCTIONS
+  TARGET_OS_SPEC_FUNCTIONS
+#endif
   { 0, 0 }
 };
 
@@ -8545,6 +8548,12 @@ driver::set_up_specs () const
   strcat (specs_file, "specs");
   if (access (specs_file, R_OK) == 0)
     read_specs (specs_file, true, false);
+
+#ifdef TARGET_OS_DRIVER_SELF_SPEC
+  /* OS defaults can depend on the resolved sysroot and affect target
+     defaults.  */
+  do_self_spec (TARGET_OS_DRIVER_SELF_SPEC);
+#endif
 
   /* Process any configure-time defaults specified for the command line
      options, via OPTION_DEFAULT_SPECS.  */

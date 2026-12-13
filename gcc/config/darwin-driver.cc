@@ -49,6 +49,9 @@ static const struct darwin_driver_platform darwin_driver_platforms[] = {
 #undef DEF_DARWIN_PLATFORM
 };
 
+static const darwin_driver_platform *darwin_sysroot_platform;
+static const char *darwin_sysroot_platform_version;
+
 /* Return the platform that OPT_INDEX selects, or NULL if it is not the option
    of a platform.  */
 
@@ -448,20 +451,29 @@ darwin_read_sdk_settings (const char *sysroot,
   return version;
 }
 
-#ifdef DARWIN_ARM64_32
-/* Read the SDK version after the driver has resolved the link sysroot.  */
+/* Apply SDK settings after the driver has resolved the configured sysroot.  */
 
 const char *
-darwin_sysroot_sdk_version (int argc, const char **argv)
+darwin_sysroot_sdk_options (int argc, const char **argv)
 {
-  if (argc != 1)
-    return "0.0";
+  if (argc != 1 || !darwin_sysroot_platform)
+    return NULL;
 
   const darwin_driver_platform *simulator;
-  const char *version = darwin_read_sdk_settings (argv[0], &simulator, false);
-  return version && !simulator ? version : "0.0";
+  const char *version
+    = darwin_read_sdk_settings (argv[0], &simulator,
+				strcmp (darwin_sysroot_platform->environment,
+					"macabi") == 0);
+  const char *options = "";
+  if (simulator && darwin_sysroot_platform->environment[0] == '\0'
+      && strcmp (simulator->os, darwin_sysroot_platform->os) == 0)
+    options = concat ("%<", darwin_sysroot_platform->option + 1, "=* ",
+		      simulator->option, "=", darwin_sysroot_platform_version,
+		      " ", NULL);
+  if (version)
+    return concat (options, "-target_sdk_version=", version, NULL);
+  return *options ? options : NULL;
 }
-#endif
 
 /* Handle the deduction of m32/m64 from -arch flags and the interactions
    between them (i.e. try to warn a user who thinks that they have a driver
@@ -937,6 +949,12 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	 link against that SDK anyway, and the tools that link without the
 	 compiler options get the platform from SDKROOT.  */
       const char *sdk_dir = isysroot ? isysroot : sysroot;
+      if (!sdk_dir)
+	{
+	  /* The driver resolves the configured sysroot later.  */
+	  darwin_sysroot_platform = platform;
+	  darwin_sysroot_platform_version = platform_vers_string;
+	}
       const darwin_driver_platform *simulator = NULL;
       const char *sdk_version
 	= sdk_dir ? darwin_read_sdk_settings (sdk_dir, &simulator,

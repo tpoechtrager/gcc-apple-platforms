@@ -84,9 +84,9 @@ if { [runtest_file_p $runtests "configured-triple"] } {
 }
 
 # Compare the configured SDK with the same SDK passed as an explicit sysroot.
-if { ([istarget aarch64_32-*-darwin*] || [istarget arm64_32-*-darwin*])
+if { ([istarget aarch64*-*-darwin*] || [istarget arm64_32-*-darwin*])
      && [runtest_file_p $runtests "watchos-platform-link-1.c"] } {
-    set test "arm64_32 configured watchOS SDK version"
+    set test "configured simulator SDK version"
     set saved_sdkroot [array get env SDKROOT]
     unset -nocomplain env(SDKROOT)
     set sysroot_result [remote_exec host "$GCC_UNDER_TEST -print-sysroot"]
@@ -97,8 +97,8 @@ if { ([istarget aarch64_32-*-darwin*] || [istarget arm64_32-*-darwin*])
 	unsupported $test
     } else {
 	set source "$srcdir/$subdir/watchos-platform-link-1.c"
-	set command "$GCC_UNDER_TEST -mwatchos-version-min=10.2 -### \"$source\""
-	set pattern {-platform_version watchos 10\.2 ([0-9.]+)}
+	set command "$GCC_UNDER_TEST -mwatchos-simulator-version-min=10.2 -### \"$source\""
+	set pattern {-platform_version watchos-simulator 10\.2 ([0-9.]+)}
 	set explicit [remote_exec host "$command -isysroot \"$sysroot\""]
 	set implicit [remote_exec host $command]
 	if { [lindex $explicit 0] != 0
