@@ -10,5 +10,5 @@ int main (void)
 }
 
 /* { dg-bogus "-no_compact_unwind" "no_compact_unwind" { target *-*-* } 0 } */
-/* { dg-message "-platform_version ios-simulator 15.0.0" "platform" { target *-*-* } 0 } */
+/* { dg-message "-platform_version ios-simulator 15\\.0 \[0-9\]+(\\.\[0-9\]+)*" "platform" { target *-*-* } 0 } */
 /* { dg-excess-errors "" } */
