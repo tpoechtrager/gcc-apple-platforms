@@ -2489,7 +2489,16 @@ write_type (tree type)
        candidates.  */
     {
       tree t = TYPE_MAIN_VARIANT (type);
-      if (TYPE_ATTRIBUTES (t) && !OVERLOAD_TYPE_P (t))
+      /* The "Advanced SIMD type" attribute of an arm_neon.h vector type
+	 gives its name on Darwin, so it must stay, as must the identity of
+	 the unqualified type for the substitutions.  */
+      if (TYPE_ATTRIBUTES (t) && !OVERLOAD_TYPE_P (t)
+#ifdef TARGET_MACHO
+	  && !(TARGET_MACHO
+	       && VECTOR_TYPE_P (t)
+	       && lookup_attribute ("Advanced SIMD type", TYPE_ATTRIBUTES (t)))
+#endif
+	  )
 	{
 	  tree attrs = NULL_TREE;
 	  if (tx_safe_fn_type_p (type))

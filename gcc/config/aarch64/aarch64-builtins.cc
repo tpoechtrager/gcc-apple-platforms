@@ -1107,6 +1107,14 @@ const char *
 aarch64_general_mangle_builtin_type (const_tree type)
 {
   const char *mangle;
+
+  /* Clang's arm_neon.h defines poly64_t as uint64_t, which is unsigned long
+     long on Darwin.  The generic mangling of __Poly64_t picks the first C
+     type of its mode, which is unsigned long on arm64.  */
+  if (TARGET_MACHO
+      && TYPE_MAIN_VARIANT (type) == aarch64_simd_types_trees[Poly64_t].itype)
+    return "y";
+
   /* Walk through all the AArch64 builtins types tables to filter out the
      incoming type.  */
   if ((mangle = aarch64_mangle_builtin_vector_type (type))
@@ -1210,6 +1218,43 @@ aarch64_simd_builtin_type (machine_mode mode,
   return type;
 }
 
+/* Return the mangled name of the Advanced SIMD vector type I (an index
+   into aarch64_simd_types) as Clang mangles it for Darwin: like a struct
+   called __simd64_<element> or __simd128_<element>, with the element names
+   of arm_neon.h (int8_t, poly8_t, float16_t and so on).  The AAPCS64 names
+   of the table are not used on Darwin, so that objects of GCC and Clang
+   agree on the symbols of functions that take or return these types.  */
+
+static const char *
+aarch64_darwin_simd_mangle (unsigned int i)
+{
+  const aarch64_simd_type_info &info = aarch64_simd_types[i];
+  machine_mode mode = info.mode;
+  machine_mode elt_mode = GET_MODE_INNER (mode);
+  unsigned int elt_bits = GET_MODE_BITSIZE (elt_mode).to_constant ();
+  char elt[16];
+
+  if (info.q & qualifier_modal_float)
+    snprintf (elt, sizeof elt, "mfloat8_t");
+  else if (info.q & qualifier_poly)
+    snprintf (elt, sizeof elt, "poly%u_t", elt_bits);
+  else if (elt_mode == BFmode)
+    snprintf (elt, sizeof elt, "bfloat16_t");
+  else if (FLOAT_MODE_P (elt_mode))
+    snprintf (elt, sizeof elt, "float%u_t", elt_bits);
+  else
+    snprintf (elt, sizeof elt, "%sint%u_t",
+	      (info.q & qualifier_unsigned) ? "u" : "", elt_bits);
+
+  char name[48];
+  snprintf (name, sizeof name, "__simd%u_%s",
+	    (unsigned int) GET_MODE_BITSIZE (mode).to_constant (), elt);
+  char mangled[64];
+  snprintf (mangled, sizeof mangled, "%u%s",
+	    (unsigned int) strlen (name), name);
+  return IDENTIFIER_POINTER (get_identifier (mangled));
+}
+
 static void
 aarch64_init_simd_builtin_types (void)
 {
@@ -1293,7 +1338,10 @@ aarch64_init_simd_builtin_types (void)
 	  type = build_distinct_type_copy (type);
 	  SET_TYPE_STRUCTURAL_EQUALITY (type);
 
-	  tree mangled_name = get_identifier (aarch64_simd_types[i].mangle);
+	  tree mangled_name
+	    = get_identifier (TARGET_MACHO
+			      ? aarch64_darwin_simd_mangle (i)
+			      : aarch64_simd_types[i].mangle);
 	  tree value = tree_cons (NULL_TREE, mangled_name, NULL_TREE);
 	  TYPE_ATTRIBUTES (type)
 	    = tree_cons (get_identifier ("Advanced SIMD type"), value,
