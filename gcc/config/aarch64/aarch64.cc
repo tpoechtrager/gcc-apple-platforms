@@ -34450,6 +34450,23 @@ aarch64_is_empty_record (const_tree type)
 #undef TARGET_EMPTY_RECORD_P
 #define TARGET_EMPTY_RECORD_P aarch64_is_empty_record
 
+/* Implement TARGET_CXX_CDTOR_RETURNS_THIS.  Clang returns THIS from
+   constructors and from the complete and base destructors on every Apple
+   arm64 target (arm64, arm64e and arm64_32), as it does on 32-bit ARM, and
+   a caller uses the result as THIS for the next member or base.  The
+   deleting destructor returns void.  Other aarch64 targets return nothing.
+   This overrides the definition of darwin.h, which is for -fapple-kext
+   only.  */
+
+static bool
+aarch64_cxx_cdtor_returns_this (void)
+{
+  return TARGET_MACHO;
+}
+
+#undef TARGET_CXX_CDTOR_RETURNS_THIS
+#define TARGET_CXX_CDTOR_RETURNS_THIS aarch64_cxx_cdtor_returns_this
+
 /* Implement TARGET_ALIGN_ANON_BITFIELD.  AAPCS64 says that an unnamed
    bit-field gives the structure the alignment of its type.  Clang does not
    do this on Darwin: struct { char a; long : 0; char b; } has size 9 and
