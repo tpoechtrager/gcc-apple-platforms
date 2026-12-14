@@ -24521,6 +24521,42 @@ aarch64_convert_to_type (tree type, tree expr)
   return NULL_TREE;
 }
 
+/* Implement TARGET_CXX_GET_COOKIE_SIZE.  Clang uses the ARM array cookie on
+   every Apple arm64 target: the element size and the element count, rounded
+   up to the alignment of the element type.  Other aarch64 targets use the
+   generic Itanium cookie.  */
+
+static tree
+aarch64_get_cookie_size (tree type)
+{
+  if (!TARGET_MACHO)
+    return default_cxx_get_cookie_size (type);
+
+  /* The cookie holds two size_t, which is 8 bytes on arm64_32.  */
+  tree size = size_binop (MULT_EXPR, size_in_bytes (sizetype), size_int (2));
+  tree align = size_int (TYPE_ALIGN_UNIT (type));
+  return tree_int_cst_lt (size, align) ? align : size;
+}
+
+/* Implement TARGET_CXX_COOKIE_HAS_SIZE.  The ARM cookie contains the element
+   size.  */
+
+static bool
+aarch64_cookie_has_size (void)
+{
+  return TARGET_MACHO;
+}
+
+/* Implement TARGET_CXX_COOKIE_AT_START.  Clang puts the element size and the
+   count at the start of the cookie.  The generic cookie keeps the count at its
+   end, which is the same place only when the cookie has two size_t.  */
+
+static bool
+aarch64_cookie_at_start (void)
+{
+  return TARGET_MACHO;
+}
+
 /* Implement TARGET_MANGLE_TYPE.  */
 
 static const char *
@@ -34697,6 +34733,15 @@ aarch64_libgcc_floating_mode_supported_p
 
 #undef TARGET_MANGLE_TYPE
 #define TARGET_MANGLE_TYPE aarch64_mangle_type
+
+#undef TARGET_CXX_GET_COOKIE_SIZE
+#define TARGET_CXX_GET_COOKIE_SIZE aarch64_get_cookie_size
+
+#undef TARGET_CXX_COOKIE_HAS_SIZE
+#define TARGET_CXX_COOKIE_HAS_SIZE aarch64_cookie_has_size
+
+#undef TARGET_CXX_COOKIE_AT_START
+#define TARGET_CXX_COOKIE_AT_START aarch64_cookie_at_start
 
 #undef TARGET_INVALID_CONVERSION
 #define TARGET_INVALID_CONVERSION aarch64_invalid_conversion
