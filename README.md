@@ -16,22 +16,23 @@ On top of that, this fork adds:
 - **arm64_32** of the Apple Watch Series 4 to 8: arm64 with 32-bit pointers, a mode that iains' arm64 backend does not have.
 - **arm64 calls and structure layouts as in Clang**, on macOS too. This changes the ABI towards iains' branch in a few cases, see [the differences](#differences-from-iains-branch-and-from-older-gcc).
 
-What's supported:
+What's supported, in C and C++:
 
-| Platform | arm64 | arm64_32 | armv7 | armv7s | armv7k | armv6 | x86_64 | i386 | Languages |
-|---|---|---|---|---|---|---|---|---|---|
-| macOS | ✅ |   |   |   |   |   | ✅ | ✅ | C, C++ |
-| iOS | ✅ |   | ✅ | ✅ |   | ✅ |   |   | C, C++, Fortran, Obj-C |
-| iOS Simulator | ✅ |   |   |   |   |   | ✅ |   | C, C++, Fortran |
-| tvOS | ✅ |   |   |   |   |   |   |   | C, C++ |
-| tvOS Simulator | ✅ |   |   |   |   |   | ✅ |   | C, C++ |
-| watchOS | ✅ | ✅ |   |   | ✅ |   |   |   | C, C++ |
-| watchOS Simulator | ✅ |   |   |   |   |   | ✅ |   | C, C++ |
-| visionOS | ✅ |   |   |   |   |   |   |   | C, C++ |
-| visionOS Simulator | ✅ |   |   |   |   |   | ✅ |   | C, C++ |
-| Mac Catalyst | ✅ |   |   |   |   |   | ✅ |   | C, C++ |
+| Platform | arm64 | arm64_32 | armv7 | armv7s | armv7k | armv6 | x86_64 | i386 |
+|---|---|---|---|---|---|---|---|---|
+| macOS | ✅ |   |   |   |   |   | ✅ | ✅ |
+| iOS | ✅ |   | ✅ | ✅ |   | ✅ |   |   |
+| iOS&nbsp;Simulator | ✅ |   |   |   |   |   | ✅ |   |
+| tvOS | ✅ |   |   |   |   |   |   |   |
+| tvOS&nbsp;Simulator | ✅ |   |   |   |   |   | ✅ |   |
+| watchOS | ✅ | ✅ |   |   | ✅ |   |   |   |
+| watchOS&nbsp;Simulator | ✅ |   |   |   |   |   | ✅ |   |
+| visionOS | ✅ |   |   |   |   |   |   |   |
+| visionOS&nbsp;Simulator | ✅ |   |   |   |   |   | ✅ |   |
+| Mac&nbsp;Catalyst | ✅ |   |   |   |   |   | ✅ |   |
 
-Fortran and Obj-C may also work on the other platforms, but they were not tested there.
+Fortran was also tested for iOS and the iOS Simulator, and Obj-C for iOS.  
+They may work on the other platforms too.
 
 Not every combination of OS and hardware architecture has been tested on real hardware.  
 See the [detailed status](#status) below for how the testing was done.
