@@ -1,0 +1,73 @@
+# Board for GCC's testsuite: GCC compiles and links for armv7 iOS, the program runs
+# in the Unicorn based loader of the emulator (emu-run, see EMU_RUN).
+#
+#   make check-gcc RUNTESTFLAGS="--target_board=macho-emu execute.exp"
+#
+# with DEJAGNU=<this directory>/dejagnu/global.exp in the environment.
+# Environment:
+#   EMU_RUNTIME  the directory with crt1.o, libc.a and libhelpers.a
+#                        (default: build/macho-runtime/<arch> of the emulator)
+#   EMU_RUN      the loader (default: emu-run)
+#   EMU_RUN_OPTIONS    options for emu-run (default: --timeout 10)
+
+load_generic_config "unix"
+process_multilib_options ""
+
+set emu_dir [file dirname [file dirname [file dirname [file dirname [file normalize [info script]]]]]]
+if { [info exists env(EMU_RUNTIME)] } {
+    set rt $env(EMU_RUNTIME)
+} else {
+    set rt [file join $emu_dir build macho-runtime [expr { [info exists env(EMU_ARCH)] ? $env(EMU_ARCH) : "armv6" }]]
+}
+if { [info exists env(EMU_RUN_OPTIONS)] } {
+    set run_options $env(EMU_RUN_OPTIONS)
+} else {
+    set run_options "--timeout 10"
+}
+
+# The programs run on this machine, not on a remote board. set_board_info does
+# not replace a value that is set already, so unset it first.
+unset_board_info isremote
+set_board_info isremote 0
+unset_board_info remotedir
+
+# unix_load runs "<exec_shell> <program> <args>".
+# EMU_RUN is the loader (default emu-run); a relative path is relative to macho-emu.
+set emu_run emu-run
+if { [info exists env(EMU_RUN)] } {
+    set emu_run $env(EMU_RUN)
+}
+if { [file pathtype $emu_run] == "relative" } {
+    set emu_run [file join $emu_dir $emu_run]
+}
+set_board_info exec_shell "$emu_run $run_options"
+
+# Static link without libSystem and libgcc: the compiler does not add start files
+# or libraries, the emulator's runtime does.
+# -fPIE (target pie) makes the driver link a PIE image, which the emulator does not load.
+set_board_info ldflags "-static -nostdlib -Wl,-no_pie [file join $rt crt1.o]"
+# EMU_HELPERS replaces libhelpers.a, for example with the libgcc.a of the build tree.
+if { [info exists env(EMU_HELPERS)] } {
+    set helpers $env(EMU_HELPERS)
+} else {
+    set helpers [file join $rt libhelpers.a]
+}
+set libs "[file join $rt libc.a] $helpers"
+# EMU_HEAPT is the libheapt_w.a of the GCC under test (trampolines of nested functions).
+if { [info exists env(EMU_HEAPT)] } {
+    set libs "$env(EMU_HEAPT) $libs"
+}
+set_board_info libs $libs
+
+# What the target can do.
+# Only a GCC with the table of trampolines in libgcc (EMU_HEAPT) has them.
+if { ![info exists env(EMU_HEAPT)] } {
+    set_board_info gcc,no_trampolines 1
+}
+# The emulator delivers no signals (division by zero gives 0 in libgcc, as with the divide instruction
+# of later processors); tests that expect SIGFPE or SIGSEGV are not run, as in run-torture.py.
+set_board_info gcc,signal_suppress 1
+set_board_info gdb,nosignals 1
+set_board_info gcc,timeout 120
+set_board_info needs_status_wrapper 0
+set_board_info gcc,stack_size 4000000

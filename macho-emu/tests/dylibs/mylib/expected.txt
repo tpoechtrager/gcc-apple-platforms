@@ -1,0 +1,7 @@
+mylib init
+program init
+weak 2 2
+tls 101 103
+caught from the library
+call 41
+images 1 main 1 mylib 1 libstdc++ 1

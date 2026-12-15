@@ -1,0 +1,324 @@
+#!/usr/bin/env bash
+# Self test of the emulator: every program of selftest/ in ARM and Thumb mode must end
+# the way the table says. Run: selftest.sh [-v]
+. "$(dirname "$0")/../env.sh"
+# EMU_RUN is the loader to test (default emu-run); a relative path is relative to the directory of
+# macho-emu.
+EMU_RUN=${EMU_RUN:-emu-run}; case $EMU_RUN in /*) ;; *) EMU_RUN=$B/$EMU_RUN;; esac
+# EMU_NATIVE=1 runs the programs with emu-run --native.
+NATIVE_OPT=; NSUF=; [ "${EMU_NATIVE:-0}" = 1 ] && { NATIVE_OPT=--native; NSUF=-native; }   # NSUF only names the output directory
+OUT=${SELFTEST_OUT:-$TMPDIR/selftest-$EMU_ARCH$NSUF}; mkdir -p "$OUT"
+# EMU_PREBUILT=1: the test programs in $OUT were built on another host (a Linux run of this script, copied over, for
+# example to a Mac, where there are no SDKs and no ld64). Nothing is compiled or linked; every build command is a no-op.
+CLANG_REF=$B/tests/clang-ref; LINK_STATIC=$B/tests/link-static
+if [ "${EMU_PREBUILT:-0}" = 1 ]; then CLANG_REF=true; LINK_STATIC=true; LD=true; fi
+# Without an SDK nothing can be built; env.sh has already said which one is missing.
+if [ "${EMU_PREBUILT:-0}" != 1 ] && [ ! -d "$SDK" ]; then
+  echo "selftest: $EMU_ARCH skipped, no SDK"
+  exit 0
+fi
+# id source expected-exit-codes (space separated alternatives) [-- loader options]
+# 116~0: should fault, but Unicorn does not (known limit, reported, not a failure)
+TABLE='
+wrong wrong 1
+exit0 exit0 0
+exit3 exit3 3
+retmain retmain 5
+abort abort 134
+undef undef 111
+nullread nullread 112
+nullwrite nullwrite 113
+jump0 jump0 114
+writetext writetext 115
+loop loop 117 -- --timeout 1
+stackoverflow stackoverflow 112 113
+guards guards 112
+vfp vfp 0
+unaligned unaligned 0
+ldrd ldrd 116~0
+ldm ldm 116~0
+vldm vldm 116~0
+ldrd+align ldrd 116 -- --check-align
+ldm+align ldm 116 -- --check-align
+vldm+align vldm 116 -- --check-align
+strd+align strd 116 -- --check-align
+stm+align stm 116 -- --check-align
+vstm+align vstm 116 -- --check-align
+ldrexd+align ldrexd 116 -- --check-align
+aligned-multi+align aligned-multi 0 -- --check-align
+hint+align hint 116 -- --check-align
+hint-store+align hint-store 116 -- --check-align
+hint-ok+align hint-ok 0 -- --check-align
+hint-ok hint-ok 0
+unaligned+align unaligned 0 -- --check-align
+bkpt bkpt 121
+print print 0
+vm vm 0
+'
+if [ $EMU_ARCH = armv6 ]; then
+  TABLE=$(echo "$TABLE" | grep -vE '^(hint|aligned-multi)')
+  for i in movw ubfx dmb sdiv neon rbit mls; do TABLE="$TABLE
+v7-$i v7-$i 111"; done
+  TABLE="$TABLE
+v6-ok v6-ok 0"
+fi
+if [ $EMU_ARCH = armv7k ]; then
+  # Cortex-A7: integer divide, 16 byte aligned stack, DWARF unwinding (forced unwind with cleanups).
+  TABLE="$TABLE
+idiv idiv 0
+stack16 stack16 0
+unwind unwind 0"
+fi
+if [ $EMU_ARCH = arm64 ] || [ $EMU_ARCH = arm64_32 ]; then
+  # arm64, arm64_32 (Darwin): one mode, no Thumb. The same exit codes as for 32-bit ARM, where they apply.
+  TABLE='
+exit0 exit0 0
+exit3 exit3 3
+retmain retmain 5
+abort abort 134
+undef a64-undef 111
+bkpt a64-bkpt 121
+nullread nullread 112
+nullwrite nullwrite 113
+jump0 jump0 114
+writetext writetext 115
+loop loop 117 -- --timeout 1
+stackoverflow stackoverflow 112 113
+guards guards 112
+print print 0
+vm a64-vm 0
+vfp a64-fp 0
+neon a64-neon 0
+sp a64-sp 0
+setjmp a64-setjmp 0
+varargs a64-varargs 0
+unaligned a64-unaligned 0
+exclusive a64-exclusive 116
+exclusive+align a64-exclusive 116 -- --check-align
+ldar a64-ldar 116~0
+ldar+align a64-ldar 116 -- --check-align
+unaligned+align a64-unaligned 0 -- --check-align
+sp+align a64-sp 0 -- --check-align
+'
+fi
+if [ $EMU_ARCH = arm64_32 ]; then
+  # ILP32 on AArch64: the checks that only apply to 4 byte pointers.
+  TABLE="$TABLE
+ilp32 a32-ilp32 0
+highfetch a32-highfetch 0
+tls a32-tls 0"
+fi
+if [ $EMU_ARCH = x86_64 ]; then
+  # x86_64 (simulators and Mac Catalyst): one mode. 121 is a CPU exception that is no memory fault.
+  TABLE='
+exit0 exit0 0
+exit3 exit3 3
+retmain retmain 5
+abort abort 134
+undef x86-undef 111
+bkpt x86-bkpt 121
+div0 x86-div0 121
+nullread nullread 112
+nullwrite nullwrite 113
+jump0 jump0 114
+writetext writetext 115
+loop loop 117 -- --timeout 1
+stackoverflow stackoverflow 112 113
+guards guards 112
+print print 0
+vm x86-vm 0
+sse x86-sse 0
+int128 x86-int128 0
+setjmp a64-setjmp 0
+varargs a64-varargs 0
+fp a64-fp 0
+tls x86-tls 0
+spawn-self spawn-self 113
+movaps x86-movaps 121~0 112
+'
+  if [ -n "$NATIVE_OPT" ]; then   # a fault is a signal: SIGSEGV is 112 for every kind of memory fault
+    TABLE=$(echo "$TABLE" | sed -E 's/^((nullwrite|jump0|writetext|spawn-self) [^ ]+) [0-9]+/\1 112/')
+  fi
+fi
+# Threads (the loader switches between the guest threads, see README).
+TABLE="$TABLE
+arc4random arc4random 0
+thr-mutex thr-mutex 0 -- --timeout 60
+thr-cond thr-cond 0 -- --timeout 60
+thr-barrier thr-barrier 0 -- --timeout 60
+thr-cas thr-cas 0 -- --timeout 60
+thr-excl thr-excl 0 -- --timeout 60
+thr-join thr-join 0 -- --timeout 60
+thr-tls thr-tls 0 -- --timeout 60
+thr-fp thr-fp 0 -- --timeout 60
+thr-deadlock thr-deadlock 122 -- --timeout 60
+thr-sleep thr-sleep 0 -- --timeout 60"
+# EMU_HOSTTESTS=1 adds the checks of the host interface (file information, errno values, process creation). They
+# are not part of the default run and need the Unicorn loader (no fork in --native).
+if [ "${EMU_HOSTTESTS:-0}" = 1 ] && [ -z "$NATIVE_OPT" ]; then
+  TABLE="$TABLE
+hostio hostio 0
+process process 0 -- --env INHERITED=guest"
+fi
+if [ $EMU_ARCH = x86_64 ]; then   # no ldxr: lock cmpxchg
+  TABLE=$(echo "$TABLE" | grep -v '^thr-excl ')
+  TABLE="$TABLE
+thr-lock x86-lock 0 -- --timeout 60"
+fi
+# --native on ARM: a fault is a signal, and SIGSEGV and SIGBUS are 112 (alignment faults are SIGBUS, and the
+# kernel does not fault where Unicorn is told to, so the table accepts what the CPU does)
+if [ -n "$NATIVE_OPT" ] && [ $EMU_ARCH != x86_64 ]; then
+  TABLE=$(echo "$TABLE" | sed -E 's/^((nullwrite|jump0|writetext) [^ ]+) [0-9]+/\1 112/; s/ 116~0/ 112 0/; s/ 116( |$)/ 112\1/')
+fi
+# --native has no threads
+[ -n "$NATIVE_OPT" ] && TABLE=$(echo "$TABLE" | grep -v '^thr-')
+fail=0; n=0
+MODES='-marm -mthumb'; [ $EMU_ARCH = armv6 ] && MODES=-marm
+[ $EMU_ARCH = arm64 ] || [ $EMU_ARCH = arm64_32 ] || [ $EMU_ARCH = x86_64 ] && MODES=none
+check() { # id mode
+  local id=$1 mode=$2 want opts line name src modeflags=$2
+  [ "$mode" = none ] && modeflags=
+  line=$(echo "$TABLE" | grep "^$id ")
+  name=$(echo "$line" | awk '{print $2}'); src=$B/tests/selftest/$name.c
+  want=${line#$id $name }; opts=
+  if [[ $want == *" -- "* ]]; then opts=${want#* -- }; want=${want%% -- *}; fi
+  local cflags=; [ "$name" = unwind ] && cflags=-fexceptions
+  "$CLANG_REF" -O2 $modeflags $cflags -c "$src" -o "$OUT/$id$mode.o" 2> "$OUT/$id$mode.cc.log" \
+    && "$LINK_STATIC" -o "$OUT/$id$mode" "$OUT/$id$mode.o" 2> "$OUT/$id$mode.ld.log"
+  if [ ! -x "$OUT/$id$mode" ]; then echo "FAIL $id $mode: does not build"; fail=$((fail+1)); return; fi
+  "$EMU_RUN" $NATIVE_OPT $opts "$OUT/$id$mode" arg1 > "$OUT/$id$mode.out" 2> "$OUT/$id$mode.err"
+  local rc=$? ok=0 w
+  for w in $want; do
+    if [[ $w == *~* ]]; then
+      [ "$rc" = "${w%~*}" ] && ok=1
+      if [ "$rc" = "${w#*~}" ]; then echo "limit $id $mode: not detected (Unicorn does not fault)"; ok=1; fi
+    else
+      [ "$rc" = "$w" ] && ok=1
+    fi
+  done
+  if [ $ok = 1 ] && [ $id = print ]; then
+    if ! diff -q "$OUT/print.host.out" "$OUT/$id$mode.out" >/dev/null; then ok=0; echo "  output differs:"; diff "$OUT/print.host.out" "$OUT/$id$mode.out" | head; fi
+  fi
+  n=$((n+1))
+  if [ $ok = 1 ]; then [ "$VERBOSE" = 1 ] && echo "ok   $id $mode (exit $rc): $(tail -1 "$OUT/$id$mode.err")"
+  else echo "FAIL $id $mode: exit $rc, expected $want: $(tail -1 "$OUT/$id$mode.err")"; fail=$((fail+1)); fi
+}
+[ "$1" = -v ] && VERBOSE=1
+# Reference output of print.c from the host compiler.
+${HOSTCC:-cc} -w -o "$OUT/print.host" "$B/tests/selftest/print.c" && env -i "$OUT/print.host" arg1 > "$OUT/print.host.out"
+for id in $(echo "$TABLE" | awk 'NF {print $1}'); do
+  for mode in $MODES; do check $id $mode; done
+done
+# Raw exit: atexit handlers do not run when main returns with crt1-raw.o.
+"$LINK_STATIC" --raw-exit -o "$OUT/print-raw" "$OUT/print${MODES%% *}.o" 2>/dev/null
+"$EMU_RUN" $NATIVE_OPT "$OUT/print-raw" arg1 | grep -q '^atexit$' && { echo "FAIL raw exit ran atexit handlers"; fail=$((fail+1)); }
+n=$((n+1))
+if [ $EMU_ARCH != armv6 ] && [ $EMU_ARCH != arm64 ] && [ $EMU_ARCH != arm64_32 ] && [ $EMU_ARCH != x86_64 ]; then
+# Thumb entry point, without the runtime.
+raw_link() { "$LD" -arch $EMU_ARCH -static -e start $EMU_LD_MIN $EMU_VER -o "$@" 2>&1 | grep -v "directory not found"; }
+"$CLANG_REF" -c "$B/tests/selftest/thumbentry.S" -o "$OUT/thumbentry.o" && raw_link "$OUT/thumbentry" "$OUT/thumbentry.o"
+"$EMU_RUN" $NATIVE_OPT "$OUT/thumbentry"; rc=$?; n=$((n+1))
+[ $rc = 42 ] || { echo "FAIL thumbentry: exit $rc, expected 42"; fail=$((fail+1)); }
+# A PIE image and a dyld linked image are refused.
+"$CLANG_REF" -c "$B/tests/selftest/thumbentry.S" -o "$OUT/pie.o"
+raw_link "$OUT/pie" -pie "$OUT/pie.o" >/dev/null 2>&1
+if [ -x "$OUT/pie" ]; then "$EMU_RUN" $NATIVE_OPT "$OUT/pie" 2>/dev/null; rc=$?; n=$((n+1))
+  [ $rc = 118 ] || { echo "FAIL pie: exit $rc, expected 118"; fail=$((fail+1)); }; fi
+fi
+if [ $EMU_ARCH = arm64_32 ] || [ $EMU_ARCH = x86_64 ]; then
+# A dyld-linked image (stubs, lazy and non-lazy pointers, bound by the loader to the C library image) and a
+# thread-local variable in one.
+TLS=a32-tls; [ $EMU_ARCH = x86_64 ] && TLS=x86-tls
+for name in print $TLS; do
+  "$CLANG_REF" -O2 -c "$B/tests/selftest/$name.c" -o "$OUT/dyn-$name.o" 2> "$OUT/dyn-$name.cc.log" \
+    && SDKROOT=$SDK "$LD" -arch $EMU_ARCH $EMU_LD_MIN $EMU_VERSION_MIN $EMU_LD_SDK -syslibroot "$SDK" -lSystem "$OUT/dyn-$name.o" \
+       -o "$OUT/dyn-$name" > "$OUT/dyn-$name.ld.log" 2>&1
+  n=$((n+1))
+  if [ ! -x "$OUT/dyn-$name" ]; then echo "FAIL dyn-$name: does not build"; fail=$((fail+1)); continue; fi
+  "$EMU_RUN" $NATIVE_OPT "$OUT/dyn-$name" arg1 > "$OUT/dyn-$name.out" 2> "$OUT/dyn-$name.err"; rc=$?
+  [ $rc = 0 ] || { echo "FAIL dyn-$name: exit $rc: $(tail -1 "$OUT/dyn-$name.err")"; fail=$((fail+1)); continue; }
+  if [ $name = print ] && ! diff -q "$OUT/print.host.out" "$OUT/dyn-$name.out" > /dev/null; then
+    echo "FAIL dyn-$name: output differs"; fail=$((fail+1))
+  fi
+done
+fi
+if [ $EMU_ARCH = x86_64 ]; then
+# A universal binary (armv7, arm64, x86_64; the exit code names the slice that ran): without options the
+# emulator takes the 32-bit ARM slice, --native the slice of the host, --arch the named one.
+[ "${EMU_PREBUILT:-0}" = 1 ] && LIPO=true
+for a in armv7 arm64 x86_64; do
+  env -u EMU_TARGET -u EMU_PLATFORM -u EMU_VERSION_MIN EMU_ARCH=$a "$CLANG_REF" -O2 -c "$B/tests/selftest/fatarch.c" \
+    -o "$OUT/fatarch-$a.o" 2> "$OUT/fatarch.cc.log" \
+    && env -u EMU_TARGET -u EMU_PLATFORM -u EMU_VERSION_MIN EMU_ARCH=$a "$LINK_STATIC" -o "$OUT/fatarch-$a" \
+    "$OUT/fatarch-$a.o" 2> "$OUT/fatarch.ld.log"
+done
+"$LIPO" -create "$OUT/fatarch-armv7" "$OUT/fatarch-arm64" "$OUT/fatarch-x86_64" -output "$OUT/fatarch" 2> "$OUT/fatarch.lipo.log"
+if [ -n "$NATIVE_OPT" ]; then FAT='-:64 x86_64:64 armv7s:118'
+else FAT='-:9 armv7:9 arm64:8 x86_64:64 armv7s:118'; fi
+for t in $FAT; do
+  a=${t%:*}; want=${t#*:}; opts=; [ $a != - ] && opts="--arch $a"
+  "$EMU_RUN" $NATIVE_OPT $opts "$OUT/fatarch" > /dev/null 2> "$OUT/fatarch.err"; rc=$?; n=$((n+1))
+  [ $rc = $want ] || { echo "FAIL fatarch ${opts:-(no --arch)}: exit $rc, expected $want: $(tail -1 "$OUT/fatarch.err")"; fail=$((fail+1)); }
+done
+fi
+case $EMU_ARCH in armv6|armv7|armv7s|armv7k)
+# A program linked by the Clang driver as for a device (PIE, libSystem; on armv6 crt1.o of the SDK and
+# LC_UNIXTHREAD), in ARM and Thumb mode. The loader binds its imports to the C library image.
+for mode in -marm -mthumb; do
+  out=$OUT/dyn-print$mode
+  "$CLANG_REF" -O2 $mode -fuse-ld="$LD" "$B/tests/selftest/print.c" -o "$out" > "$out.ld.log" 2>&1
+  n=$((n+1))
+  if [ ! -x "$out" ]; then echo "FAIL dyn-print $mode: does not build"; fail=$((fail+1)); continue; fi
+  "$EMU_RUN" $NATIVE_OPT "$out" arg1 > "$out.out" 2> "$out.err"; rc=$?
+  [ $rc = 0 ] || { echo "FAIL dyn-print $mode: exit $rc: $(tail -1 "$out.err")"; fail=$((fail+1)); continue; }
+  diff -q "$OUT/print.host.out" "$out.out" > /dev/null || { echo "FAIL dyn-print $mode: output differs"; fail=$((fail+1)); }
+done;;
+esac
+# A dylib of its own (Clang, ld64), found through @rpath = @loader_path: initializer, rebased pointers, bound
+# imports; and the loader's message when the dylib is missing.
+"$CLANG_REF" -O2 -dynamiclib -fuse-ld="$LD" -install_name @rpath/libselfdy.dylib "$B/tests/selftest/dylib-lib.c" \
+  -o "$OUT/libselfdy.dylib" > "$OUT/dylib.ld.log" 2>&1 \
+  && "$CLANG_REF" -O2 -fuse-ld="$LD" "$B/tests/selftest/dylib-main.c" -L"$OUT" -lselfdy -Wl,-rpath,@loader_path \
+  -o "$OUT/dylib-main" >> "$OUT/dylib.ld.log" 2>&1
+if [ $EMU_ARCH = arm64_32 ] && [ -x "$OUT/dylib-main" ] && [ "${EMU_PREBUILT:-0}" != 1 ]; then
+  # A universal dylib with an arm64 slice: an arm64_32 program loads the arm64_32 slice, as with dyld.
+  mv "$OUT/libselfdy.dylib" "$OUT/libselfdy-arm64_32.dylib"
+  env -u EMU_TARGET -u EMU_PLATFORM -u EMU_VERSION_MIN EMU_ARCH=arm64 "$CLANG_REF" -O2 -dynamiclib -fuse-ld="$LD" \
+    -install_name @rpath/libselfdy.dylib "$B/tests/selftest/dylib-lib.c" -o "$OUT/libselfdy-arm64.dylib" >> "$OUT/dylib.ld.log" 2>&1
+  "$LIPO" -create "$OUT/libselfdy-arm64.dylib" "$OUT/libselfdy-arm64_32.dylib" \
+    -output "$OUT/libselfdy.dylib" >> "$OUT/dylib.ld.log" 2>&1
+fi
+n=$((n+2))
+if [ ! -x "$OUT/dylib-main" ]; then echo "FAIL dylib: does not build"; fail=$((fail+2))
+else
+  "$EMU_RUN" $NATIVE_OPT "$OUT/dylib-main" > "$OUT/dylib.out" 2>&1; rc=$?
+  [ $rc = 0 ] || { echo "FAIL dylib: exit $rc: $(tail -1 "$OUT/dylib.out")"; fail=$((fail+1)); }
+  mkdir -p "$OUT/nodylib" && cp "$OUT/dylib-main" "$OUT/nodylib/"
+  "$EMU_RUN" $NATIVE_OPT "$OUT/nodylib/dylib-main" > "$OUT/dylib-missing.out" 2>&1; rc=$?
+  [ $rc = 118 ] && grep -q "libselfdy.dylib, which was not found" "$OUT/dylib-missing.out" \
+    || { echo "FAIL dylib missing: exit $rc, expected 118: $(tail -1 "$OUT/dylib-missing.out")"; fail=$((fail+1)); }
+fi
+# --trace=FILE: the system call log of a small program (Open, Write, Read, Unlink, an error, Exit), in the
+# Unicorn run and, with EMU_NATIVE=1, in the --native run. The lines must come in this order.
+tm=${MODES%% *}; [ "$tm" = none ] && tm=
+"$CLANG_REF" -O2 $tm -c "$B/tests/selftest/trace.c" -o "$OUT/trace.o" 2> "$OUT/trace.cc.log" \
+  && "$LINK_STATIC" -o "$OUT/trace" "$OUT/trace.o" 2> "$OUT/trace.ld.log"
+n=$((n+1)); rm -f "$OUT/trace.log"
+if [ ! -x "$OUT/trace" ]; then echo "FAIL trace: does not build"; fail=$((fail+1))
+else
+  "$EMU_RUN" $NATIVE_OPT --trace="$OUT/trace.log" "$OUT/trace" "$OUT/trace.tmp" > /dev/null 2> "$OUT/trace.err"; rc=$?
+  TRACE_LINES=('^\[1\] OpenWithErrno\("[^"]*"\.*, O_WRONLY\|O_CREAT\|O_TRUNC, 0600\) = [0-9]+$'
+    '^\[1\] Write\([0-9]+, 0x[0-9a-f]+, 6\) = 6$' '^\[1\] Close\([0-9]+\) = 0$'
+    '^\[1\] OpenWithErrno\("[^"]*"\.*, O_RDONLY, 0\) = [0-9]+$' '^\[1\] Read\([0-9]+, 0x[0-9a-f]+, 16\) = 6$'
+    '^\[1\] Unlink\("[^"]*"\.*\) = 0$' '^\[1\] OpenWithErrno\("/no/such/trace-file", O_RDONLY, 0\) = -1 ENOENT \(2\)$'
+    '^\[1\] Exit\(7\)$')
+  missing=; skip=0
+  for pat in "${TRACE_LINES[@]}"; do
+    ln=$(tail -n +$((skip+1)) "$OUT/trace.log" 2> /dev/null | grep -n -E -m1 -- "$pat" | cut -d: -f1)
+    [ -n "$ln" ] && skip=$((skip+ln)) || { missing=$pat; break; }
+  done
+  if [ $rc != 7 ]; then echo "FAIL trace: exit $rc, expected 7: $(tail -1 "$OUT/trace.err")"; fail=$((fail+1))
+  elif [ -n "$missing" ]; then echo "FAIL trace: no line (in this order) matches $missing, see $OUT/trace.log"; fail=$((fail+1)); fi
+fi
+echo "selftest: $n checks, $fail failed"
+[ $fail = 0 ]

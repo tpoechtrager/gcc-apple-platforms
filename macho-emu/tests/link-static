@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# link-static [--raw-exit] [--helpers=<lib>|none] -o <out> <objects and libraries...>
+# Links a static executable for EMU_ARCH with ld64: crt1.o, the objects, libc.a and
+# libhelpers.a. Extra ld options may be given. --raw-exit calls _exit when
+# main returns, without running atexit handlers. --helpers=<lib> uses another
+# helper library (for example libgcc.a) instead of libhelpers.a.
+. "$(dirname "$0")/../env.sh"
+crt=crt1.o; helpers=$RT/libhelpers.a; args=()
+for a in "$@"; do
+  case "$a" in
+    --raw-exit) crt=crt1-raw.o;;
+    --helpers=none) helpers=;;
+    --helpers=*) helpers=${a#--helpers=};;
+    *) args+=("$a");;
+  esac
+done
+[ -x "$LD" ] || { echo "link-static: no ld64 at '$LD'; run make rt" >&2; exit 2; }
+export SDKROOT=$SDK
+out=$("$LD" -arch "$EMU_ARCH" -static -e start $EMU_LD_MIN "${EMU_VERSION_MIN:-5.0}" $EMU_LD_SDK -syslibroot "$SDK" \
+  "$RT/$crt" "${args[@]}" "$RT/libc.a" $helpers 2>&1)
+rc=$?
+# ld64 warns about the missing default framework directory of the SDK; drop that.
+out=$(printf '%s\n' "$out" | grep -v "^ld: warning: directory not found for option '-F")
+[ -n "$out" ] && printf '%s\n' "$out" >&2
+exit $rc

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Stand-in for the GCC under test: takes GCC style command lines and runs Clang
+# for armv7-apple-ios and the emulator's linker. Used to try the DejaGnu board
+# without a GCC. Set GCC_UNDER_TEST to this script.
+B=$(cd "$(dirname "$0")" && pwd)
+cflags=(-Wno-error=unknown-argument -Wno-unknown-warning-option -Qunused-arguments -fno-common
+        -Wno-implicit-function-declaration -Wno-implicit-int -Wno-int-conversion
+        -Wno-incompatible-pointer-types -Wno-return-mismatch -Wno-deprecated-non-prototype)
+case "$*" in *--version*|*-dumpversion*|*-dumpmachine*|"-v") exec "$B/clang-ref" "$@";; esac
+compile=0 srcs=() objs=() out=a.out flags=()
+while [ $# -gt 0 ]; do
+  a=$1; shift
+  case "$a" in
+    -B*|-fno-diagnostics-show-caret|-fno-diagnostics-show-line-numbers|-fdiagnostics-plain-output|-fno-diagnostics-color|-lm|-static|-nostdlib) ;;
+    -Wl,*) ;;
+    */crt1.o|*/libc.a|*/libhelpers.a) ;;
+    -c|-S|-E) compile=1; flags+=("$a");;
+    -o) out=$1; shift;;
+    -x) flags+=(-x "$1"); shift;;
+    *.c|*.S|*.s|*.cc|*.C) srcs+=("$a");;
+    *.o|*.a) objs+=("$a");;
+    *) flags+=("$a");;
+  esac
+done
+if [ $compile = 1 ]; then
+  if [ "$out" != a.out ]; then flags+=(-o "$out"); fi
+  exec "$B/clang-ref" "${cflags[@]}" "${flags[@]}" "${srcs[@]}"
+fi
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/shim.XXXXXX")
+i=0
+for s in "${srcs[@]}"; do
+  i=$((i+1))
+  "$B/clang-ref" "${cflags[@]}" "${flags[@]}" -c "$s" -o "$tmp/$i.o" || { rm -rf "$tmp"; exit 1; }
+  objs+=("$tmp/$i.o")
+done
+"$B/link-static" -o "$out" "${objs[@]}"
+rc=$?
+rm -rf "$tmp"
+exit $rc

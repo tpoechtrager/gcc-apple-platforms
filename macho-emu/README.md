@@ -1,0 +1,396 @@
+# macho-emu
+
+macho-emu runs Mach-O command-line programs on Linux and [macOS](#running-on-macos). We use it to  
+test the Darwin port of GCC. If GCC miscompiles a loop on armv7, you can run the test case on  
+an x86_64 PC, compile it again with Clang and compare the results. You don't need an iPhone.
+
+[Unicorn](https://www.unicorn-engine.org/) emulates the CPU by default. On a Linux machine with a  
+compatible CPU, you can also [run the same binary natively](#native-mode).
+
+macho-emu has its own Mach-O loader and a small C library. The runtime implements enough of  
+libSystem to run Clang itself. It doesn't provide Apple frameworks such as UIKit.
+
+**Only run programs you trust.** A program can read and write your files and start host  
+programs with your privileges. This applies in both modes.
+
+## How it works
+
+```text
+ Mach-O program: thin or universal, static or dyld-linked
+ armv6, armv7, armv7s, armv7k, arm64, arm64_32, x86_64; iOS, watchOS, tvOS,
+ visionOS, their simulators, Mac Catalyst, macOS
+
+ $ emu-run [--arch A] [--cpu C] [--native] program [args]
+                                       │
+                                       ▼
+ ┌──────────────────────────── emu-run: loading ─────────────────────────────┐
+ │ 1. pick the slice of a universal binary (--arch, --cpu or the host)       │
+ │ 2. map the segments of the program                                        │
+ │ 3. dyld-linked: map libsystem (build/macho-runtime/<variant>/) and the    │
+ │    dylibs (@rpath, @loader_path, --lib-dir), each in the program's slice  │
+ │ 4. rebase and bind (opcodes or chained fixups), lazy imports up front;    │
+ │    an unresolved import stops here with exit 118                          │
+ │ 5. publish images, initializers, TLS and unwind info to the runtime       │
+ │ 6. stack with argv and envp (empty, plus --env); start in the startup     │
+ │    code of the runtime, which runs the initializers and calls main        │
+ └─────────────────┬───────────────────────────────────────┬─────────────────┘
+                   │ default                               │ --native
+                   ▼                                       ▼
+ ┌───────────── Unicorn ─────────────┐   ┌───────────── native ──────────────┐
+ │ CPU emulation, any host           │   │ Linux only, the host's own        │
+ │ (Linux or macOS), any guest       │   │ architecture: x86_64 on x86_64;   │
+ │ architecture above                │   │ arm64, arm64_32 and 32-bit ARM    │
+ │                                   │   │ on aarch64                        │
+ │ CPU models: 1176, a8, a15, a7,    │   │                                   │
+ │ max, haswell, ...; --check-align  │   │ a helper process (helper32,       │
+ │                                   │   │ helper64, helper-x86_64) maps     │
+ │ threads: up to 64 take turns,     │   │ the program from shared memfds    │
+ │ N instructions each (--slice);    │   │ and runs it on the host CPU;      │
+ │ never preempted inside the C      │   │ seccomp turns each system call    │
+ │ library; virtual clock, exit      │   │ into SIGSYS, the handler sends    │
+ │ 122 on deadlock                   │   │ the registers to the loader       │
+ │                                   │   │                                   │
+ │                                   │   │ no threads                        │
+ └─────────────────┬─────────────────┘   └─────────────────┬─────────────────┘
+                   │ svc, syscall                          │ SIGSYS
+                   └───────────────────┬───────────────────┘
+                                       ▼ Darwin system calls and Mach traps
+ ┌────────────────────────── emu-run: system calls ──────────────────────────┐
+ │ files: open, read, stat in the Darwin layout, Darwin errno values         │
+ │ processes: posix_spawn and exec; a Mach-O program runs through emu-run    │
+ │   again, a host program starts directly                                   │
+ │ memory: anonymous mmap, Mach vm_allocate; time; threads                   │
+ │ an unsupported call stops the program with exit 120                       │
+ └─────────────────────────────────────┬─────────────────────────────────────┘
+                                       ▼
+                              Linux or macOS host
+```
+
+## Run a first test on Linux
+
+Start in the directory containing this README. For this example, put an unpacked iPhoneOS SDK  
+with arm64 support in `sdks/`. A symlink such as `sdks/iPhoneOS27.3.sdk` works too.
+
+You'll need Bash with `wait -n`, Git, Make, CMake, Python 3, a C++14 compiler and a recent LLVM  
+release with `clang`, `clang++` and `llvm-ar` in `PATH`. With its own Unicorn build, the loader also  
+links against `libatomic`.
+
+On Debian and Ubuntu, install the build dependencies with
+
+```sh
+sudo apt update
+sudo apt install build-essential git cmake python3 clang llvm lld \
+  libxml2-dev uuid-dev zlib1g-dev
+```
+
+The first build downloads compiler-rt, libunwind, cctools-port and libtapi into `tmp/`, and Unicorn  
+if the system has none (see below).  
+Use a released Clang version since the build looks up the corresponding `llvmorg-<version>` tag.  
+The build skips cctools-port and libtapi if `xcrun -f ld` finds ld64 with TAPI support and the  
+architecture, as in OSXCross with the `stable` or `latest` flavor. lld does not work. Set  
+`LD64=<path>` to use a particular ld64.
+
+If `pkg-config` finds Unicorn 2.1 or newer (for example `pacman -S unicorn` or  
+`brew install unicorn`), the loader links it and does not build its own. Otherwise it builds  
+Unicorn 2.1.4 statically. `make UNICORN_SYSTEM=0 loader` builds 2.1.4 even with a system Unicorn.
+
+```sh
+make -j"$(getconf _NPROCESSORS_ONLN)" loader
+export EMU_ARCH=arm64
+src/macho-runtime/build.sh
+
+tests/clang-ref -O2 -c tests/selftest/print.c -o tmp/print.o
+tests/link-static -o tmp/print tmp/print.o
+./emu-run --env TEST=1 tmp/print hello
+```
+
+The first line should read `argc=2 argv1=hello env=TEST=1`. The last line, `atexit`, comes from  
+a handler that [print.c](tests/selftest/print.c) registers before it calls `printf`.
+
+To try your own test case, replace `tests/selftest/print.c` with your source file. To test GCC, replace  
+the compile command with your cross-compiler's `-c` command and keep the link step the same.  
+`tests/link-static` adds the startup code, `libc.a` and compiler-rt's builtins. To test GCC's  
+builtins as well, pass `--helpers=/path/to/libgcc.a` to `tests/link-static`.
+
+If you already have a Mach-O executable, run `./emu-run ./program [args...]`. The loader  
+reads the architecture from the executable. `EMU_ARCH` and `EMU_PLATFORM` tell the build and test  
+scripts what to compile.
+
+## Running on macOS
+
+With the Xcode Command Line Tools installed and `cmake` in your `PATH`, build the C++ loader  
+on the Mac. Without Unicorn from Homebrew, the first build downloads and compiles it.
+
+```sh
+make -j"$(getconf _NPROCESSORS_ONLN)" loader
+```
+
+You can now copy the statically linked `tmp/print` from the [Linux example](#run-a-first-test-on-linux)  
+to the same path on the Mac and run it without an iPhoneOS SDK.
+
+```sh
+./emu-run --env TEST=1 tmp/print hello
+```
+
+For dynamically linked programs, run `make rt` on Linux and copy `build/macho-runtime/` to the  
+same location on the Mac. On macOS, `make` skips the runtimes and native helpers. The loader  
+runs everything under Unicorn and rejects `--native` with exit status 2.
+
+To run the arm64 self-tests, run `EMU_RUN=emu-run EMU_ARCH=arm64 tests/selftest.sh` on Linux  
+first. Copy `tmp/selftest-arm64/` along with the runtime, keeping the executable bits. Then  
+run this on the Mac.
+
+```sh
+EMU_PREBUILT=1 EMU_RUN=emu-run EMU_ARCH=arm64 tests/selftest.sh -v
+```
+
+`EMU_PREBUILT=1` reuses the Mach-O binaries. You can ignore the SDK lookup warning in this mode.  
+The script still builds a local copy of `print.c` with `cc` to compare its output. If you also  
+copy `tmp/selftest-armv7/` and `tmp/selftest-x86_64/` and their runtimes, you can run all three  
+suites with `EMU_PREBUILT=1 make check`.
+
+## Pick an SDK
+
+[env.sh](env.sh) selects the newest SDK for the platform whose libSystem stub lists the requested  
+architecture. Set `EMU_SDK_DIR=<dir>` to search another directory. To pin an SDK, point it at a  
+directory containing just that SDK. Use `CLANG_DIR=<dir>` to select the LLVM bin directory.
+
+| `EMU_ARCH` | Default target | Example SDK | Default Unicorn CPU |
+|---|---|---|---|
+| `armv6` | iOS | `iPhoneOS4.2.sdk` | `1176` |
+| `armv7` (default) | iOS | `iPhoneOS11.4.sdk` | `a8` |
+| `armv7s` | iOS | `iPhoneOS11.4.sdk` | `a15` |
+| `armv7k` | watchOS | `WatchOS27.3.sdk` | `a7` |
+| `arm64_32` | watchOS | `WatchOS27.3.sdk` | `max` |
+| `arm64` | iOS and iPadOS | `iPhoneOS27.3.sdk` | `max` |
+| `x86_64` | iOS Simulator | `iPhoneSimulator27.2.sdk` | `haswell` |
+
+For armv6 you need an iPhoneOS SDK older than 6.0. For armv7 and armv7s use one older than 16.0.  
+`arm64_32` runs AArch64 instructions with 32-bit pointers. The loader keeps its mappings below 4 GB.
+
+On arm64 and x86_64, set `EMU_PLATFORM` to build for another platform. x86_64 supports the  
+simulators, Mac Catalyst and macOS. Both Mac targets use the MacOSX SDK.
+
+| Platform | Device | Simulator |
+|---|---|---|
+| iOS | `ios` | `ios-sim` |
+| tvOS | `tvos` | `tvos-sim` |
+| watchOS | `watchos` | `watchos-sim` |
+| visionOS | `xros` | `xros-sim` |
+| Mac Catalyst | `macabi` | |
+| macOS | `macos` | |
+
+To build and test the arm64 macOS runtime on Linux, run these commands in a subshell so the  
+settings don't carry over to the next test.
+
+```sh
+(
+  export EMU_ARCH=arm64 EMU_PLATFORM=macos
+  src/macho-runtime/build.sh && EMU_RUN=emu-run tests/selftest.sh -v
+)
+```
+
+## Build and test the emulator
+
+On Linux, `make` builds the C++ loader, the native helpers and every runtime with a matching SDK.  
+The helpers need `clang` and `ld.lld` in `PATH`. You can override them with `CC=<path>` and `LD=<path>`.
+
+| Command | What it builds |
+|---|---|
+| `make loader` | `build/loader/emu-run` and the symlinks `emu-run` and `emu-run-native`. Use `make CXX=clang++ loader` to build with Clang. |
+| `make helpers` | The three Linux helpers in `build/native-runner/`. |
+| `make rt` | Missing runtimes and those whose sources or `env.sh` changed. See `tmp/<variant>.log` for the compiler and linker commands. |
+| `make rt-all` | All available runtimes. Use this after switching SDKs or compilers. |
+| `make clean` | Removes `build/` and keeps the downloads and tools in `tmp/`. |
+
+On Linux with just one SDK, run the self-tests for your target directly.
+
+```sh
+EMU_RUN=emu-run EMU_ARCH=arm64 tests/selftest.sh -v
+```
+
+`make check` runs arm64, armv7 and x86_64 under Unicorn. On x86_64 Linux it also runs x86_64  
+natively, on aarch64 Linux arm64 and armv7 (armv7 needs a CPU with AArch32, such as the RK3399).  
+It builds the loader but leaves the runtimes and helpers alone. A target without an SDK is  
+skipped. On a Mac, use the [prebuilt tests](#running-on-macos).
+
+The tests deliberately crash some programs. [selftest.sh](tests/selftest.sh) checks their exit codes  
+and saves the executables, compiler and linker logs, stdout and stderr in `tmp/selftest-<arch>/`  
+(with a `-native` suffix for native runs). Use `SELFTEST_OUT=<dir>` to keep runs for different  
+platforms separate. To add a regression test, put the source in [tests/selftest/](tests/selftest/)  
+and add the expected status to the appropriate table in the script.
+
+## Dynamic linking
+
+For a dynamically linked program the loader maps `build/macho-runtime/<variant>/libsystem`  
+in place of Apple's libSystem. Clang builds this image against the SDK headers so the data  
+types and structure layouts match the target. You don't need the SDK to run the binary.
+
+For arm64 and x86_64, the loader checks `LC_BUILD_VERSION` for the platform. For example, an  
+arm64 macOS executable uses `arm64-macos/libsystem` if present. If the platform image is missing,  
+the loader falls back to `arm64/libsystem` or `x86_64/libsystem`. If a macOS symbol is missing,  
+check that you built the macOS runtime first.
+
+The loader follows the install name, expanding `@executable_path`, `@loader_path` and `@rpath`.  
+Use `--lib-dir` to supply extra search directories. You can try this with the arm64 self-test  
+that copies an executable away from its dylib.
+
+```sh
+./emu-run tmp/selftest-arm64/nodylib/dylib-main
+# exits with 118 because @rpath/libselfdy.dylib is missing
+./emu-run --lib-dir tmp/selftest-arm64 tmp/selftest-arm64/nodylib/dylib-main
+# exits with 0
+```
+
+The loader resolves even lazy imports before `main`. An `undefined symbol` error can therefore  
+come from a function you never call. Missing weak imports resolve to zero.
+
+For C++, link GCC's libstdc++ statically or supply `libstdc++.6.dylib` and its dependencies.  
+Clang's default libc++ is unsupported. Exceptions use SjLj on armv6, armv7 and armv7s, and  
+DWARF with LLVM's libunwind on armv7k, arm64 and arm64_32.
+
+### Universal binaries
+
+Without options, the loader runs the 32-bit ARM slice of a universal binary, then arm64,  
+arm64_32 and x86_64. `--cpu` prefers the slice of its CPU, `--native` the slice of the host.  
+`--arch NAME` runs exactly that slice and fails with status 118 if the file has none.
+
+Dylibs follow the program as with dyld: the slice of the same CPU type, and on 32-bit ARM the  
+best subtype the CPU runs (armv7s, then armv7, then armv6).
+
+## Debug a failing test
+
+Put loader options before the executable. Everything after it goes into the program's `argv`.
+
+| Option | Effect |
+|---|---|
+| `--timeout S` | Stop after S seconds of wall time (default 10, 0 disables the timeout). |
+| `--max-insns N` | Stop after N instructions. Useful for reproducing a loop at the same instruction. |
+| `--env NAME=value` | Add one variable to the program's initially empty environment. Repeat for more variables. |
+| `--lib-dir DIR` | Search DIR after the paths recorded in the binary. Repeat for more directories. |
+| `--trace[=FILE]` | Log every system call (thread, name, arguments, result), process launches and the frame chain on `abort()` to stderr, or to FILE. |
+| `--stack-mb N` | Set the main thread's stack size in MiB (default 4). |
+| `--arch NAME` | Run the [slice](#universal-binaries) NAME of a universal binary: `armv6`, `armv7`, `armv7s`, `armv7k`, `arm64`, `arm64_32`, `x86_64` or `x86_64h`. |
+| `--cpu NAME` | Override the [default CPU](#pick-an-sdk). Other models include `a9`, `a53`, `a57`, `a72`, `nehalem`, `skylake` and `qemu64`. |
+| `--check-align` | Check alignment on 32-bit ARM for instructions such as `ldrd`, `stm` and `vldm`. This slows execution considerably. |
+| `--slice N` | Give each runnable thread N instructions per turn (default 20000). |
+| `--unicorn` | Emulate the CPU with Unicorn (default). |
+| `--native` | Run on the host CPU (Linux only). |
+
+The loader returns the program's exit status. `abort()` gives 134. For loader failures, check  
+stderr for the `emu-run:` diagnostic as well as the status. A test can return the same number.
+
+| Status | Meaning |
+|---|---|
+| 2 | Invalid loader arguments |
+| 111 | Undefined instruction |
+| 112, 113, 114 | Read, write or instruction fetch at an unmapped address, respectively |
+| 115 | Memory protection fault |
+| 116 | Unaligned access detected by `--check-align` |
+| 117 | Time or instruction limit reached |
+| 118 | Unsupported image, missing dylib or unresolved import |
+| 119 | Internal error or missing loader executable |
+| 120 | Unsupported system call |
+| 121 | Other CPU exception, e.g. `bkpt` |
+| 122 | Deadlock |
+
+### Threads
+
+Unicorn runs `pthread_create` and `std::thread` on a single emulated CPU. Threads take turns  
+in round-robin order. A blocking call gives up the rest of the turn. If all threads are waiting,  
+the clock jumps to the next timeout, so a lone `sleep(3600)` returns immediately. If no thread  
+has a timeout, the loader reports a deadlock.
+
+Try a smaller `--slice` to change how threads interleave. The scheduler avoids switching threads  
+inside the C library. Tests that depend on two cores executing simultaneously won't reproduce  
+that behaviour here.
+
+### Native mode
+
+`./emu-run-native ./program` is shorthand for `./emu-run --native ./program`.  
+`./emu-run ./program` and `./emu-run --unicorn ./program` both use Unicorn.  
+The two mode flags are mutually exclusive.
+
+On x86_64 Linux, use `--native` for x86_64 binaries. On aarch64 Linux you can run arm64 and  
+arm64_32 binaries. For 32-bit ARM code you also need a CPU with AArch32 and a kernel built with  
+`CONFIG_COMPAT`. On older ARMv8 boards, compile arm64 macOS programs with `-mcpu=generic` to  
+avoid instructions that Clang emits for its default Apple M1 target.
+
+A helper process maps the program into memory shared with the loader. When the program makes  
+a system call, seccomp traps it and the helper passes the registers to the loader. Both modes  
+use the same system call handlers and C library.
+
+Native mode only runs single-threaded programs. It ignores `--max-insns` and `--check-align`.  
+Use `--timeout` to stop a runaway test. The host CPU determines which instructions work.  
+`SIGILL` gives 111, `SIGSEGV` and `SIGBUS` give 112, and `SIGFPE` and `SIGTRAP` give 121.  
+For a memory fault, rerun under Unicorn to distinguish a bad read from a write or fetch.
+
+## Test a compiler
+
+Start with the same source, target and optimization level in GCC and Clang. If both builds  
+fail the same way, check the runtime and the test's assumptions before investigating code  
+generation. If only GCC fails, check whether switching from libgcc to compiler-rt changes  
+the result.
+
+- [run-torture.py](tests/run-torture.py) runs GCC's C torture tests. Its `compare` command  
+  compares two result files.
+- [run-dejagnu.sh](tests/run-dejagnu.sh) and [run-dejagnu-cxx.sh](tests/run-dejagnu-cxx.sh)  
+  run GCC's DejaGnu tests with the `macho-emu` board. Set `G=<dir>` if the GCC sources are  
+  somewhere other than the parent directory.
+- [abi/](tests/abi/) and [abi-cxx/](tests/abi-cxx/) mix GCC and Clang callers and callees  
+  on 32-bit ARM. The C++ tests also pass exceptions across that boundary.
+- [run-helpers-test.sh](tests/libgcc/run-helpers-test.sh) compares libgcc with compiler-rt.  
+  [dylib-tests.sh](tests/dylib-tests.sh) compares static and dynamic links.
+
+For example, to run GCC's `execute.exp` for arm64_32, adjust the SDK and library paths below.  
+Use `execute.exp=2000*` in single quotes to narrow the run to matching tests.
+
+```sh
+EMU_RUN=emu-run EMU_ARCH=arm64_32 EMU_VERSION_MIN=10.2 \
+  GCC_UNDER_TEST="arm64_32-apple-darwin27.3-gcc -mwatchos-version-min=10.2 -isysroot $PWD/sdks/WatchOS27.3.sdk" \
+  EMU_HELPERS="/path/to/libgcc.a /path/to/libemutls_w.a" \
+  tests/run-dejagnu.sh -o "$PWD/tmp/dg" execute.exp
+```
+
+In an earlier arm64 run, 8,326 of 8,332 GCC test programs produced the same output here and in  
+the iOS Simulator. The other six printed stack addresses.
+
+## Known limits
+
+- The C library covers the functions needed by the tests and Clang. Math support is partial,  
+  `time()` returns zero and the emulator doesn't deliver signals to guest handlers.
+- Unicorn can miss unaligned accesses on ARM and unaligned `movaps` on x86_64.  
+  `--check-align` covers selected 32-bit ARM instructions only.
+- Up to 64 threads can share the CPU. There's no `pthread_cancel` or `sem_*` support.  
+  armv6, armv7 and armv7s lack `__thread`.
+- The runtime's image table holds the executable, libSystem and 254 dylibs. Beyond that,  
+  initializers, thread-local storage and unwinding can fail. There's no `dlopen` support.
+- The loader doesn't support arm64e or i386. For an x86_64h executable, use `--native` on an  
+  x86_64 Linux host with the required CPU features. Unicorn lacks AVX support.
+
+## Working on the emulator
+
+For a missing C function, start in [src/macho-runtime/](src/macho-runtime/). After rebuilding  
+the runtime, relink static tests to pick up the change. Dynamically linked tests load the new  
+`libsystem` on the next run.
+
+For a missing system call, check [the guest ABI](src/loader/syscalls/abi.h) and  
+[the dispatcher](src/loader/syscalls/syscalls.cpp). The matching assembly stubs live in  
+[src/macho-runtime/syscalls/](src/macho-runtime/syscalls/).
+
+For a loader error, start with [Mach-O parsing](src/loader/macho/macho.cpp),  
+[dylib lookup](src/loader/macho/loader.cpp) or [symbol binding](src/loader/macho/binding.cpp).  
+[Machine::run](src/loader/core/machine.cpp) shows how the pieces fit together. See the  
+[loader design notes](docs/loader-design.md) for the execution loop and CPU backends.
+
+## License
+
+Copyright (C) 2026 Thomas Pöchtrager
+
+- macho-emu is under the GNU General Public License, version 2 or later ([COPYING](COPYING)).  
+  The `emu-run` executable links Unicorn (GPLv2).
+- The runtime in [src/macho-runtime/](src/macho-runtime/), which programs link, is under the  
+  MIT license ([LICENSE](src/macho-runtime/LICENSE)).
+
+I designed macho-emu and reviewed the results. Most of the code was written by AI models  
+(Claude, Codex).

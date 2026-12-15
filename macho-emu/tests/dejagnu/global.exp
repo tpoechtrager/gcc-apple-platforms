@@ -1,0 +1,3 @@
+# Global DejaGnu configuration (DEJAGNU=<this file>): finds the board macho-emu.
+set emu_dir [file dirname [file dirname [file normalize [info script]]]]
+lappend boards_dir [file join $emu_dir dejagnu boards]

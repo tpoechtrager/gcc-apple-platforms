@@ -1,0 +1,172 @@
+#include "options.h"
+#include "macho/macho.h"
+#include <cstdlib>
+#include <cstring>
+
+static const char* const VALUE_OPTS[] = {"--cpu",      "--timeout", "--max-insns", "--env",
+                                         "--stack-mb", "--lib-dir", "--slice",  "--arch"};
+
+static const char* USAGE =
+    "usage: emu-run [-h] [--arch ARCH] [--cpu CPU] [--timeout TIMEOUT] [--max-insns MAX_INSNS] [--env ENV] "
+    "[--check-align]\n"
+    "                   [--stack-mb STACK_MB] [--lib-dir DIR] [--slice N] [--trace[=FILE]] [--unicorn | --native]\n"
+    "                   program ...\n";
+
+[[noreturn]] static void usageError(const std::string& msg) {
+  fputs(USAGE, stderr);
+  fprintf(stderr, "emu-run: error: %s\n", msg.c_str());
+  exit(2);
+}
+
+static double toDouble(const std::string& opt, const std::string& v) {
+  char* e;
+  double x = strtod(v.c_str(), &e);
+
+  if (v.empty() || *e) {
+    usageError("argument " + opt + ": invalid float value: '" + v + "'");
+  }
+
+  return x;
+}
+
+static long long toInt(const std::string& opt, const std::string& v) {
+  char* e;
+  long long x = strtoll(v.c_str(), &e, 10);
+
+  if (v.empty() || *e) {
+    usageError("argument " + opt + ": invalid int value: '" + v + "'");
+  }
+
+  return x;
+}
+
+Options parseOptions(int argc, char** argv) {
+  Options o;
+  bool unicorn = false;
+  int i = 1;
+  const char* name = strrchr(argv[0], '/');
+
+  // emu-run-native, a symlink to the loader that make creates, is emu-run --native.
+  if (strcmp(name ? name + 1 : argv[0], "emu-run-native") == 0) {
+#ifdef __APPLE__
+    usageError("emu-run-native: not supported on macOS (the native mode needs a Linux host)");
+#endif
+    o.native = true;
+  }
+
+  for (; i < argc; i++) {
+    std::string a = argv[i];
+
+    if (a == "--") {
+      i++;
+      break;
+    }
+
+    if (a.empty() || a[0] != '-' || a == "-") {
+      break;
+    }
+
+    if (a == "-h" || a == "--help") {
+      fputs(USAGE, stdout);
+      exit(0);
+    }
+
+    std::string val;
+    bool has_val = false;
+    size_t eq = a.find('=');
+
+    if (a.compare(0, 2, "--") == 0 && eq != std::string::npos) {
+      val = a.substr(eq + 1);
+      a = a.substr(0, eq);
+      has_val = true;
+    }
+
+    bool takes = false;
+
+    for (const char* v : VALUE_OPTS) {
+      if (a == v) {
+        takes = true;
+      }
+    }
+
+    if (takes && !has_val) {
+      if (i + 1 >= argc) {
+        usageError("argument " + a + ": expected one argument");
+      }
+
+      val = argv[++i];
+    }
+
+    if (a == "--arch") {
+      if (!archCpuModel(val)) {
+        usageError("argument --arch: invalid choice: '" + val +
+                   "' (armv6, armv7, armv7s, armv7k, arm64, arm64_32, x86_64, x86_64h)");
+      }
+
+      o.arch = val;
+    } else if (a == "--cpu") {
+      bool ok = findCpuModel(val) != nullptr;
+
+      if (!ok) {
+        usageError("argument --cpu: invalid choice: '" + val + "'");
+      }
+
+      o.cpu = val;
+      o.cpuGiven = true;
+    } else if (a == "--timeout") {
+      o.timeout = toDouble(a, val);
+    } else if (a == "--max-insns") {
+      o.maxInsns = (uint64_t)toInt(a, val);
+    } else if (a == "--env") {
+      o.env.push_back(val);
+    } else if (a == "--stack-mb") {
+      o.stackMb = (int)toInt(a, val);
+    } else if (a == "--lib-dir") {
+      o.libDir.push_back(val);
+    } else if (a == "--slice") {
+      o.slice = (int)toInt(a, val);
+    } else if (a == "--check-align") {
+      o.checkAlign = true;
+    } else if (a == "--trace") {
+      if (has_val && val.empty()) {
+        usageError("argument --trace: expected a file name");
+      }
+
+      o.trace = true;
+      o.traceFile = val;
+    } else if (a == "--unicorn") {
+      if (has_val) {
+        usageError("argument --unicorn: expected no value");
+      }
+
+      unicorn = true;
+    } else if (a == "--native") {
+#ifdef __APPLE__
+      usageError("argument --native: not supported on macOS (the native mode needs a Linux host)");
+#endif
+      o.native = true;
+    } else {
+      usageError("unrecognized arguments: " + a);
+    }
+  }
+
+  if (unicorn && o.native) {
+    usageError("--unicorn and --native are mutually exclusive");
+  }
+
+  if (i >= argc) {
+    usageError("the following arguments are required: program");
+  }
+
+  o.program = argv[i++];
+
+  for (; i < argc; i++) {
+    o.args.push_back(argv[i]);
+  }
+
+  if (o.cpu.empty()) {
+    o.cpu = o.arch.empty() ? defaultCpu(o.program, o.native) : archCpuModel(o.arch);
+  }
+
+  return o;
+}

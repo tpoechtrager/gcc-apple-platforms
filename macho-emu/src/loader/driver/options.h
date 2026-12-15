@@ -1,0 +1,25 @@
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+struct Options {
+  std::string cpu;
+  std::string arch; // --arch: the slice of a universal binary
+  bool cpuGiven = false;
+  double timeout = 10.0; // seconds, 0 for none
+  uint64_t maxInsns = 0; // 0 for no limit
+  std::vector<std::string> env;
+
+  bool checkAlign = false;
+  int stackMb = 4;
+  std::vector<std::string> libDir;
+  int slice = 20000; // threads: instructions after which the next thread runs
+  bool trace = false;
+  std::string traceFile; // --trace=FILE: the log goes to this file instead of stderr
+  bool native = false;
+  std::string program;
+  std::vector<std::string> args;
+};
+
+Options parseOptions(int argc, char** argv);

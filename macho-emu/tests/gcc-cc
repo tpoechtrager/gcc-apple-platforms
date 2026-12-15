@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The GCC under test for armv7 iOS: static, ARM mode unless -mthumb is given.
+exec ${GB:?set GB, the gcc directory of the build tree}/xgcc -B${GB:?set GB, the gcc directory of the build tree}/ -static "$@"

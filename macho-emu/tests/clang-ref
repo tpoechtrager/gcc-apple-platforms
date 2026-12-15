@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# clang-ref [clang options]: Clang with the target and the SDK of EMU_ARCH and EMU_PLATFORM
+# (see env.sh). EMU_TARGET overrides the target triple.
+. "$(dirname "$0")/../env.sh"
+# armv7k, arm64, arm64_32: ld64 keeps no compact unwind info in a static executable, so Clang emits the DWARF tables.
+extra=(); case $EMU_ARCH in armv7k) extra=(-femit-dwarf-unwind=always);; arm64|arm64_32|x86_64) extra=(-femit-dwarf-unwind=dwarf-only);; esac
+exec "$CLANG_DIR/clang" -target "${EMU_TARGET:-armv7-apple-ios5.0}" -isysroot "$SDK" -Wno-incompatible-sysroot "${extra[@]}" "$@"
