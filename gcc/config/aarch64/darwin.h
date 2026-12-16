@@ -50,8 +50,13 @@ along with GCC; see the file COPYING3.  If not see
   (TARGET_ILP32 && DECL_USER_ALIGN (decl) \
    ? MAX (32U, TYPE_ALIGN (TREE_TYPE (decl))) : 32U)
 
+/* libobjc uses ADJUST_FIELD_ALIGN with a type encoding, where the compiler
+   passes a tree, and cannot call the function.  The function changes only
+   zero-width bit-fields on arm64_32; libobjc keeps the natural alignment.  */
+#ifndef IN_TARGET_LIBS
 #define ADJUST_FIELD_ALIGN(FIELD, TYPE, ALIGN) \
   aarch64_darwin_adjust_field_align (FIELD, TYPE, ALIGN)
+#endif
 
 #undef TARGET_ORDINARY_BIT_FIELD_P
 #define TARGET_ORDINARY_BIT_FIELD_P aarch64_darwin_ordinary_bit_field_p
