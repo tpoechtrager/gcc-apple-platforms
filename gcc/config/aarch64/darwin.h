@@ -244,7 +244,13 @@ along with GCC; see the file COPYING3.  If not see
 #define ASM_MAYBE_OUTPUT_ENCODED_ADDR_RTX(FILE, ENCODING, SIZE, ADDR, DONE) \
   if (TARGET_64BIT)							\
     {									\
-      if ((SIZE) == 4 && ((ENCODING) & 0x70) == DW_EH_PE_pcrel)		\
+      /* On arm64_32 only indirect pointers (personality routines) go	\
+	 through the GOT.  Other pointers, such as the start of a	\
+	 function in an FDE, are PC-relative differences.  With the	\
+	 GOT, ld64 fails with "sectionForAddress" when the object file	\
+	 has more than a few dozen functions.  */			\
+      if ((SIZE) == 4 && ((ENCODING) & 0x70) == DW_EH_PE_pcrel		\
+	  && (!TARGET_ILP32 || ((ENCODING) & DW_EH_PE_indirect)))	\
 	{								\
 	  static unsigned got_pcr_count = 0;				\
 	  fprintf (FILE, "L_got_pcr%d:\n" ASM_LONG, got_pcr_count);	\
