@@ -512,7 +512,7 @@ The defaults:
 
 ### Default deployment targets
 
-Without a version option, environment variable or version in the target triple, GCC uses a fixed low minimum per target. Clang uses the version of the SDK instead. The OSXCross wrapper always passes a version.
+Without a version option, environment variable or version in the target triple, GCC uses a fixed low minimum per target, or the version of the SDK if that is lower. Clang always uses the version of the SDK. The OSXCross wrapper always passes a version.
 
 | Target | Default |
 |---|---|

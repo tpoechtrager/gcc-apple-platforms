@@ -51,6 +51,9 @@ static const struct darwin_driver_platform darwin_driver_platforms[] = {
 
 static const darwin_driver_platform *darwin_sysroot_platform;
 static const char *darwin_sysroot_platform_version;
+/* Whether darwin_sysroot_platform_version is the default of the target, which
+   an older SDK lowers.  */
+static bool darwin_sysroot_default_version;
 
 /* Return the platform that OPT_INDEX selects, or NULL if it is not the option
    of a platform.  */
@@ -451,6 +454,24 @@ darwin_read_sdk_settings (const char *sysroot,
   return version;
 }
 
+/* Return whether the version A is lower than the version B.  */
+
+static bool
+darwin_version_less (const char *a, const char *b)
+{
+  while (*a || *b)
+    {
+      char *end_a, *end_b;
+      unsigned long na = strtoul (a, &end_a, 10);
+      unsigned long nb = strtoul (b, &end_b, 10);
+      if (na != nb)
+	return na < nb;
+      a = *end_a == '.' ? end_a + 1 : end_a;
+      b = *end_b == '.' ? end_b + 1 : end_b;
+    }
+  return false;
+}
+
 /* Apply SDK settings after the driver has resolved the configured sysroot.  */
 
 const char *
@@ -464,11 +485,20 @@ darwin_sysroot_sdk_options (int argc, const char **argv)
     = darwin_read_sdk_settings (argv[0], &simulator,
 				strcmp (darwin_sysroot_platform->environment,
 					"macabi") == 0);
+  /* Like the default of Clang, which is the version of the SDK, the default
+     of the target is not above the version of the SDK.  */
+  const char *platform_version = darwin_sysroot_platform_version;
+  if (darwin_sysroot_default_version && version
+      && darwin_version_less (version, platform_version))
+    platform_version = version;
   const char *options = "";
   if (simulator && darwin_sysroot_platform->environment[0] == '\0'
       && strcmp (simulator->os, darwin_sysroot_platform->os) == 0)
     options = concat ("%<", darwin_sysroot_platform->option + 1, "=* ",
-		      simulator->option, "=", darwin_sysroot_platform_version,
+		      simulator->option, "=", platform_version, " ", NULL);
+  else if (platform_version != darwin_sysroot_platform_version)
+    options = concat ("%<", darwin_sysroot_platform->option + 1, "=* ",
+		      darwin_sysroot_platform->option, "=", platform_version,
 		      " ", NULL);
   if (version)
     return concat (options, "-target_sdk_version=", version, NULL);
@@ -510,6 +540,8 @@ darwin_driver_init (unsigned int *decoded_options_count,
      -mmacosx-version-min= still sets the macOS level that the specs compare
      against, but the platform options select the platform.  */
   const char *platform_vers_string = NULL;
+  /* Whether platform_vers_string is the default of the target.  */
+  bool default_platform_version = false;
   const struct darwin_driver_platform *platform = NULL;
   bool seen_version_min = false;
   bool seen_sysroot_p = false;
@@ -903,6 +935,9 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	    {
 	      platform = configured_platform;
 	      platform_vers_string = configured_version;
+#ifdef DARWIN_CONFIGURED_TARGET_DEFAULT_VERSION
+	      default_platform_version = true;
+#endif
 	    }
 	  else
 	    {
@@ -932,6 +967,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  && p.environment[0] == '\0')
 	{
 	  platform_vers_string = xstrdup (default_version);
+	  default_platform_version = true;
 	  platform = &p;
 	  break;
 	}
@@ -951,6 +987,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  /* The driver resolves the configured sysroot later.  */
 	  darwin_sysroot_platform = platform;
 	  darwin_sysroot_platform_version = platform_vers_string;
+	  darwin_sysroot_default_version = default_platform_version;
 	}
       const darwin_driver_platform *simulator = NULL;
       const char *sdk_version
@@ -961,6 +998,11 @@ darwin_driver_init (unsigned int *decoded_options_count,
       if (simulator && platform->environment[0] == '\0'
 	  && strcmp (simulator->os, platform->os) == 0)
 	platform = simulator;
+      /* Like the default of Clang, which is the version of the SDK, the
+	 default of the target is not above the version of the SDK.  */
+      if (default_platform_version && sdk_version
+	  && darwin_version_less (sdk_version, platform_vers_string))
+	platform_vers_string = sdk_version;
 
       ++*decoded_options_count;
       *decoded_options = XRESIZEVEC (struct cl_decoded_option,
