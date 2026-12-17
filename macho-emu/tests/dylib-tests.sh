@@ -25,9 +25,8 @@ DIRECT=
 case $EMU_ARCH in
   arm64) CXX=arm64-apple-$PLAT-g++; CC=arm64-apple-$PLAT-gcc; LIB=$T/gcc-$PLAT/aarch64-apple-darwin27.3/lib;;
   x86_64) CXX=x86_64-apple-$PLAT-g++; CC=x86_64-apple-$PLAT-gcc; LIB=$T/gcc-$PLAT/x86_64-apple-darwin27.3/lib;;
-  armv7) CXX=armv7-apple-ios-g++; CC=armv7-apple-ios-gcc; LIB=$T/gcc-ios/arm-apple-darwin27.3/lib;;
-  # armv7s: libstdc++ is in armv7s/, libgcc_s is one fat file (armv7 and armv7s) in the directory above
-  armv7s) CXX=armv7s-apple-ios-g++; CC=armv7s-apple-ios-gcc; LIB=$T/gcc-ios/arm-apple-darwin27.3/lib/armv7s; LIBGCC=$T/gcc-ios/arm-apple-darwin27.3/lib;;
+  armv7) CXX=armv7-apple-ios-g++; CC=armv7-apple-ios-gcc; LIB=$T/gcc-ios/armv7-apple-darwin27.3/lib;;
+  armv7s) CXX=armv7s-apple-ios-g++; CC=armv7s-apple-ios-gcc; LIB=$T/gcc-ios/armv7s-apple-darwin27.3/lib;;
   armv6) CXX=armv6-apple-ios-g++; CC=armv6-apple-ios-gcc; LIB=$T/gcc-ios/armv6-apple-darwin27.3/lib;;
   armv7k|arm64_32) DIRECT="-isysroot $SDK -mwatchos-version-min=$EMU_VERSION_MIN"
     CXX=$CE/gcc-$EMU_ARCH/bin/$EMU_ARCH-apple-darwin27.3-g++; CC=$CE/gcc-$EMU_ARCH/bin/$EMU_ARCH-apple-darwin27.3-gcc

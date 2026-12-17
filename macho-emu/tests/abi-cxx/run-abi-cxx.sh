@@ -12,7 +12,7 @@ D=$(cd "$(dirname "$0")" && pwd)
 L=$GBT
 GI=${GI:-$W/target/gcc-ios}
 # The triple of the GCC installation (armv7k-apple-darwin27.3 for watchOS) and the GCC version.
-GT=${GT:-arm-apple-darwin27.3}; GV=${GV:-16.1.0}
+GT=${GT:-armv7-apple-darwin27.3}; GV=${GV:-16.1.0}
 if [ -n "$INSTALLED" ]; then
   # The GCC that build_gcc.sh installed, started by the wrapper (Thumb, PIC by default).
   GINC="$GI/$GT/include/c++/$GV"
