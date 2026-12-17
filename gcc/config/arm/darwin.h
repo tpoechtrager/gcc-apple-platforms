@@ -42,9 +42,12 @@ along with GCC; see the file COPYING3.  If not see
 /* There is no macOS on ARM with this port.  The platform is iOS, and, like
    Clang's, its default deployment target is iOS 6.0: the unwinder for SJLJ
    exceptions is hidden in libSystem for iOS before 5.0, and the linker wants a
-   crt1.o that the SDK of iOS 11 does not have for iOS before 6.0.  */
+   crt1.o that the SDK of iOS 11 does not have for iOS before 6.0.  For armv6,
+   config.gcc sets the last version that runs on it.  */
 #define DARWIN_DEFAULT_PLATFORM_OS "ios"
+#ifndef DARWIN_DEFAULT_PLATFORM_VERSION
 #define DARWIN_DEFAULT_PLATFORM_VERSION "6.0"
+#endif
 
 /* r7 is the frame pointer in ARM mode as well as in Thumb mode: the buffer
    of __builtin_setjmp holds it and the SJLJ unwinder of libSystem restores
@@ -111,8 +114,16 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_DEFAULT
 #define TARGET_DEFAULT (TARGET_ENDIAN_DEFAULT)
 
-/* The system tools call the architecture "armv7".  */
-#define DARWIN_ARCH_SPEC "armv7"
+/* The system tools call the architecture "armv7", "armv7s" for -march=armv7s
+   and "armv6" for all variants of ARMv6.  ARCH_CANONICAL_SPECS makes -march=
+   for -mcpu= too.  The CPU swift has the architecture armv7s.  */
+#define DARWIN_ARCH_SPEC \
+  "%{march=armv7s*:armv7s;march=armv6*:armv6;:armv7}"
+
+/* ARMv6 has only 16-bit Thumb, which is not supported.  */
+#define DARWIN_MODE_SPECS						\
+  "%{!marm:%{!mthumb:							\
+     %{march=armv6*|mcpu=arm11*|mcpu=mpcore*:-marm}}}"
 
 #undef SUBTARGET_EXTRA_SPECS
 #define SUBTARGET_EXTRA_SPECS					\
@@ -130,6 +141,30 @@ along with GCC; see the file COPYING3.  If not see
 #undef ENDFILE_SPEC
 #define ENDFILE_SPEC " " TM_DESTRUCTOR
 
+/* The start files of iOS.  From iOS 6 on, programs need none.  */
+#undef DARWIN_CRT1_SPEC
+#define DARWIN_CRT1_SPEC						\
+  "%:version-compare(< 3.1 mios-version-min= -lcrt1.o)			\
+   %:version-compare(>< 3.1 6.0 mios-version-min= -lcrt1.3.1.o)		\
+   %{fgnu-tm: -lcrttms.o}"
+
+#undef DARWIN_CRT3_SPEC
+#define DARWIN_CRT3_SPEC ""
+
+#undef DARWIN_DYLIB1_SPEC
+#define DARWIN_DYLIB1_SPEC						\
+  "%:version-compare(< 3.1 mios-version-min= -ldylib1.o)"
+
+#undef DARWIN_BUNDLE1_SPEC
+#define DARWIN_BUNDLE1_SPEC						\
+  "%{!static:%:version-compare(< 3.1 mios-version-min= -lbundle1.o)	\
+	     %{fgnu-tm: -lcrttms.o}}"
+
+/* Before iOS 5, the unwinder for SJLJ exceptions is in libgcc_s.1.dylib of the
+   system.  */
+#undef LIB_SPEC
+#define LIB_SPEC							\
+  "%{!static:-lSystem %:version-compare(< 5.0 mios-version-min= -lgcc_s.1)}"
 
 /* Darwin binds locally for PIC code (the default).  */
 #undef TARGET_BINDS_LOCAL_P
@@ -189,6 +224,7 @@ along with GCC; see the file COPYING3.  If not see
 #define DRIVER_SELF_SPECS			\
   ARCH_CPU_CLEANUP_SPECS,			\
   MCPU_MTUNE_NATIVE_SPECS,			\
+  DARWIN_MODE_SPECS,				\
   TARGET_MODE_SPECS,				\
   MULTILIB_ARCH_CANONICAL_SPECS,		\
   ARCH_CANONICAL_SPECS,				\

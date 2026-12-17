@@ -3039,7 +3039,9 @@ arm_option_check_internal (struct gcc_options *opts)
     warning (0, "%<-g%> with %<-mno-apcs-frame%> may not give sensible "
 	     "debugging");
 
-  if (TARGET_HARD_TP && TARGET_THUMB1_P (flags))
+  if (TARGET_MACHO && TARGET_THUMB1_P (flags))
+    error ("16-bit Thumb is not supported on this target");
+  else if (TARGET_HARD_TP && TARGET_THUMB1_P (flags))
     error ("cannot use %<-mtp=cp15%> with 16-bit Thumb");
 
   if (TARGET_THUMB_P (flags) && TARGET_VXWORKS_RTP && flag_pic)

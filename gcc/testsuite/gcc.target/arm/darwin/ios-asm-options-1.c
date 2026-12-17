@@ -6,6 +6,6 @@
 
 int dummy;
 
-/* { dg-message "-arch armv7 .-mios-version-min=6.0. -o" "default" { target *-*-* } 0 } */
-/* { dg-bogus "-arch armv7 .*-mmacosx-version-min" "macos" { target *-*-* } 0 } */
+/* { dg-message "-arch armv(6|7s?) .-mios-version-min=(6.0|4.2). -o" "default" { target *-*-* } 0 } */
+/* { dg-bogus "-arch armv(6|7s?) .*-mmacosx-version-min" "macos" { target *-*-* } 0 } */
 /* { dg-excess-errors "" } */

@@ -1,0 +1,50 @@
+#  Multilibs of ARM Darwin (iOS).
+#  Copyright (C) GNU Toolchain Authors
+#
+#  This file is part of GCC.
+#
+#  GCC is free software; you can redistribute it and/or modify it
+#  under the terms of the GNU General Public License as published by
+#  the Free Software Foundation; either version 3, or (at your option)
+#  any later version.
+#
+#  GCC is distributed in the hope that it will be useful, but
+#  WITHOUT ANY WARRANTY; without even the implied warranty of
+#  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+#  General Public License for more details.
+#
+#  You should have received a copy of the GNU General Public License
+#  along with GCC; see the file COPYING3.  If not see
+#  <http://www.gnu.org/licenses/>.  */
+
+load_lib gcc-dg.exp
+
+if { ![darwin_istarget arm*] } then {
+  return
+}
+
+# With --disable-multilib every option selects the default directory.
+if { [check_configured_with "--disable-multilib"] } then {
+  return
+}
+
+proc check_multi_dir { gcc_opts multi_dir } {
+    global tool
+
+    set options [list "additional_flags=[concat "--print-multi-directory" $gcc_opts]"]
+    set gcc_output [${tool}_target_compile "" "" "none" $options]
+    if { [string match "$multi_dir\n" $gcc_output] } {
+	pass "multilibdir $gcc_opts $multi_dir"
+    } else {
+	fail "multilibdir $gcc_opts $multi_dir"
+    }
+}
+
+dg-init
+
+# Each target builds its runtime libraries for its own architecture
+# only.  armv7s has a target of its own.
+check_multi_dir {} "."
+check_multi_dir {-march=armv7s} "."
+
+dg-finish

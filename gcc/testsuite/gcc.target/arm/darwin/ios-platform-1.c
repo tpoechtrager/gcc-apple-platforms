@@ -4,5 +4,6 @@
 
 int dummy;
 
-/* { dg-final { scan-assembler "\\.ios_version_min +6, 0" } } */
+/* { dg-final { scan-assembler "\\.ios_version_min +6, 0" { target { ! armv6*-*-* } } } } */
+/* { dg-final { scan-assembler "\\.ios_version_min +4, 2" { target { armv6*-*-* } } } } */
 /* { dg-final { scan-assembler-not "macosx_version_min|build_version" } } */

@@ -1,7 +1,7 @@
 /* Test the addresses of PIC, the default: pc-relative if the symbol is defined
    here, otherwise through a non-lazy pointer.  There is no PIC register.  */
 /* { dg-do compile } */
-/* { dg-options "-O2 -marm" } */
+/* { dg-options "-O2 -marm -arch armv7" } */
 
 extern int ext, extfn (void);
 extern int hidden __attribute__ ((visibility ("hidden")));

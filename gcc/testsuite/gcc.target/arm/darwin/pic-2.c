@@ -1,7 +1,7 @@
 /* Test that the stack protector gets at its guard through a non-lazy
    pointer.  */
 /* { dg-do compile } */
-/* { dg-options "-O2 -marm -fstack-protector-all" } */
+/* { dg-options "-O2 -marm -fstack-protector-all -arch armv7" } */
 
 extern void use (char *);
 

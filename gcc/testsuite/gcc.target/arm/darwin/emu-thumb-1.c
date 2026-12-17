@@ -2,6 +2,7 @@
    calls through function pointers, sibling calls, switches with jump tables,
    variable arguments and setjmp/longjmp.  */
 /* { dg-do run } */
+/* { dg-require-effective-target arm_thumb2_ok } */
 /* { dg-options "-O2" } */
 
 extern void abort (void);

@@ -1,4 +1,4 @@
-/* Half-precision conversions of arm-apple-darwin under the names that the
+/* Half-precision conversions of ARM Darwin under the names that the
    compiler and Clang use for them.
 
    This file is part of GCC.

@@ -91,8 +91,10 @@ using std::fmin;
 using std::hypot;
 using std::ilogb;
 using std::lgamma;
+#ifndef _GLIBCXX_NO_C99_ROUNDING_FUNCS
 using std::llrint;
 using std::llround;
+#endif
 using std::log1p;
 using std::log2;
 using std::logb;

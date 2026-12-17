@@ -478,6 +478,7 @@ enum base_architecture
   BASE_ARCH_6Z = 6,
   BASE_ARCH_7 = 7,
   BASE_ARCH_7A = 7,
+  BASE_ARCH_7S = 7,
   BASE_ARCH_7R = 7,
   BASE_ARCH_7M = 7,
   BASE_ARCH_7EM = 7,

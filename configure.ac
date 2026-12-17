@@ -1127,7 +1127,7 @@ case "${target}" in
   amdgcn*-*-*)
     noconfigdirs="$noconfigdirs ld gas"
     ;;
-  arm-*-darwin*)
+  arm*-*-darwin*)
     noconfigdirs="$noconfigdirs ld gas gdb gprof"
     noconfigdirs="$noconfigdirs target-rda"
     ;;
