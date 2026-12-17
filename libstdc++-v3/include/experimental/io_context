@@ -608,7 +608,7 @@ inline namespace v1
     bool
     _M_do_one(chrono::milliseconds __timeout)
     {
-      const bool __block = __timeout != chrono::milliseconds::zero();
+      const bool __blk = __timeout != chrono::milliseconds::zero();
 
       __reactor::__fdvec __fds;
 
@@ -652,7 +652,7 @@ inline namespace v1
 		    __ms = __next;
 		    break;
 		  }
-		else if (__next != __next.max() && __block
+		else if (__next != __next.max() && __blk
 		    && (__next < __ms || __timerq == nullptr))
 		  {
 		    __timerq = __q;
@@ -672,7 +672,7 @@ inline namespace v1
 
 	    // TODO run any posted items
 
-	    if (__block)
+	    if (__blk)
 	      {
 		if (__timerq == nullptr)
 		  __ms = __timeout;

@@ -128,11 +128,11 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
     _Bin_record& __bin = _M_bin[__which];
 
     char* __c = __p - _M_get_align();
-    _Block_record* __block = reinterpret_cast<_Block_record*>(__c);
+    _Block_record* __blk = reinterpret_cast<_Block_record*>(__c);
 
     // Single threaded application - return to global pool.
-    __block->_M_next = __bin._M_first[0];
-    __bin._M_first[0] = __block;
+    __blk->_M_next = __bin._M_first[0];
+    __bin._M_first[0] = __blk;
   }
 
   char*
@@ -155,22 +155,22 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
     __bin._M_address = __address;
 
     char* __c = static_cast<char*>(__v) + sizeof(_Block_address);
-    _Block_record* __block = reinterpret_cast<_Block_record*>(__c);
-    __bin._M_first[__thread_id] = __block;
+    _Block_record* __blk = reinterpret_cast<_Block_record*>(__c);
+    __bin._M_first[__thread_id] = __blk;
     while (--__block_count > 0)
       {
 	__c += __bin_size;
-	__block->_M_next = reinterpret_cast<_Block_record*>(__c);
-	__block = __block->_M_next;
+	__blk->_M_next = reinterpret_cast<_Block_record*>(__c);
+	__blk = __blk->_M_next;
       }
-    __block->_M_next = 0;
+    __blk->_M_next = 0;
 
-    __block = __bin._M_first[__thread_id];
-    __bin._M_first[__thread_id] = __block->_M_next;
+    __blk = __bin._M_first[__thread_id];
+    __bin._M_first[__thread_id] = __blk->_M_next;
 
     // NB: For alignment reasons, we can't use the first _M_align
     // bytes, even when sizeof(_Block_record) < _M_align.
-    return reinterpret_cast<char*>(__block) + __options._M_align;
+    return reinterpret_cast<char*>(__blk) + __options._M_align;
   }
 
   void
@@ -277,7 +277,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 
     // Know __p not null, assume valid block.
     char* __c = __p - _M_get_align();
-    _Block_record* __block = reinterpret_cast<_Block_record*>(__c);
+    _Block_record* __blk = reinterpret_cast<_Block_record*>(__c);
     if (__gthread_active_p())
       {
 	// Calculate the number of records to remove from our freelist:
@@ -334,13 +334,13 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 
 	// Return this block to our list and update counters and
 	// owner id as needed.
-	if (__block->_M_thread_id == __thread_id)
+	if (__blk->_M_thread_id == __thread_id)
 	  --__bin._M_used[__thread_id];
 	else
-	  __atomic_add(&__reclaimed_base[__block->_M_thread_id], 1);
+	  __atomic_add(&__reclaimed_base[__blk->_M_thread_id], 1);
 
-	__block->_M_next = __bin._M_first[__thread_id];
-	__bin._M_first[__thread_id] = __block;
+	__blk->_M_next = __bin._M_first[__thread_id];
+	__bin._M_first[__thread_id] = __blk;
 
 	++__bin._M_free[__thread_id];
       }
@@ -348,8 +348,8 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
       {
 	// Not using threads, so single threaded application - return
 	// to global pool.
-	__block->_M_next = __bin._M_first[0];
-	__bin._M_first[0] = __block;
+	__blk->_M_next = __bin._M_first[0];
+	__bin._M_first[0] = __blk;
       }
   }
 
@@ -375,7 +375,7 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
     //   blocks on global list (and if not add new ones) and
     //   get the first one.
     _Bin_record& __bin = _M_bin[__which];
-    _Block_record* __block = 0;
+    _Block_record* __blk = 0;
     if (__gthread_active_p())
       {
 	// Resync the _M_used counters.
@@ -399,16 +399,16 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 	    // No need to hold the lock when we are adding a whole
 	    // chunk to our own list.
 	    char* __c = static_cast<char*>(__v) + sizeof(_Block_address);
-	    __block = reinterpret_cast<_Block_record*>(__c);
+	    __blk = reinterpret_cast<_Block_record*>(__c);
 	    __bin._M_free[__thread_id] = __block_count;
-	    __bin._M_first[__thread_id] = __block;
+	    __bin._M_first[__thread_id] = __blk;
 	    while (--__block_count > 0)
 	      {
 		__c += __bin_size;
-		__block->_M_next = reinterpret_cast<_Block_record*>(__c);
-		__block = __block->_M_next;
+		__blk->_M_next = reinterpret_cast<_Block_record*>(__c);
+		__blk = __blk->_M_next;
 	      }
-	    __block->_M_next = 0;
+	    __blk->_M_next = 0;
 	  }
 	else
 	  {
@@ -426,11 +426,11 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 	      {
 		__bin._M_free[__thread_id] = __block_count;
 		__bin._M_free[0] -= __block_count;
-		__block = __bin._M_first[0];
+		__blk = __bin._M_first[0];
 		while (--__block_count > 0)
-		  __block = __block->_M_next;
-		__bin._M_first[0] = __block->_M_next;
-		__block->_M_next = 0;
+		  __blk = __blk->_M_next;
+		__bin._M_first[0] = __blk->_M_next;
+		__blk->_M_next = 0;
 	      }
 	    __gthread_mutex_unlock(__bin._M_mutex);
 	  }
@@ -444,30 +444,30 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 	__bin._M_address = __address;
 
 	char* __c = static_cast<char*>(__v) + sizeof(_Block_address);
-	__block = reinterpret_cast<_Block_record*>(__c);
- 	__bin._M_first[0] = __block;
+	__blk = reinterpret_cast<_Block_record*>(__c);
+ 	__bin._M_first[0] = __blk;
 	while (--__block_count > 0)
 	  {
 	    __c += __bin_size;
-	    __block->_M_next = reinterpret_cast<_Block_record*>(__c);
-	    __block = __block->_M_next;
+	    __blk->_M_next = reinterpret_cast<_Block_record*>(__c);
+	    __blk = __blk->_M_next;
 	  }
-	__block->_M_next = 0;
+	__blk->_M_next = 0;
       }
 
-    __block = __bin._M_first[__thread_id];
-    __bin._M_first[__thread_id] = __block->_M_next;
+    __blk = __bin._M_first[__thread_id];
+    __bin._M_first[__thread_id] = __blk->_M_next;
 
     if (__gthread_active_p())
       {
-	__block->_M_thread_id = __thread_id;
+	__blk->_M_thread_id = __thread_id;
 	--__bin._M_free[__thread_id];
 	++__bin._M_used[__thread_id];
       }
 
     // NB: For alignment reasons, we can't use the first _M_align
     // bytes, even when sizeof(_Block_record) < _M_align.
-    return reinterpret_cast<char*>(__block) + __options._M_align;
+    return reinterpret_cast<char*>(__blk) + __options._M_align;
   }
 
   void

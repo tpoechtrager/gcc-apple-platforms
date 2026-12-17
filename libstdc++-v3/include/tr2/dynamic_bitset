@@ -349,15 +349,15 @@ namespace tr2
 
       // do append of block
       void
-      _M_do_append_block(block_type __block, size_type __pos)
+      _M_do_append_block(block_type __blk, size_type __pos)
       {
 	size_t __offset = __pos % _S_bits_per_block;
 	if (__offset == 0)
-	  this->_M_w.push_back(__block);
+	  this->_M_w.push_back(__blk);
 	else
 	  {
-	    this->_M_hiword() |= (__block << __offset);
-	    this->_M_w.push_back(__block >> (_S_bits_per_block - __offset));
+	    this->_M_hiword() |= (__blk << __offset);
+	    this->_M_w.push_back(__blk >> (_S_bits_per_block - __offset));
 	  }
       }
     };
@@ -731,9 +731,9 @@ namespace tr2
        *  @brief  Append a block.
        */
       void
-      append(block_type __block)
+      append(block_type __blk)
       {
-	this->_M_do_append_block(__block, this->_M_Nb);
+	this->_M_do_append_block(__blk, this->_M_Nb);
 	this->_M_Nb += bits_per_block;
       }
 
