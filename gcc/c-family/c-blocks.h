@@ -69,7 +69,7 @@ extern void (*c_block_bind_debug_decl) (tree, bool);
 extern tree c_build_block_pointer_type (tree);
 extern bool c_block_pointer_type_p (const_tree);
 extern bool c_block_stack_literal_p (tree);
-extern bool c_block_invoke_name (char *, size_t);
+extern bool c_block_invoke_name (std::string &);
 extern bool c_block_invalid_binop (location_t, enum tree_code, tree, tree,
 				   bool);
 extern c_block_ctx *c_block_start (void);
@@ -109,6 +109,8 @@ extern tree c_block_extended_layout (tree);
 extern int c_block_byref_flags (tree);
 extern tree c_block_make_function (const char *, int, tree, tree,
 				   tree (*) (void *, tree, tree), void *);
+extern tree c_block_make_variadic_thunk (const char *, int, tree, tree, tree,
+					 HOST_WIDE_INT);
 extern tree c_block_runtime_call (tree, tree, int);
 extern bool c_block_byref_record_p (const_tree);
 extern tree c_block_build_descriptor (tree, int, tree, tree, tree,

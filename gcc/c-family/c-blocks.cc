@@ -40,6 +40,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "langhooks.h"
 #include "cgraph.h"
 #include "toplev.h"
+#include "target.h"
 #include "function.h"
 
 /* Flag values of the block runtime (Block_private.h).  */
@@ -231,7 +232,7 @@ chain_field (tree *head, tree *last, tree f)
    included.  Return false at file scope.  */
 
 bool
-c_block_invoke_name (char *buf, size_t size)
+c_block_invoke_name (std::string &result)
 {
   static std::map<std::string, int> counters;
   tree fn = current_function_decl;
@@ -249,10 +250,9 @@ c_block_invoke_name (char *buf, size_t size)
   if (!name.compare (0, 2, "__") && pos != std::string::npos)
     name = name.substr (2, pos - 2);
   int n = ++counters[name];
-  if (n == 1)
-    snprintf (buf, size, "__%s_block_invoke", name.c_str ());
-  else
-    snprintf (buf, size, "__%s_block_invoke_%d", name.c_str (), n);
+  result = "__" + name + "_block_invoke";
+  if (n != 1)
+    result += "_" + std::to_string (n);
   return true;
 }
 
@@ -349,36 +349,27 @@ runtime_call (tree *cache, const char *name, tree dst, tree src, int flags)
   return build_call_expr (*cache, 2, src, fl);
 }
 
-/* Create a static, artificial function ARGTYPES -> RETTYPE and let
-   BODY_FN make its body from the parameters and the result declaration.
-   ARGTYPES is a TREE_LIST of types.  */
+/* Create the declaration of a static, artificial function ARGTYPES ->
+   RETTYPE, with the parameters of ARGTYPES in *PARMS.  ARGTYPES is a
+   TREE_LIST of types.  A variadic function has no void at the end.  */
 
-tree
-c_block_make_function (const char *prefix, int id, tree rettype,
-		       tree argtypes,
-		       tree (*body_fn) (void *, tree, tree), void *data)
+static tree
+make_function_decl (const char *prefix, int id, tree rettype, tree argtypes,
+		    tree *parms_out)
 {
-  char name[256];
-  if (id < 0)
-    snprintf (name, sizeof name, "%s", prefix);
-  else
-    snprintf (name, sizeof name, "%s_%d", prefix, id);
-  tree ftype = build_function_type (rettype, chainon (argtypes,
-						      void_list_node));
+  /* The name of an invoke function is not limited in length.  */
+  std::string name = prefix;
+  if (id >= 0)
+    name += "_" + std::to_string (id);
+  tree ftype = build_function_type (rettype, argtypes);
   tree fn = build_decl (UNKNOWN_LOCATION, FUNCTION_DECL,
-			get_identifier (name), ftype);
+			get_identifier (name.c_str ()), ftype);
   TREE_STATIC (fn) = 1;
   TREE_USED (fn) = 1;
   DECL_ARTIFICIAL (fn) = 1;
   DECL_IGNORED_P (fn) = 1;
   if (c_block_cxx_decl_hook)
     c_block_cxx_decl_hook (fn);
-  DECL_INITIAL (fn) = make_node (BLOCK);
-  tree res = build_decl (UNKNOWN_LOCATION, RESULT_DECL, NULL_TREE, rettype);
-  DECL_ARTIFICIAL (res) = 1;
-  DECL_IGNORED_P (res) = 1;
-  DECL_CONTEXT (res) = fn;
-  DECL_RESULT (fn) = res;
   tree parms = NULL_TREE, last = NULL_TREE;
   for (tree a = argtypes; a && TREE_VALUE (a) != void_type_node;
        a = TREE_CHAIN (a))
@@ -403,11 +394,56 @@ c_block_make_function (const char *prefix, int id, tree rettype,
       chain_field (&parms, &last, p);
     }
   DECL_ARGUMENTS (fn) = parms;
+  *parms_out = parms;
+  return fn;
+}
+
+/* Create a static, artificial function ARGTYPES -> RETTYPE and let
+   BODY_FN make its body from the parameters and the result declaration.
+   ARGTYPES is a TREE_LIST of types.  */
+
+tree
+c_block_make_function (const char *prefix, int id, tree rettype,
+		       tree argtypes,
+		       tree (*body_fn) (void *, tree, tree), void *data)
+{
+  tree parms;
+  tree fn = make_function_decl (prefix, id, rettype,
+				chainon (argtypes, void_list_node), &parms);
+  DECL_INITIAL (fn) = make_node (BLOCK);
+  tree res = build_decl (UNKNOWN_LOCATION, RESULT_DECL, NULL_TREE, rettype);
+  DECL_ARTIFICIAL (res) = 1;
+  DECL_IGNORED_P (res) = 1;
+  DECL_CONTEXT (res) = fn;
+  DECL_RESULT (fn) = res;
   push_struct_function (fn);
   tree body = body_fn (data, parms, res);
   DECL_SAVED_TREE (fn) = body;
   pop_cfun ();
   cgraph_node::finalize_function (fn, true);
+  return fn;
+}
+
+/* Create the variadic function ARGTYPES, ... -> RETTYPE that adds DELTA
+   bytes to its first argument and jumps to TARGET with all the other
+   arguments unchanged.  A function that forwards its arguments cannot
+   forward the arguments of the "...".  Return NULL_TREE if the target
+   cannot make such a function.  */
+
+tree
+c_block_make_variadic_thunk (const char *prefix, int id, tree rettype,
+			     tree argtypes, tree target, HOST_WIDE_INT delta)
+{
+  tree parms;
+  tree fn = make_function_decl (prefix, id, rettype, argtypes, &parms);
+  if (!targetm.asm_out.can_output_mi_thunk (fn, delta, 0, target))
+    return NULL_TREE;
+  /* The thunk is output as assembler code, and the target function must
+     not be removed.  */
+  TREE_ASM_WRITTEN (fn) = 1;
+  TREE_ADDRESSABLE (target) = 1;
+  cgraph_node *tnode = cgraph_node::get_create (target);
+  tnode->create_thunk (fn, target, true, delta, 0, 0, NULL_TREE, target);
   return fn;
 }
 

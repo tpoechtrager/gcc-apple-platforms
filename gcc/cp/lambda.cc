@@ -2558,11 +2558,27 @@ cp_finish_block_literal (tree closure)
       tail = &TREE_CHAIN (*tail);
     }
   block_invoke_data idata = { rec, cfield, ct, op };
-  char iname[256];
-  bool named = c_block_invoke_name (iname, sizeof iname);
-  tree invoke = c_block_make_function (named ? iname : "__block_invoke",
-				       named ? -1 : id, rettype, argtypes,
-				       block_invoke_body, &idata);
+  std::string iname;
+  bool named = c_block_invoke_name (iname);
+  const char *iprefix = named ? iname.c_str () : "__block_invoke";
+  tree invoke;
+  if (stdarg_p (optype))
+    {
+      /* The body is the call operator.  An invoke function that calls it
+	 cannot pass on the arguments of the "...", so the invoke function
+	 only adjusts the first argument and jumps to the call operator.  */
+      HOST_WIDE_INT delta = cfield ? int_byte_position (cfield) : 0;
+      invoke = c_block_make_variadic_thunk (iprefix, named ? -1 : id, rettype,
+					    argtypes, op, delta);
+      if (!invoke)
+	{
+	  sorry ("a block with %<...%> is not supported for this target");
+	  return error_mark_node;
+	}
+    }
+  else
+    invoke = c_block_make_function (iprefix, named ? -1 : id, rettype,
+				    argtypes, block_invoke_body, &idata);
 
   tree copy = NULL_TREE, disp = NULL_TREE;
   if (helpers && cfield)
@@ -2666,7 +2682,28 @@ cp_finish_block_literal (tree closure)
   res = build2 (COMPOUND_EXPR, void_type_node, res, ini);
   if (TYPE_HAS_NONTRIVIAL_DESTRUCTOR (ct) && at_function_scope_p ())
     if (tree c = cxx_maybe_build_cleanup (cref, tf_warning_or_error))
-      push_cleanup (lit, c, false);
+      {
+	/* The literal may be in a branch of ?:, && or || that is not
+	   evaluated.  The cleanup of a temporary would end with the full
+	   expression, but this one runs at the end of the scope, so a flag
+	   says whether the captures were constructed, as for a temporary
+	   that is bound to a reference (extend_ref_init_temps_1).  */
+	if (scoped)
+	  {
+	    tree guard = build_local_temp (boolean_type_node);
+	    add_decl_expr (guard);
+	    finish_expr_stmt (cp_build_modify_expr (input_location, guard,
+						    NOP_EXPR,
+						    boolean_false_node,
+						    tf_warning_or_error));
+	    c = build3 (COND_EXPR, void_type_node, guard, c, NULL_TREE);
+	    tree set = cp_build_modify_expr (input_location, guard, NOP_EXPR,
+					     boolean_true_node,
+					     tf_warning_or_error);
+	    res = build2 (COMPOUND_EXPR, void_type_node, res, set);
+	  }
+	push_cleanup (lit, c, false);
+      }
   res = build2 (COMPOUND_EXPR, bptype, res,
 		fold_convert (bptype, build_fold_addr_expr (lit)));
   TREE_SIDE_EFFECTS (res) = 1;

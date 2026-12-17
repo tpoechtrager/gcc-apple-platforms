@@ -11922,10 +11922,10 @@ c_parser_block_literal (c_parser *parser)
       if (!ptr_p)
 	b->ret_quals = TYPE_QUALS (specs->type);
     }
-  char name[256];
-  if (!c_block_invoke_name (name, sizeof name))
-    snprintf (name, sizeof name, "__block_invoke_%d", b->id);
-  (*link)->u.id.id = get_identifier (name);
+  std::string name;
+  if (!c_block_invoke_name (name))
+    name = "__block_invoke_" + std::to_string (b->id);
+  (*link)->u.id.id = get_identifier (name.c_str ());
   (*link)->id_loc = loc;
   struct c_arg_info *args;
   if (!fdecl)
