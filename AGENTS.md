@@ -75,7 +75,7 @@ The code of the port was written by an LLM. GCC does not accept such code.
 
 | | armv6 | armv7, armv7s | armv7k |
 |---|---|---|---|
-| Target | `armv6-apple-darwin` | `arm-apple-darwin` | `armv7k-apple-darwin` |
+| Target | `armv6-apple-darwin` | `armv7-apple-darwin`, `armv7s-apple-darwin` | `armv7k-apple-darwin` |
 | ABI | APCS, soft-float calls | APCS, soft-float calls | `-mabi=aapcs16`, hard float |
 | Default mode | ARM | Thumb-2 | Thumb-2 |
 | Exceptions | SjLj | SjLj | DWARF |

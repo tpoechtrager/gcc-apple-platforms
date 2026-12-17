@@ -373,12 +373,15 @@ Each platform needs its own GCC, built against the SDK of that platform: the dev
 |---|---|---|
 | arm64 (all platforms) | `aarch64-apple-darwin<N>` | `aarch64-apple-<os><version>`, `-simulator`, `-macabi` (Mac Catalyst) |
 | x86_64 (simulators, Mac Catalyst) | `x86_64-apple-darwin<N>` | `x86_64-apple-<os><version>-simulator`, `x86_64-apple-ios<version>-macabi` |
-| armv7 and armv7s (armv7s is a multilib, `--enable-multilib`) | `arm-apple-darwin<N>` | `arm-apple-ios<version>` |
+| armv7 | `armv7-apple-darwin<N>` | `armv7-apple-ios<version>` |
+| armv7s | `armv7s-apple-darwin<N>` | `armv7s-apple-ios<version>` |
 | armv6 | `armv6-apple-darwin<N>` | `armv6-apple-ios<version>` |
 | armv7k | `armv7k-apple-darwin<N>` | `armv7k-apple-watchos<version>` |
 | arm64_32 | `arm64_32-apple-darwin<N>` | `arm64_32-apple-watchos<version>` |
 
 `<os>` is `ios`, `tvos`, `watchos`, `xros` (or `visionos`) or `macos`, for example `aarch64-apple-ios15.0`.
+
+Each target builds the runtime libraries for one architecture. For armv7 and armv7s, build two compilers.
 
 ### Example: iOS arm64
 
@@ -460,7 +463,7 @@ They have the same names and meaning as in Clang.
 
 `-mtargetos=` takes `macos`, `ios`, `tvos`, `watchos` and `xros` (or `visionos`). As in Clang, it is the only option for visionOS and Mac Catalyst.
 
-Without a version option or environment variable, GCC uses a fixed low minimum per target: iOS 7.0 for arm64, 6.0 for armv7 and armv7s, 4.2 for armv6, tvOS 9.0, watchOS 2.0 (5.0 for arm64_32), visionOS 1.0, Mac Catalyst 13.1, 14.0 for the arm64 simulators of iOS and tvOS, and 5.0 for the x86_64 iOS Simulator. Clang uses the version of the SDK instead. The OSXCross wrapper always passes a version.
+The default deployment targets are [below](#default-deployment-targets).
 
 As Clang does, GCC predefines the `TARGET_OS_*` macros of the target, so `TargetConditionals.h` gives the right platform, Mac Catalyst included. `-fno-define-target-os-macros` turns this off.
 
@@ -499,6 +502,32 @@ The defaults:
 | x86_64 simulators, Mac Catalyst | `-mtune=core2` (unchanged) | `core2` |
 
 `-mcpu=` and `-march=` override the default. armv7s includes the hardware divide instructions, VFPv4 and NEON.
+
+</details>
+
+<details>
+<summary>Default deployment targets</summary>
+
+<p></p>
+
+### Default deployment targets
+
+Without a version option, environment variable or version in the target triple, GCC uses a fixed low minimum per target. Clang uses the version of the SDK instead. The OSXCross wrapper always passes a version.
+
+| Target | Default |
+|---|---|
+| iOS arm64 | iOS 7.0 |
+| iOS armv7, armv7s | iOS 6.0 |
+| iOS armv6 | iOS 4.2 |
+| tvOS | tvOS 9.0 |
+| watchOS | watchOS 2.0 |
+| watchOS arm64_32 | watchOS 5.0 |
+| visionOS | visionOS 1.0 |
+| Mac Catalyst | 13.1 |
+| iOS and tvOS Simulator arm64 | 14.0 |
+| iOS Simulator x86_64 | 5.0 |
+
+A version in the triple, as in `aarch64-apple-ios15.0`, replaces the default. The options and environment variables replace both.
 
 </details>
 

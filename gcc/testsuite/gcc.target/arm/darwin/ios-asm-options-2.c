@@ -4,6 +4,6 @@
 
 int dummy;
 
-/* { dg-message "-arch armv\[67\] .-mios-version-min=10.3. -o" "explicit" { target *-*-* } 0 } */
+/* { dg-message "-arch armv(6|7s?) .-mios-version-min=10.3. -o" "explicit" { target *-*-* } 0 } */
 /* { dg-bogus "-mmacosx-version-min=10.3" "macos" { target *-*-* } 0 } */
 /* { dg-excess-errors "" } */

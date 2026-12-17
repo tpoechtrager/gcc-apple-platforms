@@ -1557,15 +1557,21 @@ arm*-*-darwin*)
 		tm_defines="$tm_defines DARWIN_DEFAULT_PLATFORM_OS=\\\"watchos\\\""
 		tm_defines="$tm_defines DARWIN_DEFAULT_PLATFORM_VERSION=\\\"2.0\\\""
 		;;
-	  *)
-		# The oldest device with armv7 is the iPhone 3GS, a Cortex-A8.
-		case ${target_alias} in
-		  armv7s-apple-ios*) with_cpu=${with_cpu:-swift} ;;
-		  *)
-		    with_arch=${with_arch:-armv7-a+simd}
-		    with_tune=${with_tune:-cortex-a8} ;;
-		esac
+	  armv7s*)
+		# The oldest device with armv7s is the iPhone 5, a Swift.
+		with_cpu=${with_cpu:-swift}
 		with_mode=${with_mode:-thumb}
+		;;
+	  armv7-*)
+		# The oldest device with armv7 is the iPhone 3GS, a Cortex-A8.
+		with_arch=${with_arch:-armv7-a+simd}
+		with_tune=${with_tune:-cortex-a8}
+		with_mode=${with_mode:-thumb}
+		;;
+	  *)
+		echo "Error: ${target}: name the architecture: armv6, armv7," \
+		  "armv7s or armv7k" 1>&2
+		exit 1
 		;;
 	esac
 	with_float=${with_float:-softfp}

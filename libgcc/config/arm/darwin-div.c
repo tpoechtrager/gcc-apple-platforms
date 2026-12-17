@@ -1,4 +1,4 @@
-/* Integer division for arm-apple-darwin.
+/* Integer division for ARM Darwin.
 
    This file is part of GCC.
 
