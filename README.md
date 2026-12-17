@@ -15,6 +15,13 @@ On top of that, this fork adds:
 - **A backend for 32-bit ARM Mach-O**: armv6, armv7, armv7s and armv7k. GCC never had one.
 - **arm64_32** of the Apple Watch Series 4 to 8: arm64 with 32-bit pointers, a mode that iains' arm64 backend does not have.
 - **arm64 calls and structure layouts as in Clang**, on macOS too. This changes the ABI towards iains' branch in a few cases, see [the differences](#differences-from-iains-branch-and-from-older-gcc).
+- **Clang's blocks extension** (`-fblocks`) in C, C++ and Obj-C:
+  - Clang's ABI: blocks can be passed between code built by GCC and by Clang.
+  - The block APIs of the SDKs' C libraries can be used: libdispatch (`dispatch_async`, ...), `qsort_b` and the other `_b` functions of libc, CoreFoundation, CoreAudio.  
+    Foundation, AppKit, Security, Network and XPC still do not compile with GCC, for reasons other than blocks (Obj-C generics, Clang attributes).
+  - On by default on Apple platforms, as in Clang.
+  - Also works on other systems, off by default there: tested on Linux x86_64 with `-fblocks -lBlocksRuntime`.  
+    Other systems need a blocks runtime as well.
 
 What's supported, in C and C++:
 
@@ -144,6 +151,7 @@ The place after ✅ says where it was tested:
 | OpenMP <sup>[3](#note-3)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;iPhone&nbsp;4S | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;iPhone&nbsp;4S |
 | Transactional memory (libitm) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;iPhone&nbsp;4S | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> |
 | Pointers to nested functions <sup>[4](#note-4)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;iPhone&nbsp;4S | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;iPod&nbsp;2G |
+| Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ | ❔ |
 | Obj-C (without Foundation) <sup>[6](#note-6)</sup> | ❔&nbsp;builds | ❔&nbsp;builds | ❔&nbsp;builds | ❔ |
 | Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ✅ | ✅ | ✅ |
 | Objects compatible with Clang | ✅ | ✅ | ✅ | ✅ |
@@ -163,6 +171,7 @@ The place after ✅ says where it was tested:
 | OpenMP <sup>[3](#note-3)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim |
 | Transactional memory (libitm) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim |
 | Pointers to nested functions <sup>[4](#note-4)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
+| Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
 | Obj-C (without Foundation) <sup>[6](#note-6)</sup> | ❔&nbsp;builds | ❔ |
 | Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ✅ |
 | Objects compatible with Clang | ✅ | ✅ |
@@ -239,7 +248,40 @@ The same C and C++ program was built with GCC and with Clang 23, at `-O0` and `-
 
 Five small programs (classes and messages, categories, protocols, `@try`/`@catch`, fast enumeration and `@synchronized`, with their own root class instead of Foundation) compile and link with GCC for iOS arm64, armv7 and armv7s, at `-O0` and `-O2`. The class, method, protocol and category data in the objects equals that of Clang 23, apart from the order. Known differences: the ivar offset variables are 8 bytes on arm64 (Clang: 4), the image info flags differ before linking, and GCC does not use Clang's optimized runtime calls such as `objc_alloc_init`.
 
-The programs ran in the emulator, but only with GCC's own libobjc (GNU runtime), not with the Objective-C runtime of iOS. `@property`, blocks, ARC and string literals were not tested.
+The programs ran in the emulator, but only with GCC's own libobjc (GNU runtime), not with the Objective-C runtime of iOS. `@property`, ARC and string literals were not tested. Blocks that capture Obj-C objects ran with the Objective-C runtime of the system on macOS and in the simulators ([note 7](#note-7)).
+
+</details>
+
+<a name="note-7"></a>
+<details>
+<summary><b><sup>[7]</sup> About blocks</b></summary>
+
+<p></p>
+
+What was tested:
+
+- **macOS**: programs that check their own results, built with GCC and with Clang 23, ran directly for macOS and Mac Catalyst and in the simulators: arm64 on GitHub's Apple silicon runners (iOS, tvOS, watchOS and visionOS), x86_64 on macOS 26 (iOS, tvOS and watchOS). All pass with both compilers. They cover:
+  - captures, `__block` variables, nested and global blocks, `Block_copy` and `Block_release`;
+  - `qsort_b` and libdispatch: serial queues, groups, `dispatch_apply`, `dispatch_after`, `dispatch_once`, `dispatch_block_create`;
+  - C++ objects with copy constructors and destructors in blocks, `__block std::string`, blocks in `std::function` and templates;
+  - Obj-C objects in blocks with the Objective-C runtime of the system (without ARC): retain and release by `Block_copy`, `self` and ivars, `dealloc` after the last release;
+  - blocks made by GCC and called, copied and released by code built by Clang, and the other way round.
+- **Emulator** (arm64, armv7, armv7k, arm64_32 and x86_64), compared with Clang 23:
+  - programs that mix GCC and Clang objects, C and C++, `-O0` and `-O2`: same output (the C programs also for arm64 tvOS, watchOS and visionOS);
+  - the size and offsets of 197 block literals: identical;
+  - the type signatures for 130 types: identical, except for the differences below;
+  - the layout of the captured Obj-C objects for about 1700 random sets of captures: identical.
+- **GCC's test suites**: GCC's tests for arm64 iOS in the emulator give the same results with blocks on as without them (24629 passing execute tests). The blocks tests of this fork (C, C++, Obj-C, Obj-C++) pass on Linux x86_64 with `-lBlocksRuntime`.
+- **Real code built with GCC**: ld64 and 13 other tools of cctools, built on Linux, give the same output as when built with Clang. The C parts of libdispatch (swift-corelibs-libdispatch 6.2.2) pass 22 of 22 tests on Linux.
+- **SDK headers**: the headers of the SDKs of all platforms were compiled with and without blocks, as C, C++ and Obj-C. No header that compiles without blocks fails with them.
+- **Runtime libraries**: GCC and its runtime libraries, libstdc++ and libobjc included, build with blocks on for macOS, iOS, the iOS and watchOS simulators and arm64_32.
+
+Differences from Clang:
+
+- No ARC and no `__weak`, as GCC has no ARC.
+- The type signature of a block that returns a const pointer, or takes an array or an `ext_vector_type` parameter, differs.
+- On armv7, a block that captures a C++ object with a constructor or a virtual function together with a 16-byte vector is 64 bytes instead of 48. Only the code that creates the block uses the offsets, so calls between GCC and Clang code are not affected.
+- The invoke function of a C++ block has no debug info entry of its own.
 
 </details>
 
@@ -256,6 +298,7 @@ The tables of the other platforms are shortened. What is not listed was not test
 | GCC execute tests | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;RK3399<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Ryzen&nbsp;9000<sup>[1](#note-1)</sup> |
 | Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
 | Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
+| Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
 | Platform and minimum version of the binaries checked | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ✅ | ✅ | ❔ | ❔ |
 
@@ -269,6 +312,7 @@ The tables of the other platforms are shortened. What is not listed was not test
 | GCC execute tests | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Ryzen&nbsp;9000<sup>[1](#note-1)</sup> |
 | Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
 | Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
+| Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
 | Platform and minimum version of the binaries checked | ✅ | ✅ | ✅ |
 | Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ❔ | ❔ |
 
@@ -282,6 +326,7 @@ The tables of the other platforms are shortened. What is not listed was not test
 | GCC execute tests | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Ryzen&nbsp;9000<sup>[1](#note-1)</sup> |
 | Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
 | Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
+| Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ❔&nbsp;builds |
 | Platform and minimum version of the binaries checked | ✅ | ✅ | ✅ |
 | Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ❔ | ❔ |
 
@@ -295,6 +340,7 @@ The tables of the other platforms are shortened. What is not listed was not test
 | GCC execute tests | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Ryzen&nbsp;9000<sup>[1](#note-1)</sup> |
 | Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
 | Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
+| Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;macOS | ✅&nbsp;macOS |
 | Platform and minimum version of the binaries checked | ✅ | ✅ |
 | Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ❔ |
 
@@ -643,6 +689,7 @@ To be clear about this: I could not have done this without AI, nor without @iain
 - `__thread` and `thread_local` use emulated TLS. These variables cannot be shared with objects compiled by Clang, and the debugger does not show them.
 - `__attribute__ ((alias ("f")))`, which makes a second name for the function `f`, works on arm64 only together with `weak`, and not at all on 32-bit ARM.
 - Profiling with `-pg` (gprof) does not work.
+- Blocks: there is no ARC and no `__weak`, as GCC has no ARC.
 - C++ exceptions through frames compiled by Clang need `-mcompact-unwind` when `g++` links, or link with `clang++`.
 - `dsymutil` of LLVM 23 writes an empty dSYM for some C++ lambdas compiled by GCC: use `dsymutil --linker classic`, or `dsymutil` of LLVM 21.
 - armv6: iOS 4.2 does not support `@rpath`, so the shared runtime libraries are linked with `@loader_path` and have to be next to the program (or get another install name with `install_name_tool`).

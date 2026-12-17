@@ -494,6 +494,7 @@ const struct c_common_resword c_common_reswords[] =
   { "__signed",		RID_SIGNED,	0 },
   { "__signed__",	RID_SIGNED,	0 },
   { "__thread",		RID_THREAD,	0 },
+  { "__block",		RID_BLOCK_QUAL,	D_BLOCKS },
   { "__transaction_atomic", RID_TRANSACTION_ATOMIC, 0 },
   { "__transaction_relaxed", RID_TRANSACTION_RELAXED, 0 },
   { "__transaction_cancel", RID_TRANSACTION_CANCEL, 0 },
@@ -10747,6 +10748,9 @@ init_has_feature ()
       const bool feature_p = !(info->flags & HF_FLAG_EXT);
       c_common_register_feature (info->ident, feature_p);
     }
+
+  if (flag_blocks)
+    c_common_register_feature ("blocks", true);
 
   c_family_register_lang_features ();
   targetcm.register_features ();

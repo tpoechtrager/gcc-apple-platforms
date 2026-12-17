@@ -28,6 +28,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "attribs.h"
 #include "debug.h"
 #include "c-family/c-pragma.h"
+#include "c-family/c-blocks.h"
 #include "gcc-rich-location.h"
 #include "spellcheck-tree.h"
 #include "parser.h"
@@ -362,7 +363,7 @@ append_imported_binding_slot (tree *slot, tree name, unsigned ix)
 
 /* Add DECL to the list of things declared in binding level B.  */
 
-static void
+void
 add_decl_to_level (cp_binding_level *b, tree decl)
 {
   gcc_assert (b->kind != sk_class);
@@ -2700,6 +2701,11 @@ pop_local_binding (tree id, tree decl)
     /* It's easiest to write the loops that call this function without
        checking whether or not the entities involved have names.  We
        get here for such an entity.  */
+    return;
+
+  /* A variable that only the debug info of a block describes has the name
+     of another variable but no binding.  */
+  if (c_block_debug_decl_p (decl))
     return;
 
   /* Get the innermost binding for ID.  */
@@ -5460,6 +5466,22 @@ pushdecl_outermost_localscope (tree x)
     b = n;
 
   return b ? do_pushdecl_with_scope (x, b) : error_mark_node;
+}
+
+/* Add X, a variable that only the debug info of a block describes, to the
+   local scope just before the function parms.  It has no binding.  */
+
+void
+add_debug_decl_outermost_localscope (tree x)
+{
+  cp_binding_level *b = NULL;
+  cp_binding_level *n = current_binding_level;
+  while (n && n->kind != sk_block)
+    n = n->level_chain;
+  for (; n && n->kind != sk_function_parms; n = b->level_chain)
+    b = n;
+  if (b)
+    add_decl_to_level (b, x);
 }
 
 /* Checks if BINDING is a binding that we can export.  */

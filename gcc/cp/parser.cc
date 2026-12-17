@@ -27,6 +27,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "c-family/c-common.h"
 #include "timevar.h"
 #include "stringpool.h"
+#include "c-family/c-blocks.h"
 #include "cgraph.h"
 #include "print-tree.h"
 #include "attribs.h"
@@ -1406,6 +1407,7 @@ cp_keyword_starts_decl_specifier_p (enum rid keyword)
     case RID_EXTERN:
     case RID_MUTABLE:
     case RID_THREAD:
+    case RID_BLOCK_QUAL:
       /* Elaborated type specifiers.  */
     case RID_ENUM:
     case RID_CLASS:
@@ -2053,6 +2055,7 @@ make_pointer_declarator (cp_cv_quals cv_qualifiers, cp_declarator *target,
   declarator->declarator = target;
   declarator->u.pointer.qualifiers = cv_qualifiers;
   declarator->u.pointer.class_type = NULL_TREE;
+  declarator->u.pointer.block_p = false;
   if (target)
     {
       declarator->id_loc = target->id_loc;
@@ -2700,7 +2703,10 @@ static cp_expr cp_parser_builtin_c23_va_start (cp_parser *);
 static cp_expr cp_parser_builtin_offsetof
   (cp_parser *);
 static cp_expr cp_parser_lambda_expression
-  (cp_parser *, bool = false);
+  (cp_parser *, bool = false, bool = false);
+static GTY(()) tree block_return_type;
+static GTY(()) tree block_attributes;
+static tree cp_parser_block_return_type (cp_parser *);
 static void cp_parser_lambda_introducer
   (cp_parser *, tree);
 static bool cp_parser_lambda_declarator_opt
@@ -4780,6 +4786,14 @@ cp_parser_make_indirect_declarator (enum tree_code code, tree class_type,
   if (code == ERROR_MARK || target == cp_error_declarator)
     return cp_error_declarator;
 
+  if (code == BIT_XOR_EXPR)
+    {
+      /* A block pointer.  */
+      cp_declarator *d = make_pointer_declarator (cv_qualifiers, target,
+						  attributes);
+      d->u.pointer.block_p = true;
+      return d;
+    }
   if (code == INDIRECT_REF)
     if (class_type == NULL_TREE)
       return make_pointer_declarator (cv_qualifiers, target, attributes);
@@ -4806,6 +4820,8 @@ cp_parser_new (cp_lexer *lexer)
     binops_by_token[binops[i].token_type] = binops[i];
 
   cp_parser *parser = ggc_cleared_alloc<cp_parser> ();
+  if (flag_blocks)
+    cp_block_init ();
   parser->lexer = lexer;
   parser->context = cp_parser_context_new (NULL);
 
@@ -7264,6 +7280,19 @@ cp_parser_primary_expression (cp_parser *parser,
       }
 
     case CPP_XOR:
+      /* "(^)" is the declarator of a block pointer type, which a
+	 tentative parse of an expression sees first, as in
+	 "new (void (^)()) (^{})".  */
+      if (flag_blocks
+	  && cp_lexer_peek_nth_token (parser->lexer, 2)->type != CPP_XOR
+	  && (cp_lexer_peek_nth_token (parser->lexer, 2)->type
+	      != CPP_CLOSE_PAREN))
+	{
+	  cp_expr blk = cp_parser_lambda_expression (parser, false, true);
+	  if (cp_parser_error_occurred (parser))
+	    return error_mark_node;
+	  return blk;
+	}
       if (cp_lexer_peek_nth_token (parser->lexer, 2)->type == CPP_XOR)
 	{
 	  error_at (token->location,
@@ -11339,12 +11368,16 @@ cp_parser_tokens_start_cast_expression (cp_parser *parser)
     case CPP_AND_EQ:
     case CPP_XOR_EQ:
     case CPP_OR_EQ:
-    case CPP_XOR:
     case CPP_OR:
     case CPP_OR_OR:
     case CPP_EOF:
     case CPP_ELLIPSIS:
       return 0;
+
+    case CPP_XOR:
+      /* With -fblocks, '^' may start a block literal, as in
+	 '(void *) ^{ }'.  Try a cast first, as for '['.  */
+      return flag_blocks ? -1 : 0;
 
     case CPP_OPEN_PAREN:
       /* In ((type ()) () the last () isn't a valid cast-expression,
@@ -12807,9 +12840,75 @@ cp_parser_trait (cp_parser* parser, const cp_trait* trait)
 
    Returns a representation of the expression.  */
 
+/* Parse the return type of a block literal: a type-specifier-seq and
+   ptr-operators, but no function declarator, as that is the parameter list
+   of the block.  */
+
+static tree
+cp_parser_block_return_type (cp_parser *parser)
+{
+  cp_decl_specifier_seq specs;
+  clear_decl_specs (&specs);
+  cp_parser_type_specifier_seq (parser, CP_PARSER_FLAGS_NONE, false, false,
+				&specs);
+  if (cp_parser_error_occurred (parser) || specs.type == error_mark_node)
+    return error_mark_node;
+  struct op
+  {
+    enum tree_code code;
+    tree class_type;
+    cp_cv_quals cvq;
+    tree attrs;
+  };
+  auto_vec<op> ops;
+  for (;;)
+    {
+      op o;
+      /* The parameter list follows the return type, which is not an
+	 error here.  */
+      cp_parser_parse_tentatively (parser);
+      o.code = cp_parser_ptr_operator (parser, &o.class_type, &o.cvq,
+				       &o.attrs);
+      if (!cp_parser_parse_definitely (parser) || o.code == ERROR_MARK)
+	break;
+      ops.safe_push (o);
+    }
+  cp_declarator *d = NULL;
+  for (unsigned i = ops.length (); i-- > 0;)
+    d = cp_parser_make_indirect_declarator (ops[i].code, ops[i].class_type,
+					    ops[i].cvq, d, ops[i].attrs);
+  return groktypename (&specs, d, false);
+}
+
+/* Return the parameter list for the parameter types of the function type
+   FNTYPE, which a block literal takes from its return type, a typedef name
+   of a function type, as in Clang.  */
+
+static tree
+cp_parser_block_parameters (tree fntype)
+{
+  tree list = NULL_TREE;
+  tree t = TYPE_ARG_TYPES (fntype);
+  for (; t && t != void_list_node; t = TREE_CHAIN (t))
+    {
+      cp_decl_specifier_seq specs;
+      clear_decl_specs (&specs);
+      specs.type = TREE_VALUE (t);
+      specs.any_specifiers_p = true;
+      specs.any_type_specifiers_p = true;
+      tree attrs = NULL_TREE;
+      tree parm = grokdeclarator (NULL, &specs, PARM, 0, &attrs);
+      list = chainon (list, build_tree_list (NULL_TREE, parm));
+    }
+  if (t == void_list_node)
+    list = chainon (list, void_list_node);
+  return list;
+}
+
 static cp_expr
 cp_parser_lambda_expression (cp_parser* parser,
-			     bool consteval_block_p/*=false*/)
+			     bool consteval_block_p/*=false*/,
+			     bool block_p/*=false*/)
 {
   tree lambda_expr = build_lambda_expr ();
   tree type;
@@ -12819,9 +12918,26 @@ cp_parser_lambda_expression (cp_parser* parser,
 
   LAMBDA_EXPR_LOCATION (lambda_expr) = token->location;
   LAMBDA_EXPR_CONSTEVAL_BLOCK_P (lambda_expr) = consteval_block_p;
+  if (block_p)
+    {
+      /* A block literal: ^ return-type(opt) (parameters)(opt) { body }.  */
+      LAMBDA_EXPR_BLOCK_P (lambda_expr) = true;
+      LAMBDA_EXPR_DEFAULT_CAPTURE_MODE (lambda_expr) = CPLD_COPY;
+      cp_lexer_consume_token (parser->lexer);
+      if (cp_next_tokens_can_be_gnu_attribute_p (parser))
+	block_attributes = cp_parser_gnu_attributes_opt (parser);
+      else
+	block_attributes = NULL_TREE;
+      cp_token *next = cp_lexer_peek_token (parser->lexer);
+      if (next->type != CPP_OPEN_PAREN && next->type != CPP_OPEN_BRACE)
+	block_return_type = cp_parser_block_return_type (parser);
+      else
+	block_return_type = NULL_TREE;
+    }
 
-  if (cxx_dialect >= cxx20)
-    /* C++20 allows lambdas in unevaluated context.  */;
+  if (cxx_dialect >= cxx20 || block_p)
+    /* C++20 allows lambdas in unevaluated context, and Clang a block in
+       any language mode, such as in the __typeof of Block_copy.  */;
   else if (cp_unevaluated_operand)
     {
       if (!token->error_reported)
@@ -12850,7 +12966,7 @@ cp_parser_lambda_expression (cp_parser* parser,
 
   auto gr = make_temp_override (parser->greater_than_is_operator_p, true);
 
-  if (!consteval_block_p)
+  if (!consteval_block_p && !block_p)
     {
       cp_parser_lambda_introducer (parser, lambda_expr);
       if (cp_parser_error_occurred (parser))
@@ -12957,11 +13073,13 @@ cp_parser_lambda_expression (cp_parser* parser,
     LAMBDA_EXPR_CAPTURE_LIST (lambda_expr)
       = nreverse (LAMBDA_EXPR_CAPTURE_LIST (lambda_expr));
 
-    if (ok)
+    if (ok && !block_p)
       maybe_add_lambda_conv_op (type);
 
     /* Leave the lambda scope.  */
     pop_bindings_and_leave_scope ();
+    if (ok && block_p && !processing_template_decl)
+      cp_block_sort_captures (lambda_expr, type);
     finish_struct (type, /*attributes=*/NULL_TREE);
 
     in_expansion_stmt = save_in_expansion_stmt;
@@ -12993,7 +13111,11 @@ cp_parser_lambda_expression (cp_parser* parser,
 						      parser->lexer);
 
   if (ok)
-    lambda_expr = build_lambda_object (lambda_expr);
+    {
+      lambda_expr = build_lambda_object (lambda_expr);
+      if (block_p && !processing_template_decl)
+	lambda_expr = cp_finish_block_literal (lambda_expr);
+    }
   else
     lambda_expr = error_mark_node;
 
@@ -13348,7 +13470,10 @@ cp_parser_lambda_declarator_opt (cp_parser* parser, tree lambda_expr,
   tree exception_spec = NULL_TREE;
   tree template_param_list = NULL_TREE;
   tree tx_qual = NULL_TREE;
-  tree return_type = NULL_TREE;
+  tree return_type = block_return_type;
+  block_return_type = NULL_TREE;
+  tree block_attrs = block_attributes;
+  block_attributes = NULL_TREE;
   tree trailing_requires_clause = NULL_TREE;
   bool has_param_list = false;
   location_t omitted_parms_loc = UNKNOWN_LOCATION;
@@ -13608,6 +13733,13 @@ cp_parser_lambda_declarator_opt (cp_parser* parser, tree lambda_expr,
   if (cp_next_tokens_can_be_gnu_attribute_p (parser))
     gnu_attrs = chainon (gnu_attrs, cp_parser_gnu_attributes_opt (parser));
 
+  if (!has_param_list && return_type
+      && TREE_CODE (return_type) == FUNCTION_TYPE)
+    {
+      param_list = cp_parser_block_parameters (return_type);
+      return_type = TREE_TYPE (return_type);
+    }
+
   if (has_param_list)
     {
       /* Avoid ICE on lambda-requires6a.C.  */
@@ -13675,9 +13807,14 @@ cp_parser_lambda_declarator_opt (cp_parser* parser, tree lambda_expr,
 				       std_attrs,
 				       UNKNOWN_LOCATION);
 
-    fco = grokmethod (&return_type_specs,
-		      declarator,
-		      chainon (gnu_attrs, lambda_specs.attributes));
+    tree fco_attrs = chainon (gnu_attrs, lambda_specs.attributes);
+    if (LAMBDA_EXPR_BLOCK_P (lambda_expr))
+      fco_attrs
+	= chainon (c_block_adjust_attributes (chainon (block_attrs, fco_attrs),
+					      true),
+		   tree_cons (get_identifier ("__block_invoke"), NULL_TREE,
+			      NULL_TREE));
+    fco = grokmethod (&return_type_specs, declarator, fco_attrs);
     if (fco != error_mark_node)
       {
 	DECL_INITIALIZED_IN_CLASS_P (fco) = 1;
@@ -18920,6 +19057,11 @@ cp_parser_decl_specifier_seq (cp_parser* parser,
 	  cp_lexer_consume_token (parser->lexer);
 	  break;
 
+	case RID_BLOCK_QUAL:
+	  ds = ds_block;
+	  cp_lexer_consume_token (parser->lexer);
+	  break;
+
 	default:
 	  /* We did not yet find a decl-specifier yet.  */
 	  found_decl_spec = false;
@@ -19089,6 +19231,7 @@ cp_parser_storage_class_specifier_opt (cp_parser* parser)
     case RID_EXTERN:
     case RID_MUTABLE:
     case RID_THREAD:
+    case RID_BLOCK_QUAL:
       /* Consume the token.  */
       return cp_lexer_consume_token (parser->lexer)->u.value;
 
@@ -27425,6 +27568,8 @@ cp_parser_ptr_operator (cp_parser* parser,
     code = INDIRECT_REF;
   else if (token->type == CPP_AND)
     code = ADDR_EXPR;
+  else if (flag_blocks && token->type == CPP_XOR)
+    code = BIT_XOR_EXPR;
   else if ((cxx_dialect != cxx98) &&
 	   token->type == CPP_AND_AND) /* C++0x only */
     code = NON_LVALUE_EXPR;
@@ -27438,7 +27583,7 @@ cp_parser_ptr_operator (cp_parser* parser,
 	 `&', if we are allowing GNU extensions.  (The only qualifier
 	 that can legally appear after `&' is `restrict', but that is
 	 enforced during semantic analysis.  */
-      if (code == INDIRECT_REF
+      if (code == INDIRECT_REF || code == BIT_XOR_EXPR
 	  || cp_parser_allow_gnu_extensions_p (parser))
 	*cv_quals = cp_parser_cv_qualifier_seq_opt (parser);
 

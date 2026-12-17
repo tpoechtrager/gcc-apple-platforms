@@ -24,6 +24,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "cp-tree.h"
 #include "cp-objcp-common.h"
 #include "c-family/c-common.h"
+#include "c-family/c-blocks.h"
 #include "dwarf2.h"
 #include "stringpool.h"
 
@@ -279,6 +280,9 @@ cp_get_debug_type (const_tree type)
   if (TYPE_PTRMEMFUNC_P (type) && !typedef_variant_p (type))
     dtype = build_offset_type (TYPE_PTRMEMFUNC_OBJECT_TYPE (type),
 			       TREE_TYPE (TYPE_PTRMEMFUNC_FN_TYPE (type)));
+  else if (flag_blocks && c_block_pointer_type_p (type))
+    /* The type is made once and kept by the map of the blocks code.  */
+    return c_block_debug_type (type);
 
   /* We cannot simply return the debug type here because the function uses
      the type canonicalization hashtable, which is GC-ed, so its behavior

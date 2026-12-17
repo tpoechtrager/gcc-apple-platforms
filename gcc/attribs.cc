@@ -728,6 +728,7 @@ decl_attributes (tree *node, tree attributes, int flags,
 	= lookup_scoped_attribute_spec (ns, name);
       int fn_ptr_quals = 0;
       tree fn_ptr_tmp = NULL_TREE;
+      tree fn_ptr_attrs = NULL_TREE;
       const bool cxx11_attr_p = cxx11_attribute_p (attr);
 
       if (spec == NULL)
@@ -821,6 +822,7 @@ decl_attributes (tree *node, tree attributes, int flags,
 		 declarator, grumble grumble.  */
 	      fn_ptr_tmp = TREE_TYPE (*anode);
 	      fn_ptr_quals = TYPE_QUALS (*anode);
+	      fn_ptr_attrs = TYPE_ATTRIBUTES (*anode);
 	      anode = &fn_ptr_tmp;
 	      flags &= ~(int) ATTR_FLAG_TYPE_IN_PLACE;
 	    }
@@ -933,6 +935,7 @@ decl_attributes (tree *node, tree attributes, int flags,
 		{
 		  fn_ptr_tmp = TREE_TYPE (*anode);
 		  fn_ptr_quals = TYPE_QUALS (*anode);
+		  fn_ptr_attrs = TYPE_ATTRIBUTES (*anode);
 		  anode = &fn_ptr_tmp;
 		}
 	      *anode = cur_and_last_decl[0];
@@ -1012,6 +1015,19 @@ decl_attributes (tree *node, tree attributes, int flags,
 	  /* Rebuild the function pointer type and put it in the
 	     appropriate place.  */
 	  fn_ptr_tmp = build_pointer_type (fn_ptr_tmp);
+	  /* A block pointer is a pointer type with an attribute that
+	     identifies it.  Keep it, and its own canonical type.  */
+	  if (lookup_attribute ("__block_pointer", fn_ptr_attrs))
+	    {
+	      fn_ptr_tmp
+		= build_type_attribute_variant (fn_ptr_tmp,
+						tree_cons (get_identifier
+							   ("__block_pointer"),
+							   NULL_TREE,
+							   NULL_TREE));
+	      if (!TYPE_STRUCTURAL_EQUALITY_P (fn_ptr_tmp))
+		TYPE_CANONICAL (fn_ptr_tmp) = fn_ptr_tmp;
+	    }
 	  if (fn_ptr_quals)
 	    fn_ptr_tmp = build_qualified_type (fn_ptr_tmp, fn_ptr_quals);
 	  if (DECL_P (*node))

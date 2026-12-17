@@ -23,6 +23,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "coretypes.h"
 #include "tree.h"
 #include "cp-tree.h"
+#include "c-family/c-blocks.h"
 #include "gimple-expr.h"
 #include "cgraph.h"
 #include "stor-layout.h"
@@ -1781,7 +1782,10 @@ strip_typedefs (tree t, bool *remove_attributes /* = NULL */,
     {
     case POINTER_TYPE:
       type = strip_typedefs (TREE_TYPE (t), remove_attributes, flags);
-      result = build_pointer_type_for_mode (type, TYPE_MODE (t), false);
+      if (c_block_pointer_type_p (t))
+	result = c_build_block_pointer_type (type);
+      else
+	result = build_pointer_type_for_mode (type, TYPE_MODE (t), false);
       break;
     case REFERENCE_TYPE:
       type = strip_typedefs (TREE_TYPE (t), remove_attributes, flags);

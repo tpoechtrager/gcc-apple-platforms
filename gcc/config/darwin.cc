@@ -3906,6 +3906,11 @@ darwin_override_options (void)
 	flag_next_runtime = 100000;
     }
 
+  /* Clang enables blocks on every Darwin platform, and the blocks runtime
+     is part of libSystem.  */
+  if (!OPTION_SET_P (flag_blocks))
+    flag_blocks = 1;
+
   /* Unless set, use ABI 2 with the NeXT runtime on 64-bit targets and on
      the iOS platforms, which have no 32-bit ABI 0 or 1 runtime.  */
   if (!OPTION_SET_P (flag_objc_abi))

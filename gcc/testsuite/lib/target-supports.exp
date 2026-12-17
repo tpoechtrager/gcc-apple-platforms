@@ -649,6 +649,28 @@ proc check_dot_available { } {
     return 1
 }
 
+# Return 1 if the target can compile, link and run programs that use
+# blocks (-fblocks).  Outside Darwin this needs libBlocksRuntime.
+
+proc check_effective_target_blocks_runtime { } {
+    set flags "-fblocks"
+    if { ![istarget *-*-darwin*] } {
+	append flags " -lBlocksRuntime"
+    }
+    return [check_runtime blocks_runtime {
+	#include <Block.h>
+	int main (void)
+	{
+	  int k = 1;
+	  int (^b)(void) = ^{ return k; };
+	  int (^c)(void) = Block_copy (b);
+	  int r = c ();
+	  Block_release (c);
+	  return r - 1;
+	}
+    } $flags]
+}
+
 # Return 1 if according to target_info struct and explicit target list
 # target is supposed to support trampolines.
 

@@ -13055,6 +13055,10 @@ potential_constant_expression_1 (tree t, bool want_rval, bool strict, bool now,
     case TU_LOCAL_ENTITY:
       return false;
 
+    /* The storage of a stack block literal is not constant.  */
+    case COMPOUND_LITERAL_EXPR:
+      return false;
+
     /* A splice expression is dependent, but will be constant after
        substitution.  */
     case SPLICE_EXPR:

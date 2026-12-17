@@ -33,6 +33,10 @@ along with GCC; see the file COPYING3.  If not see
 #include "cp-tree.h"
 #include "timevar.h"
 #include "stringpool.h"
+#include "c-family/c-blocks.h"
+
+/* True while the initializer of a capture is substituted.  */
+static bool block_capture_init_p;
 #include "varasm.h"
 #include "attribs.h"
 #include "stor-layout.h"
@@ -16368,6 +16372,28 @@ tsubst_decl (tree t, tree args, tsubst_flags_t complain,
 	  }
 	else if (DECL_SELF_REFERENCE_P (t))
 	  SET_DECL_SELF_REFERENCE_P (r);
+	if (flag_blocks && VAR_P (r)
+	    && lookup_attribute ("__block_pending", DECL_ATTRIBUTES (r)))
+	  {
+	    /* A __block variable of a dependent type: now the type is known,
+	       so the byref structure can be made.  */
+	    DECL_ATTRIBUTES (r)
+	      = remove_attribute ("__block_pending", DECL_ATTRIBUTES (r));
+	    if (type == error_mark_node
+		|| (!TYPE_REF_P (type) && !COMPLETE_TYPE_P (type)))
+	      {
+		error_at (DECL_SOURCE_LOCATION (r),
+			  "%<__block%> is not supported for this type");
+		type = error_mark_node;
+	      }
+	    else if (TREE_CODE (type) != ARRAY_TYPE)
+	      {
+		type = c_block_byref_type (TYPE_MAIN_VARIANT (type));
+		DECL_ATTRIBUTES (r)
+		  = tree_cons (get_identifier ("__block_byref"), NULL_TREE,
+			       DECL_ATTRIBUTES (r));
+	      }
+	  }
 	TREE_TYPE (r) = type;
 	cp_apply_type_quals_to_decl (cp_type_quals (type), r);
 	DECL_CONTEXT (r) = ctx;
@@ -17563,7 +17589,10 @@ tsubst (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 	  }
 	else if (code == POINTER_TYPE)
 	  {
-	    r = build_pointer_type (type);
+	    if (c_block_pointer_type_p (t))
+	      r = c_build_block_pointer_type (type);
+	    else
+	      r = build_pointer_type (type);
 	    if (TREE_CODE (type) == METHOD_TYPE)
 	      r = build_ptrmemfunc_type (r);
 	  }
@@ -21041,6 +21070,7 @@ tsubst_lambda_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
     }
 
   tree r = build_lambda_expr ();
+  LAMBDA_EXPR_BLOCK_P (r) = LAMBDA_EXPR_BLOCK_P (t);
 
   LAMBDA_EXPR_LOCATION (r) = LAMBDA_EXPR_LOCATION (t);
   LAMBDA_EXPR_CONSTEVAL_BLOCK_P (r) = LAMBDA_EXPR_CONSTEVAL_BLOCK_P (t);
@@ -21065,7 +21095,14 @@ tsubst_lambda_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
       if (PACK_EXPANSION_P (init))
 	init = tsubst_pack_expansion (init, args, complain, in_decl);
       else
-	init = tsubst_expr (init, args, complain, in_decl);
+	{
+	  /* The initializer of a capture is the variable itself, also if
+	     it is a __block variable.  */
+	  bool save = block_capture_init_p;
+	  block_capture_init_p = true;
+	  init = tsubst_expr (init, args, complain, in_decl);
+	  block_capture_init_p = save;
+	}
 
       if (init == error_mark_node)
 	return error_mark_node;
@@ -21073,9 +21110,15 @@ tsubst_lambda_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
       if (init && TREE_CODE (init) == TREE_LIST)
 	init = build_x_compound_expr_from_list (init, ELK_INIT, complain);
 
+      bool block_byref_p = (flag_blocks && !processing_template_decl
+			    && LAMBDA_EXPR_BLOCK_P (t) && init
+			    && TREE_CODE (init) != TREE_VEC
+			    && TREE_TYPE (init)
+			    && c_block_byref_record_p (TREE_TYPE (init)));
       if (!processing_template_decl
 	  && init && TREE_CODE (init) != TREE_VEC
-	  && variably_modified_type_p (TREE_TYPE (init), NULL_TREE))
+	  && (block_byref_p
+	      || variably_modified_type_p (TREE_TYPE (init), NULL_TREE)))
 	{
 	  /* For a VLA, simply tsubsting the field type won't work, we need to
 	     go through add_capture again.  XXX do we want to do this for all
@@ -21083,7 +21126,7 @@ tsubst_lambda_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 	  tree name = (get_identifier
 		       (IDENTIFIER_POINTER (DECL_NAME (ofield)) + 2));
 	  tree ftype = TREE_TYPE (ofield);
-	  bool by_ref = (TYPE_REF_P (ftype)
+	  bool by_ref = (block_byref_p || TYPE_REF_P (ftype)
 			 || (TREE_CODE (ftype) == DECLTYPE_TYPE
 			     && DECLTYPE_FOR_REF_CAPTURE (ftype)));
 	  add_capture (r, name, init, by_ref, !DECL_NORMAL_CAPTURE_P (ofield),
@@ -21300,6 +21343,8 @@ tsubst_lambda_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 
 out:
   pop_bindings_and_leave_scope ();
+  if (LAMBDA_EXPR_BLOCK_P (t) && !processing_template_decl)
+    cp_block_sort_captures (r, type);
   finish_struct (type, /*attr*/NULL_TREE);
 
   insert_pending_capture_proxies ();
@@ -22679,6 +22724,16 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 	    r = build_ptrmemfunc_access_expr (object, DECL_NAME (member));
 	    RETURN (r);
 	  }
+	else if (TREE_CODE (member) == FIELD_DECL && flag_blocks
+		 && DECL_CONTEXT (member)
+		 && TREE_CODE (DECL_CONTEXT (member)) == RECORD_TYPE
+		 && !CLASS_TYPE_P (DECL_CONTEXT (member)))
+	  {
+	    /* A member of a structure of the blocks extension.  */
+	    r = build3 (COMPONENT_REF, TREE_TYPE (member), object, member,
+			NULL_TREE);
+	    RETURN (cp_block_class_lvalue (r));
+	  }
 	else if (TREE_CODE (member) == FIELD_DECL)
 	  {
 	    /* Assume access of this FIELD_DECL has already been checked; we
@@ -23032,6 +23087,11 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 	    /* If the original type was a reference, we'll be wrapped in
 	       the appropriate INDIRECT_REF.  */
 	    r = convert_from_reference (r);
+	  if (flag_blocks && VAR_P (t) && !block_capture_init_p
+	      && lookup_attribute ("__block_pending",
+				   DECL_ATTRIBUTES
+				   (strip_normal_capture_proxy (t))))
+	    r = cp_block_byref_rewrite (r);
 	}
       RETURN (r);
 
@@ -23300,9 +23360,14 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 
     case LAMBDA_EXPR:
       {
+	bool block_p = LAMBDA_EXPR_BLOCK_P (t);
 	tree r = tsubst_lambda_expr (t, args, complain, in_decl);
-
-	RETURN (build_lambda_object (r));
+	if (block_p && TREE_CODE (r) == LAMBDA_EXPR)
+	  LAMBDA_EXPR_BLOCK_P (r) = 1;
+	r = build_lambda_object (r);
+	if (block_p && !processing_template_decl)
+	  r = cp_finish_block_literal (r);
+	RETURN (r);
       }
 
     case TRANSACTION_EXPR:

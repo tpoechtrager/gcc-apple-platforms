@@ -718,7 +718,7 @@ build_objc_method_call (location_t loc, int super_flag, tree method_prototype,
   vec_free (tv);
 
   /* Pass the appropriate object to the method.  */
-  parms->quick_push ((super_flag ? self_decl : lookup_object));
+  parms->quick_push ((super_flag ? objc_self_reference () : lookup_object));
 
   /* Pass the selector to the method.  */
   parms->quick_push (selector);

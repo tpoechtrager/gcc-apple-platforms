@@ -33,6 +33,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "tree-pretty-print-markup.h"
 #include "gimple-pretty-print.h"
 #include "c-family/c-objc.h"
+#include "c-family/c-blocks.h"
 #include "ubsan.h"
 #include "internal-fn.h"
 #include "c-family/c-type-mismatch.h"
@@ -1073,7 +1074,9 @@ dump_type_prefix (cxx_pretty_printer *pp, tree t, int flags)
 	    if (!cxx11_attribute_p (TYPE_ATTRIBUTES (sub)))
 	      pp_c_attributes_display (pp, TYPE_ATTRIBUTES (sub));
 	  }
-	if (TYPE_PTR_P (t))
+	if (c_block_pointer_type_p (t))
+	  pp_character (pp, '^');
+	else if (TYPE_PTR_P (t))
 	  pp_star (pp);
 	else if (TYPE_REF_P (t))
 	  {

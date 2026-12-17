@@ -26,12 +26,14 @@ along with GCC; see the file COPYING3.  If not see
 #include "coretypes.h"
 #include "cp-tree.h"
 #include "stringpool.h"
+#include "c-family/c-blocks.h"
 #include "cgraph.h"
 #include "tree-iterator.h"
 #include "toplev.h"
 #include "gimplify.h"
 #include "target.h"
 #include "decl.h"
+#include "name-lookup.h"
 #include "flags.h"
 #include "contracts.h"
 
@@ -350,6 +352,16 @@ insert_capture_proxy (tree var)
      with a later local variable.  */
   pushdecl_outermost_localscope (var);
 
+  /* The debugger shows a __block variable as its value.  */
+  tree vtype = TREE_TYPE (var);
+  if (flag_blocks && !processing_template_decl && TYPE_REF_P (vtype)
+      && c_block_byref_record_p (TREE_TYPE (vtype)))
+    {
+      tree value = c_block_byref_value (convert_from_reference (var));
+      tree dbg = c_block_byref_debug_decl (var, value);
+      add_debug_decl_outermost_localscope (dbg);
+    }
+
   /* And put a DECL_EXPR in the STATEMENT_LIST for the same block.  */
   var = build_stmt (DECL_SOURCE_LOCATION (var), DECL_EXPR, var);
   /* The first stmt_list is from start_preparsed_function.  Then there's a
@@ -656,6 +668,19 @@ add_capture (tree lambda, tree id, tree orig_init, bool by_reference_p,
 	    return error_mark_node;
 	}
 
+      /* Clang does not let a block use a structured binding.  */
+      if (flag_blocks && LAMBDA_EXPR_BLOCK_P (lambda) && !explicit_init_p)
+	{
+	  tree sinit = tree_strip_any_location_wrapper (initializer);
+	  if (DECL_DECOMPOSITION_P (sinit))
+	    {
+	      error ("reference to local binding %qD declared in enclosing "
+		     "function %qE", sinit,
+		     DECL_NAME (decl_function_context (sinit)));
+	      return error_mark_node;
+	    }
+	}
+
       if (cxx_dialect < cxx20 && !explicit_init_p)
 	{
 	  auto_diagnostic_group d;
@@ -800,11 +825,35 @@ add_default_capture (tree lambda_stack, tree id, tree initializer)
       current_class_type = LAMBDA_EXPR_CLOSURE (lambda);
       if (DECL_PACK_P (initializer))
 	initializer = make_pack_expansion (initializer);
+      /* A __block variable is captured by reference to its byref
+	 structure.  */
+      tree itype = TREE_TYPE (initializer);
+      bool byref_p = (flag_blocks && itype
+		      && c_block_byref_record_p (TYPE_REF_P (itype)
+						 ? TREE_TYPE (itype) : itype));
+      /* A block captures a variable of reference type by reference.  */
+      if (flag_blocks && LAMBDA_EXPR_BLOCK_P (lambda) && !this_capture_p)
+	{
+	  tree v = initializer;
+	  STRIP_NOPS (v);
+	  if (INDIRECT_REF_P (v))
+	    v = TREE_OPERAND (v, 0);
+	  STRIP_NOPS (v);
+	  if (VAR_P (v) || TREE_CODE (v) == PARM_DECL)
+	    {
+	      v = strip_normal_capture_proxy (v);
+	      if (TYPE_REF_P (TREE_TYPE (v)))
+		byref_p = true;
+	      else if (TREE_CODE (TREE_TYPE (v)) == ARRAY_TYPE)
+		error ("cannot refer to declaration with an array type "
+		       "inside block");
+	    }
+	}
       var = add_capture (lambda,
                             id,
                             initializer,
                             /*by_reference_p=*/
-			    (this_capture_p
+			    (this_capture_p || byref_p
 			     || (LAMBDA_EXPR_DEFAULT_CAPTURE_MODE (lambda)
 				 == CPLD_REFERENCE)),
 			    /*explicit_init_p=*/false, NULL);
@@ -813,6 +862,7 @@ add_default_capture (tree lambda_stack, tree id, tree initializer)
       /* Warn about deprecated implicit capture of this via [=].  */
       if (cxx_dialect >= cxx20
 	  && this_capture_p
+	  && !LAMBDA_EXPR_BLOCK_P (lambda)
 	  && LAMBDA_EXPR_DEFAULT_CAPTURE_MODE (lambda) == CPLD_COPY)
 	{
 	  auto_diagnostic_group d;
@@ -2008,6 +2058,619 @@ finish_lambda_function (tree body)
   /* Only expand if the call op is not a template.  */
   if (!DECL_TEMPLATE_INFO (fn))
     expand_or_defer_fn (fn);
+}
+
+/* Blocks (-fblocks).  A block literal is parsed as a lambda expression
+   that captures by copy; the closure object becomes the part of the block
+   literal that follows the header.  The invoke function of the block calls
+   the call operator of the closure.  Variables that are marked __block are
+   captured by reference to their byref structure.  */
+
+/* The block structures are plain records, so a member access to them
+   confuses the checks of the C++ front end when the member has class
+   type.  Refer to the member through its address.  */
+
+tree
+cp_block_class_lvalue (tree ref)
+{
+  if (!CLASS_TYPE_P (TREE_TYPE (ref)))
+    return ref;
+  return build1 (INDIRECT_REF, TREE_TYPE (ref), build_fold_addr_expr (ref));
+}
+
+static bool
+cxx_block_needs_helper (tree type)
+{
+  return (CLASS_TYPE_P (type) && COMPLETE_TYPE_P (type)
+	  && (TYPE_HAS_COMPLEX_COPY_CTOR (type)
+	      || TYPE_HAS_NONTRIVIAL_DESTRUCTOR (type)));
+}
+
+struct byref_helper_data
+{
+  tree rec;
+  bool keep;
+};
+
+/* The body of the keep (copy) or destroy helper of a byref structure with
+   a value of class type or block pointer type.  */
+
+static tree
+byref_helper_body (void *data, tree parms, tree res)
+{
+  byref_helper_data *h = (byref_helper_data *) data;
+  /* The function was made by hand and has no C++ function data, which
+     cxx_maybe_build_cleanup needs for a destructor that can throw.  */
+  if (cfun && !cfun->language)
+    cfun->language = ggc_cleared_alloc<language_function> ();
+  tree vf = NULL_TREE;
+  for (tree f = TYPE_FIELDS (h->rec); f; f = DECL_CHAIN (f))
+    vf = f;
+  tree vt = TREE_TYPE (vf);
+  tree list = alloc_stmt_list ();
+  (void) res;
+  tree dv = cp_block_class_lvalue (build3 (COMPONENT_REF, vt,
+					build_fold_indirect_ref (parms), vf,
+					NULL_TREE));
+  tree stmt = NULL_TREE;
+  if (h->keep)
+    {
+      tree sv = cp_block_class_lvalue (build3 (COMPONENT_REF, vt,
+					    build_fold_indirect_ref
+					    (DECL_CHAIN (parms)), vf,
+					    NULL_TREE));
+      if (int fl = c_block_field_flags (vt))
+	stmt = c_block_runtime_call (build_fold_addr_expr (dv), sv,
+				     fl | C_BLOCK_BYREF_CALLER);
+      else
+	{
+	  /* Clang moves the value to the heap.  A class without a move
+	     constructor and with a constructor that takes a non-const
+	     reference is copied from the lvalue, as for the return value
+	     of a function.  */
+	  vec<tree, va_gc> *args = make_tree_vector_single (move (sv));
+	  stmt = build_special_member_call (dv, complete_ctor_identifier, &args,
+					    vt, LOOKUP_NORMAL, tf_none);
+	  release_tree_vector (args);
+	  if (stmt == error_mark_node)
+	    {
+	      args = make_tree_vector_single (sv);
+	      stmt = build_special_member_call (dv, complete_ctor_identifier,
+						&args, vt, LOOKUP_NORMAL,
+						tf_warning_or_error);
+	      release_tree_vector (args);
+	    }
+	}
+    }
+  else if (int fl = c_block_field_flags (vt))
+    stmt = c_block_runtime_call (NULL_TREE, dv, fl | C_BLOCK_BYREF_CALLER);
+  else
+    stmt = cxx_maybe_build_cleanup (dv, tf_warning_or_error);
+  if (stmt && stmt != error_mark_node)
+    append_to_statement_list (stmt, &list);
+  return list;
+}
+
+static tree
+cxx_block_byref_helper (tree rec, bool keep)
+{
+  tree pt = build_pointer_type (rec);
+  tree args = tree_cons (NULL_TREE, pt, NULL_TREE);
+  if (keep)
+    args = tree_cons (NULL_TREE, pt, args);
+  byref_helper_data data = { rec, keep };
+  return c_block_make_function (keep ? "__byref_keep_helper"
+				     : "__byref_dispose_helper",
+				c_block_next_id (), void_type_node, args,
+				byref_helper_body, &data);
+}
+
+/* The functions that the blocks extension makes, and those of the blocks
+   runtime, have C linkage.  */
+
+static void
+cxx_block_decl_hook (tree fn)
+{
+  retrofit_lang_decl (fn);
+  SET_DECL_LANGUAGE (fn, lang_c);
+}
+
+static bool
+cxx_block_fixed_enum_p (tree type)
+{
+  return ENUM_FIXED_UNDERLYING_TYPE_P (type);
+}
+
+static bool
+cxx_block_base_field_p (tree field)
+{
+  return DECL_FIELD_IS_BASE (field);
+}
+
+/* Called once the parser is set up.  */
+
+void
+cp_block_init (void)
+{
+  c_block_cxx_needs_helper = cxx_block_needs_helper;
+  c_block_cxx_byref_helper = cxx_block_byref_helper;
+  c_block_cxx_decl_hook = cxx_block_decl_hook;
+  c_block_cxx_fixed_enum_p = cxx_block_fixed_enum_p;
+  c_block_cxx_base_field_p = cxx_block_base_field_p;
+}
+
+/* Replace a reference to a __block variable by its value.  */
+
+tree
+cp_block_byref_rewrite (tree expr)
+{
+  if (!expr || expr == error_mark_node || !TREE_TYPE (expr)
+      || TREE_CODE (expr) == TYPE_DECL)
+    return expr;
+  tree t = TREE_TYPE (expr);
+  if (TYPE_REF_P (t))
+    t = TREE_TYPE (t);
+  if (!c_block_byref_record_p (t))
+    return expr;
+  expr = convert_from_reference (expr);
+  tree d = expr;
+  STRIP_NOPS (d);
+  if (VAR_P (d))
+    {
+      TREE_USED (d) = 1;
+      DECL_READ_P (d) = 1;
+    }
+  return cp_block_class_lvalue (c_block_byref_value (expr));
+}
+
+struct block_invoke_data
+{
+  tree rec;
+  tree cfield;
+  tree ct;
+  tree op;
+};
+
+static tree
+block_invoke_body (void *data, tree parms, tree res)
+{
+  block_invoke_data *d = (block_invoke_data *) data;
+  tree optype = TREE_TYPE (d->op);
+  tree thistype = TREE_VALUE (TYPE_ARG_TYPES (optype));
+  tree self = build_fold_indirect_ref (parms);
+  tree cptr;
+  if (d->cfield)
+    cptr = build_fold_addr_expr (build3 (COMPONENT_REF, d->ct, self,
+					 d->cfield, NULL_TREE));
+  else
+    cptr = parms;
+  int n = 1;
+  for (tree p = DECL_CHAIN (parms); p; p = DECL_CHAIN (p))
+    n++;
+  tree *argv = XALLOCAVEC (tree, n);
+  argv[0] = fold_convert (thistype, cptr);
+  n = 1;
+  /* An argument that was passed by invisible reference stays the reference
+     parameter, as in the thunk of a lambda.  With the dereferenced object
+     as the argument, the inliner took the object as the value of the
+     reference parameter of the call operator, and the inlined body then
+     dereferenced it a second time.  */
+  for (tree p = DECL_CHAIN (parms); p; p = DECL_CHAIN (p))
+    argv[n++] = p;
+  tree call = build_call_a (d->op, n, argv);
+  /* The arguments passed by invisible reference belong to our caller.  */
+  CALL_FROM_THUNK_P (call) = 1;
+  tree list = alloc_stmt_list ();
+  tree rettype = TREE_TYPE (TREE_TYPE (d->op));
+  if (VOID_TYPE_P (rettype))
+    append_to_statement_list (call, &list);
+  else
+    {
+      tree init = build2 (INIT_EXPR, rettype, res, call);
+      append_to_statement_list (build1 (RETURN_EXPR, void_type_node, init),
+				&list);
+    }
+  return list;
+}
+
+struct block_copy_data
+{
+  tree rec;
+  tree cfield;
+  tree ct;
+  bool nontrivial;
+};
+
+static tree
+block_field_ref (tree obj, tree field)
+{
+  return build3 (COMPONENT_REF, TREE_TYPE (field), obj, field, NULL_TREE);
+}
+
+/* Copy (P2 set) or dispose helper of a block literal with a closure.  */
+
+static tree
+block_helper_body (void *data, tree p1, tree res)
+{
+  block_copy_data *d = (block_copy_data *) data;
+  /* The function was made by hand and has no C++ function data, which
+     cxx_maybe_build_cleanup needs for a destructor that can throw.  */
+  if (cfun && !cfun->language)
+    cfun->language = ggc_cleared_alloc<language_function> ();
+  tree p2 = DECL_CHAIN (p1);
+  (void) res;
+  tree list = alloc_stmt_list ();
+  tree dst = build_fold_indirect_ref (p1);
+  tree dclosure = cp_block_class_lvalue (block_field_ref (dst, d->cfield));
+  tree src = p2 ? build_fold_indirect_ref (p2) : dst;
+  tree sclosure = cp_block_class_lvalue (block_field_ref (src, d->cfield));
+  if (p2 && d->nontrivial)
+    {
+      vec<tree, va_gc> *args = make_tree_vector_single (sclosure);
+      tree c = build_special_member_call (dclosure, complete_ctor_identifier,
+					  &args, d->ct, LOOKUP_NORMAL,
+					  tf_warning_or_error);
+      release_tree_vector (args);
+      if (c && c != error_mark_node)
+	append_to_statement_list (c, &list);
+    }
+  for (tree f = TYPE_FIELDS (d->ct); f; f = DECL_CHAIN (f))
+    {
+      if (TREE_CODE (f) != FIELD_DECL)
+	continue;
+      tree ft = TREE_TYPE (f);
+      int fl;
+      if (TYPE_REF_P (ft) && c_block_byref_record_p (TREE_TYPE (ft)))
+	fl = C_BLOCK_FIELD_IS_BYREF;
+      else if (!(fl = c_block_field_flags (ft)))
+	continue;
+      /* The slot of a reference field holds a pointer.  */
+      tree sv = block_field_ref (sclosure, f);
+      tree stmt;
+      if (p2)
+	{
+	  tree slot = block_field_ref (dclosure, f);
+	  stmt = c_block_runtime_call (build_fold_addr_expr (slot), sv, fl);
+	}
+      else
+	stmt = c_block_runtime_call (NULL_TREE, sv, fl);
+      append_to_statement_list (stmt, &list);
+    }
+  if (!p2 && d->nontrivial)
+    if (tree c = cxx_maybe_build_cleanup (dclosure, tf_warning_or_error))
+      append_to_statement_list (c, &list);
+  return list;
+}
+
+/* The rank of a captured variable of type FT among those of the same
+   alignment in the block literal, see capture_rank in c-blocks.cc.  */
+
+static int
+block_capture_rank (tree ft)
+{
+  if (TYPE_REF_P (ft) && c_block_byref_record_p (TREE_TYPE (ft)))
+    return 2;
+  switch (c_block_field_flags (ft))
+    {
+    case C_BLOCK_FIELD_IS_OBJECT:
+      return 0;
+    case C_BLOCK_FIELD_IS_BLOCK:
+      return 1;
+    default:
+      return 3;
+    }
+}
+
+/* Put the captured variables of the block literal LAMBDA, whose closure
+   type is TYPE and is not laid out yet, in the order in which Clang
+   places them, see c_block_order_captures, and place them at the
+   offsets that Clang gives them.  */
+
+void
+cp_block_sort_captures (tree lambda, tree type)
+{
+  auto_vec<tree> caps;
+  for (tree c = LAMBDA_EXPR_CAPTURE_LIST (lambda); c; c = TREE_CHAIN (c))
+    {
+      tree f = TREE_PURPOSE (c);
+      if (!f || TREE_CODE (f) != FIELD_DECL || !TREE_TYPE (f))
+	return;
+      caps.safe_push (c);
+    }
+  if (caps.is_empty ())
+    return;
+  auto_vec<c_block_order_item> items;
+  for (tree c : caps)
+    {
+      tree f = TREE_PURPOSE (c);
+      c_block_set_capture_align (f);
+      items.safe_push ({ f, block_capture_rank (TREE_TYPE (f)) });
+    }
+  c_block_order_captures (items);
+  auto_vec<tree> sorted;
+  for (c_block_order_item &it : items)
+    for (tree c : caps)
+      if (TREE_PURPOSE (c) == it.field)
+	{
+	  sorted.safe_push (c);
+	  break;
+	}
+  caps.truncate (0);
+  caps.safe_splice (sorted);
+  tree *tail = &LAMBDA_EXPR_CAPTURE_LIST (lambda);
+  for (tree c : caps)
+    {
+      *tail = c;
+      tail = &TREE_CHAIN (c);
+    }
+  *tail = NULL_TREE;
+  /* The members of the closure type are in the reverse order of their
+     declaration until the class is complete.  The data members take the
+     places that the captures have.  */
+  auto_vec<tree> members;
+  for (tree m = TYPE_FIELDS (type); m; m = DECL_CHAIN (m))
+    members.safe_push (m);
+  unsigned k = caps.length ();
+  for (tree &m : members)
+    for (tree c : caps)
+      if (m == TREE_PURPOSE (c))
+	{
+	  m = TREE_PURPOSE (caps[--k]);
+	  break;
+	}
+  gcc_assert (k == 0);
+
+  /* The literal holds the closure object behind the header.  Where Clang
+     puts a variable in front of the alignment padding that the closure
+     object would have, the closure starts right behind the header and the
+     members are packed, with explicit padding where Clang has it.  */
+  unsigned HOST_WIDE_INT hdr = 3 * GET_MODE_SIZE (ptr_mode) + 8;
+  unsigned HOST_WIDE_INT pos = hdr, natural = 0, maxal = 1;
+  auto_vec<unsigned HOST_WIDE_INT> offs;
+  bool same = true, pod = true;
+  for (c_block_order_item &it : items)
+    {
+      unsigned HOST_WIDE_INT al = DECL_ALIGN_UNIT (it.field);
+      unsigned HOST_WIDE_INT size
+	= tree_to_uhwi (TYPE_SIZE_UNIT (TREE_TYPE (it.field)));
+      pos = ROUND_UP (pos, al);
+      offs.safe_push (pos);
+      pos += size;
+      maxal = MAX (maxal, al);
+      if (!pod_type_p (TREE_TYPE (it.field)))
+	pod = false;
+    }
+  unsigned HOST_WIDE_INT start = ROUND_UP (hdr, maxal);
+  for (unsigned i = 0; i < items.length (); i++)
+    {
+      tree f = items[i].field;
+      natural = ROUND_UP (natural, DECL_ALIGN_UNIT (f));
+      if (start + natural != offs[i])
+	same = false;
+      natural += tree_to_uhwi (TYPE_SIZE_UNIT (TREE_TYPE (f)));
+    }
+  if (!same && pod)
+    {
+      TYPE_PACKED (type) = 1;
+      unsigned HOST_WIDE_INT end = hdr;
+      auto_vec<tree> fwd;
+      for (unsigned n = members.length (); n--;)
+	{
+	  tree m = members[n];
+	  unsigned i = 0;
+	  while (i < items.length () && items[i].field != m)
+	    i++;
+	  if (i < items.length ())
+	    {
+	      DECL_PACKED (m) = 1;
+	      DECL_USER_ALIGN (m) = 0;
+	      SET_DECL_ALIGN (m, BITS_PER_UNIT);
+	      if (offs[i] > end)
+		{
+		  tree at = build_array_type
+		    (char_type_node,
+		     build_index_type (size_int (offs[i] - end - 1)));
+		  char name[16];
+		  snprintf (name, sizeof name, "__pad%u", i);
+		  tree pad = build_decl (UNKNOWN_LOCATION, FIELD_DECL,
+					 get_identifier (name), at);
+		  DECL_ARTIFICIAL (pad) = 1;
+		  DECL_CONTEXT (pad) = type;
+		  fwd.safe_push (pad);
+		}
+	      end = offs[i] + tree_to_uhwi (TYPE_SIZE_UNIT (TREE_TYPE (m)));
+	    }
+	  fwd.safe_push (m);
+	}
+      members.truncate (0);
+      for (unsigned n = fwd.length (); n--;)
+	members.safe_push (fwd[n]);
+    }
+  for (unsigned i = 0; i + 1 < members.length (); i++)
+    DECL_CHAIN (members[i]) = members[i + 1];
+  DECL_CHAIN (members.last ()) = NULL_TREE;
+  TYPE_FIELDS (type) = members[0];
+}
+
+/* Turn the closure object CLOSURE of a block literal into the block
+   literal and return a block pointer to it.  */
+
+tree
+cp_finish_block_literal (tree closure)
+{
+  if (closure == error_mark_node || !closure)
+    return closure;
+  tree ct = TREE_TYPE (closure);
+  tree op = lambda_function (ct);
+  if (!op)
+    return error_mark_node;
+  tree optype = TREE_TYPE (op);
+  tree rettype = TREE_TYPE (optype);
+  tree params = TREE_CHAIN (TYPE_ARG_TYPES (optype));
+  tree bfntype = build_function_type (rettype, params);
+  /* A noexcept block has a noexcept type.  */
+  if (tree raises = TYPE_RAISES_EXCEPTIONS (optype))
+    bfntype = build_exception_variant (bfntype, raises);
+  /* In an operand of typeof (as in the Block_copy macro) only the type
+     matters.  */
+  if (cp_unevaluated_operand)
+    return build_int_cst (c_build_block_pointer_type (bfntype), 0);
+  mark_used (op);
+  bool empty = true, special = false;
+  for (tree f = TYPE_FIELDS (ct); f; f = DECL_CHAIN (f))
+    if (TREE_CODE (f) == FIELD_DECL)
+      {
+	empty = false;
+	tree ft = TREE_TYPE (f);
+	if ((TYPE_REF_P (ft) && c_block_byref_record_p (TREE_TYPE (ft)))
+	    || c_block_field_flags (ft))
+	  special = true;
+      }
+  bool nontrivial = (TYPE_HAS_COMPLEX_COPY_CTOR (ct)
+		     || TYPE_HAS_NONTRIVIAL_DESTRUCTOR (ct));
+  bool helpers = special || nontrivial;
+  /* The helpers call these, which may be implicit.  */
+  if (TYPE_HAS_NONTRIVIAL_DESTRUCTOR (ct))
+    if (tree d = get_dtor (ct, tf_warning_or_error))
+      mark_used (d);
+  if (TYPE_HAS_COMPLEX_COPY_CTOR (ct))
+    if (tree c = get_copy_ctor (ct, tf_warning_or_error))
+      mark_used (c);
+  int id = c_block_next_id ();
+  tree cfield = NULL_TREE;
+  if (!empty)
+    {
+      cfield = build_decl (input_location, FIELD_DECL,
+			   get_identifier ("closure"), ct);
+      DECL_ARTIFICIAL (cfield) = 1;
+    }
+  char name[48];
+  snprintf (name, sizeof name, "__block_literal_%d", id);
+  tree rec = c_block_literal_record (name, cfield);
+
+  /* The invoke function.  */
+  tree argtypes = tree_cons (NULL_TREE, build_pointer_type (rec), NULL_TREE);
+  tree *tail = &TREE_CHAIN (argtypes);
+  for (tree a = params; a && TREE_VALUE (a) != void_type_node;
+       a = TREE_CHAIN (a))
+    {
+      *tail = tree_cons (NULL_TREE, TREE_VALUE (a), NULL_TREE);
+      tail = &TREE_CHAIN (*tail);
+    }
+  block_invoke_data idata = { rec, cfield, ct, op };
+  char iname[256];
+  bool named = c_block_invoke_name (iname, sizeof iname);
+  tree invoke = c_block_make_function (named ? iname : "__block_invoke",
+				       named ? -1 : id, rettype, argtypes,
+				       block_invoke_body, &idata);
+
+  tree copy = NULL_TREE, disp = NULL_TREE;
+  if (helpers && cfield)
+    {
+      tree pt = build_pointer_type (rec);
+      block_copy_data cdata = { rec, cfield, ct, nontrivial };
+      copy = c_block_make_function ("__copy_helper_block", id, void_type_node,
+				    tree_cons (NULL_TREE, pt,
+					       tree_cons (NULL_TREE, pt,
+							  NULL_TREE)),
+				    block_helper_body, &cdata);
+      disp = c_block_make_function ("__destroy_helper_block", id,
+				    void_type_node,
+				    tree_cons (NULL_TREE, pt, NULL_TREE),
+				    block_helper_body, &cdata);
+    }
+  else
+    helpers = false;
+  /* The parameters of the call operator, after the closure object, have the
+     qualified types.  */
+  tree sparms = DECL_ARGUMENTS (op);
+  if (sparms)
+    sparms = DECL_CHAIN (sparms);
+  unsigned nsparms = 0, nparams = 0;
+  for (tree p = sparms; p; p = DECL_CHAIN (p))
+    nsparms++;
+  for (tree p = params; p && TREE_VALUE (p) != void_type_node;
+       p = TREE_CHAIN (p))
+    nparams++;
+  tree sig = c_block_signature (bfntype,
+				nsparms == nparams ? sparms : NULL_TREE);
+  /* Objective-C describes the objects among the captured variables.  */
+  tree layout = NULL_TREE;
+  if (sig && c_dialect_objc () && !empty)
+    layout = c_block_extended_layout (rec);
+  tree desc = c_block_build_descriptor (rec, id, copy, disp, sig, layout);
+  unsigned flags = empty ? C_BLOCK_IS_GLOBAL : 0;
+  if (sig)
+    flags |= C_BLOCK_HAS_SIGNATURE;
+  if (layout)
+    flags |= C_BLOCK_HAS_EXTENDED_LAYOUT;
+  if (helpers)
+    flags |= C_BLOCK_HAS_COPY_DISPOSE;
+  if (nontrivial)
+    flags |= C_BLOCK_HAS_CXX_OBJ;
+  if (aggregate_value_p (rettype, bfntype))
+    flags |= C_BLOCK_USE_STRET;
+  vec<constructor_elt, va_gc> *v = NULL;
+  c_block_header_init (&v, rec, empty, flags, invoke, desc);
+  tree bptype = c_build_block_pointer_type (bfntype);
+  tree lit = build_decl (input_location, VAR_DECL, NULL_TREE, rec);
+  DECL_ARTIFICIAL (lit) = 1;
+  DECL_IGNORED_P (lit) = 1;
+  TREE_USED (lit) = 1;
+  if (empty)
+    {
+      tree init = build_constructor (rec, v);
+      TREE_CONSTANT (init) = 1;
+      TREE_STATIC (init) = 1;
+      DECL_INITIAL (lit) = init;
+      TREE_STATIC (lit) = 1;
+      char lname[48];
+      snprintf (lname, sizeof lname, "__block_literal_global_%d", id);
+      DECL_NAME (lit) = get_identifier (lname);
+      rest_of_decl_compilation (lit, 1, 0);
+      return fold_convert (bptype, build_fold_addr_expr (lit));
+    }
+
+  DECL_CONTEXT (lit) = current_function_decl;
+  TREE_ADDRESSABLE (lit) = 1;
+  /* In a function the literal is a variable of the current scope, so that
+     it lives as long as the scope and the destructors of the captured
+     objects run at the end of it.  Elsewhere it is a compound literal.  */
+  bool scoped = at_function_scope_p () && !processing_template_decl;
+  tree res;
+  if (scoped)
+    {
+      add_decl_to_level (current_binding_level, lit);
+      add_stmt (build_stmt (input_location, DECL_EXPR, lit));
+      res = void_node;
+    }
+  else
+    res = build1 (COMPOUND_LITERAL_EXPR, rec,
+		  build1 (DECL_EXPR, void_type_node, lit));
+  unsigned i;
+  constructor_elt *elt;
+  FOR_EACH_VEC_SAFE_ELT (v, i, elt)
+    {
+      tree lhs = build3 (COMPONENT_REF, TREE_TYPE (elt->index), lit,
+			 elt->index, NULL_TREE);
+      tree as = build2 (MODIFY_EXPR, TREE_TYPE (lhs), lhs, elt->value);
+      TREE_SIDE_EFFECTS (as) = 1;
+      res = build2 (COMPOUND_EXPR, void_type_node, res, as);
+    }
+  tree cref = cp_block_class_lvalue (build3 (COMPONENT_REF, ct, lit, cfield,
+					  NULL_TREE));
+  tree ini = build_aggr_init (cref, closure, LOOKUP_NORMAL,
+			      tf_warning_or_error);
+  if (ini == error_mark_node)
+    return ini;
+  res = build2 (COMPOUND_EXPR, void_type_node, res, ini);
+  if (TYPE_HAS_NONTRIVIAL_DESTRUCTOR (ct) && at_function_scope_p ())
+    if (tree c = cxx_maybe_build_cleanup (cref, tf_warning_or_error))
+      push_cleanup (lit, c, false);
+  res = build2 (COMPOUND_EXPR, bptype, res,
+		fold_convert (bptype, build_fold_addr_expr (lit)));
+  TREE_SIDE_EFFECTS (res) = 1;
+  return res;
 }
 
 #include "gt-cp-lambda.h"

@@ -22,6 +22,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "system.h"
 #include "coretypes.h"
 #include "cp-tree.h"
+#include "c-family/c-blocks.h"
 #include "cxx-pretty-print.h"
 #include "tree-pretty-print.h"
 
@@ -1530,7 +1531,10 @@ pp_cxx_ptr_operator (cxx_pretty_printer *pp, tree t)
       pp_c_attributes_display (pp, TYPE_ATTRIBUTES (TREE_TYPE (t)));
       if (TYPE_PTR_P (t))
 	{
-	  pp_star (pp);
+	  if (c_block_pointer_type_p (t))
+	    pp_character (pp, '^');
+	  else
+	    pp_star (pp);
 	  pp_cxx_cv_qualifier_seq (pp, t);
 	}
       else

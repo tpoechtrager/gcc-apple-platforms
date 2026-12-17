@@ -30,6 +30,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "langhooks.h"
 #include "c-objc-common.h"
 #include "c-family/c-type-mismatch.h"
+#include "c-family/c-blocks.h"
 #include "stringpool.h"
 #include "attribs.h"
 #include "dwarf2.h"
@@ -92,6 +93,15 @@ c_warn_unused_global_decl (const_tree decl)
     return false;
 
   return true;
+}
+
+/* Return a type to use in the debug info instead of TYPE, or NULL_TREE to
+   keep TYPE.  */
+
+tree
+c_get_debug_type (const_tree type)
+{
+  return c_block_debug_type (type);
 }
 
 /* Initialization common to C and Objective-C front ends.  */

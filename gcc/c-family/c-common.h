@@ -252,6 +252,8 @@ enum rid
   RID_FIRST_INT_N = RID_INT_N_0,
   RID_LAST_INT_N = RID_INT_N_3,
 
+  RID_BLOCK_QUAL,
+
   RID_MAX,
 
   RID_FIRST_MODIFIER = RID_STATIC,
@@ -456,6 +458,7 @@ extern machine_mode c_default_pointer_mode;
 #define D_CXX26         0x40000	/* In C++, C++26 only.  */
 #define D_EXT_C_IN_CXX	0x80000  /* In C++, allow additional C keywords.  */
 #define D_EXT_CXX_IN_C	0x100000  /* In C, allow additional C++ keywords.  */
+#define D_BLOCKS	0x200000  /* Only with -fblocks.  */
 
 #define D_CXX_CONCEPTS_FLAGS D_CXXONLY | D_CXX_CONCEPTS
 #define D_CXX_CHAR8_T_FLAGS D_CXXONLY | D_CXX_CHAR8_T

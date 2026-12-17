@@ -1741,6 +1741,10 @@ falt-external-templates
 C++ ObjC++ WarnRemoved
 No longer supported.
 
+fblocks
+C ObjC C++ ObjC++ Var(flag_blocks)
+Enable the blocks language extension.
+
 fasm
 C ObjC C++ ObjC++ Var(flag_no_asm, 0)
 Recognize the \"asm\" keyword.

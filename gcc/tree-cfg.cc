@@ -9749,7 +9749,10 @@ pass_warn_function_return::execute (function *fun)
 	}
       if (location == UNKNOWN_LOCATION)
 	location = cfun->function_end_locus;
-      warning_at (location, 0, "%<noreturn%> function does return");
+      if (lookup_attribute ("__block_invoke", DECL_ATTRIBUTES (fun->decl)))
+	error_at (location, "block declared %<noreturn%> should not return");
+      else
+	warning_at (location, 0, "%<noreturn%> function does return");
     }
 
   /* If we see "return;" in some basic block, then we do reach the end

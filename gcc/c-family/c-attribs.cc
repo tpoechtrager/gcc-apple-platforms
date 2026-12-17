@@ -447,6 +447,13 @@ const struct attribute_spec c_common_gnu_attributes[] =
 			      handle_noplt_attribute, NULL },
   { "ifunc",                  1, 1, true,  false, false, false,
 			      handle_ifunc_attribute, NULL },
+  /* Marks the block pointer types of the blocks extension; it is made
+     by c_build_block_pointer_type only.  */
+  { "__block_pointer",	      0, 0, false, true,  false, true,
+			      NULL, NULL },
+  /* Marks the invoke function of a block literal.  */
+  { "__block_invoke",	      0, 0, true,  false, false, false,
+			      NULL, NULL },
   { "alias",                  1, 1, true,  false, false, false,
 			      handle_alias_attribute, NULL },
   { "weakref",                0, 1, true,  false, false, false,

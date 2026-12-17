@@ -30,6 +30,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "bitmap.h"
 #include "cp-tree.h"
 #include "stringpool.h"
+#include "c-family/c-blocks.h"
 #include "cgraph.h"
 #include "stmt.h"
 #include "varasm.h"
@@ -1591,6 +1592,9 @@ finish_return_stmt (tree expr)
   bool no_warning;
   bool dangling;
 
+  if (expr && flag_blocks && c_block_stack_literal_p (expr))
+    error_at (cp_expr_loc_or_input_loc (expr),
+	      "returning block that lives on the local stack");
   expr = check_return_expr (expr, &no_warning, &dangling);
 
   if (error_operand_p (expr)
@@ -3333,6 +3337,32 @@ finish_call_expr (tree fn, vec<tree, va_gc> **args, bool disallow_virtual,
   STRIP_ANY_LOCATION_WRAPPER (fn);
 
   orig_fn = fn;
+
+  /* A call of a block calls its invoke function with the block as the
+     first argument.  */
+  if (flag_blocks && !processing_template_decl && TREE_TYPE (fn))
+    {
+      tree f = fn;
+      if (TYPE_REF_P (TREE_TYPE (f)))
+	f = convert_from_reference (f);
+      if (c_block_pointer_type_p (TREE_TYPE (f)))
+	{
+	  tree self;
+	  /* The call reads the variable.  */
+	  mark_exp_read (f);
+	  fn = c_block_invoke_fn (save_expr (f), &self);
+	  /* The invoke function is noexcept if the block is.  */
+	  if (tree raises = TYPE_RAISES_EXCEPTIONS (TREE_TYPE (TREE_TYPE (f))))
+	    {
+	      tree ift = build_exception_variant (TREE_TYPE (TREE_TYPE (fn)),
+						  raises);
+	      fn = fold_convert (build_pointer_type (ift), fn);
+	    }
+	  vec_safe_insert (*args, 0, self);
+	  orig_fn = fn;
+	  orig_args = *args;
+	}
+    }
 
   if (concept_check_p (fn))
     {
@@ -5152,6 +5182,15 @@ finish_id_expression (tree id_expression,
 			      non_integral_constant_expression_p,
 			      template_p, done, address_p, template_arg_p,
 			      error_msg, location);
+  if (flag_blocks && result != error_mark_node)
+    {
+      tree orig = result;
+      tree r = cp_block_byref_rewrite (orig);
+      if (r != orig)
+	{
+	  result = r;
+	}
+    }
   return result.maybe_add_location_wrapper ();
 }
 

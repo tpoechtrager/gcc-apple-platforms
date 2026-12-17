@@ -34,6 +34,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "cp-tree.h"
 #include "timevar.h"
 #include "stringpool.h"
+#include "c-family/c-blocks.h"
 #include "cgraph.h"
 #include "stor-layout.h"
 #include "varasm.h"
@@ -9449,9 +9450,83 @@ static void cp_maybe_mangle_decomp (tree, cp_decomp *);
    DECOMP is first identifier's DECL and identifier count in a structured
    bindings, nullptr if not a structured binding.  */
 
+static void cp_finish_decl_1 (tree, tree, bool, tree, int, cp_decomp *);
+
+/* Finish DECL.  The initializer of a __block variable initializes its
+   value, which is a member of the byref structure: set the structure up
+   and construct the value.  */
+
 void
 cp_finish_decl (tree decl, tree init, bool init_const_expr_p,
 		tree asmspec_tree, int flags, cp_decomp *decomp)
+{
+  if (!flag_blocks || !VAR_P (decl) || processing_template_decl
+      || !c_block_byref_decl_p (decl))
+    {
+      cp_finish_decl_1 (decl, init, init_const_expr_p, asmspec_tree, flags,
+			decomp);
+      return;
+    }
+  cp_finish_decl_1 (decl, NULL_TREE, false, asmspec_tree, flags, decomp);
+  if (decl == error_mark_node || TREE_TYPE (decl) == error_mark_node)
+    return;
+  tree value = cp_block_class_lvalue (c_block_byref_own_value (decl));
+  finish_expr_stmt (c_block_byref_prolog (decl));
+  if (at_function_scope_p ())
+    {
+      /* The debugger shows the variable as its value.  */
+      tree dbg = c_block_byref_debug_decl (decl, c_block_byref_value (decl));
+      add_decl_to_level (current_binding_level, dbg);
+    }
+  if (int refkind = c_block_byref_reference_p (decl))
+    {
+      /* The member is a pointer to the object that the reference of the
+	 variable is bound to.  */
+      tree vt = c_block_byref_value_type (decl);
+      if (!init)
+	{
+	  error_at (DECL_SOURCE_LOCATION (decl),
+		    "%qD declared as reference but not initialized", decl);
+	  return;
+	}
+      if (TREE_CODE (init) == TREE_LIST)
+	init = build_x_compound_expr_from_list (init, ELK_INIT,
+						tf_warning_or_error);
+      tree rt = cp_build_reference_type (vt, refkind == 2);
+      tree r = initialize_reference (rt, init, flags | LOOKUP_NORMAL,
+				     tf_warning_or_error);
+      if (r != error_mark_node)
+	finish_expr_stmt (build2 (INIT_EXPR, TREE_TYPE (value), value,
+				  fold_convert (TREE_TYPE (value), r)));
+    }
+  else if (init || TYPE_NEEDS_CONSTRUCTING (TREE_TYPE (value)))
+    {
+      tree vt = TREE_TYPE (value);
+      if (init == NULL_TREE && CLASS_TYPE_P (vt))
+	init = NULL_TREE;
+      /* A string literal that initializes a pointer is still an array.  */
+      if (init && !CLASS_TYPE_P (vt) && !TYPE_REF_P (vt)
+	  && TREE_CODE (vt) != ARRAY_TYPE
+	  && TREE_CODE (init) != TREE_LIST && TREE_CODE (init) != CONSTRUCTOR
+	  && TREE_TYPE (init) && TREE_CODE (TREE_TYPE (init)) == ARRAY_TYPE)
+	init = decay_conversion (init, tf_warning_or_error);
+      tree e = build_aggr_init (value, init, flags | LOOKUP_NORMAL,
+				tf_warning_or_error);
+      if (e && e != error_mark_node)
+	finish_expr_stmt (e);
+    }
+  if (tree cl = cxx_maybe_build_cleanup (value, tf_warning_or_error))
+    push_cleanup (decl, cl, false);
+  /* Release the reference of the variable to its heap copy at the end of
+     the scope, before the value of the variable is destroyed.  */
+  push_cleanup (decl, c_block_runtime_call (NULL_TREE,
+					    build_fold_addr_expr (decl),
+					    C_BLOCK_FIELD_IS_BYREF), false);
+}
+
+static void
+cp_finish_decl_1 (tree decl, tree init, bool init_const_expr_p,
+		  tree asmspec_tree, int flags, cp_decomp *decomp)
 {
   vec<tree, va_gc> *cleanups = NULL;
   const char *asmspec = NULL;
@@ -15767,6 +15842,17 @@ grokdeclarator (const cp_declarator *declarator,
 	    }
 	  else if (TREE_CODE (type) == METHOD_TYPE)
 	    type = build_ptrmemfunc_type (build_pointer_type (type));
+	  else if (declarator->kind == cdk_pointer
+		   && declarator->u.pointer.block_p)
+	    {
+	      if (TREE_CODE (type) != FUNCTION_TYPE)
+		{
+		  error ("block pointer to non-function type");
+		  type = error_mark_node;
+		}
+	      else
+		type = c_build_block_pointer_type (type);
+	    }
 	  else if (declarator->kind == cdk_ptrmem)
 	    {
 	      gcc_assert (TREE_CODE (declarator->u.pointer.class_type)
@@ -16988,6 +17074,37 @@ grokdeclarator (const cp_declarator *declarator,
       {
 	/* It's a variable.  */
 
+	/* A __block variable is a byref structure that holds the value.  */
+	bool byref_p = false, block_pending_p = false;
+	if (flag_blocks && decl_spec_seq_has_spec_p (declspecs, ds_block))
+	  {
+	    if (type != error_mark_node && !dependent_type_p (type))
+	      type = complete_type (type);
+	    if (!at_function_scope_p () || thread_p
+		|| (storage_class != sc_none && storage_class != sc_auto
+		    && storage_class != sc_static))
+	      error_at (declspecs->locations[ds_block],
+			"%<__block%> is not allowed on a nonlocal variable");
+	    else if (staticp || storage_class == sc_static)
+	      error_at (declspecs->locations[ds_block],
+			"%<__block%> is not allowed on a static local "
+			"variable");
+	    else if (type != error_mark_node && dependent_type_p (type))
+	      /* The byref structure is made when the type is known.  */
+	      block_pending_p = true;
+	    else if (type == error_mark_node
+		     || (!TYPE_REF_P (type) && !COMPLETE_TYPE_P (type)))
+	      error_at (declspecs->locations[ds_block],
+			"%<__block%> is not supported for this type");
+	    else if (TREE_CODE (type) != ARRAY_TYPE)
+	      {
+		/* Clang accepts an array, but no block can refer to it, so
+		   it needs no byref structure.  */
+		type = c_block_byref_type (TYPE_MAIN_VARIANT (type));
+		type_quals = TYPE_UNQUALIFIED;
+		byref_p = true;
+	      }
+	  }
 	/* An uninitialized decl with `extern' is a reference.  */
 	decl = grokvardecl (type, dname, unqualified_id,
 			    declspecs,
@@ -17000,6 +17117,14 @@ grokdeclarator (const cp_declarator *declarator,
 			    id_loc);
 	if (decl == NULL_TREE)
 	  return error_mark_node;
+	if (byref_p)
+	  DECL_ATTRIBUTES (decl)
+	    = tree_cons (get_identifier ("__block_byref"), NULL_TREE,
+			 DECL_ATTRIBUTES (decl));
+	if (block_pending_p && decl != error_mark_node)
+	  DECL_ATTRIBUTES (decl)
+	    = tree_cons (get_identifier ("__block_pending"), NULL_TREE,
+			 DECL_ATTRIBUTES (decl));
 
 	bad_specifiers (decl, BSP_VAR, virtualp,
 			memfn_quals != TYPE_UNQUALIFIED,

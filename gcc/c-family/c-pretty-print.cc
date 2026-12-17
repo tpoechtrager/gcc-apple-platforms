@@ -22,6 +22,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "system.h"
 #include "coretypes.h"
 #include "c-pretty-print.h"
+#include "c-blocks.h"
 #include "gimple-pretty-print.h"
 #include "diagnostic.h"
 #include "stor-layout.h"
@@ -280,7 +281,9 @@ pp_c_pointer (c_pretty_printer *pp, tree t)
     case REFERENCE_TYPE:
       if (TREE_CODE (TREE_TYPE (t)) == POINTER_TYPE)
 	pp_c_pointer (pp, TREE_TYPE (t));
-      if (TREE_CODE (t) == POINTER_TYPE)
+      if (c_block_pointer_type_p (t))
+	pp_character (pp, '^');
+      else if (TREE_CODE (t) == POINTER_TYPE)
 	pp_c_star (pp);
       else
 	{

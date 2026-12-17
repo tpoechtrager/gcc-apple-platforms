@@ -50,6 +50,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "varasm.h"
 #include "trans-mem.h"
 #include "c-family/c-pragma.h"
+#include "c-family/c-blocks.h"
 #include "c-lang.h"
 #include "c-family/c-objc.h"
 #include "plugin.h"
@@ -123,6 +124,8 @@ c_parse_init (void)
   gcc_assert (RID_MAX <= 255);
 
   mask |= D_CXXONLY;
+  if (!flag_blocks)
+    mask |= D_BLOCKS;
   if (!flag_isoc99)
     mask |= D_C99;
   if (!flag_isoc23)
@@ -737,6 +740,7 @@ c_token_starts_compound_literal (c_token *token)
 	case RID_REGISTER:
 	case RID_STATIC:
 	case RID_THREAD:
+	case RID_BLOCK_QUAL:
 	  return true;
 	default:
 	  break;
@@ -822,6 +826,7 @@ c_token_starts_declspecs (c_token *token)
 	case RID_NORETURN:
 	case RID_AUTO:
 	case RID_THREAD:
+	case RID_BLOCK_QUAL:
 	case RID_UNSIGNED:
 	case RID_LONG:
 	case RID_SHORT:
@@ -3029,6 +3034,15 @@ c_parser_declaration_or_fndef (c_parser *parser, bool fndef_ok,
 		      && !omp_dsimd_idattr_clauses.is_empty ())
 		    c_finish_omp_declare_simd (parser, d, NULL_TREE,
 					       &omp_dsimd_idattr_clauses);
+		  /* The initializer of a __block variable is the one of
+		     its value.  */
+		  tree byref_type = NULL_TREE;
+		  if (VAR_P (d) && c_block_byref_decl_p (d)
+		      && c_parser_next_token_is (parser, CPP_OPEN_BRACE))
+		    {
+		      byref_type = TREE_TYPE (d);
+		      TREE_TYPE (d) = c_block_byref_value_type (d);
+		    }
 		  start_init (d, asm_name,
 			      TREE_STATIC (d) || specs->constexpr_p,
 			      specs->constexpr_p, &richloc);
@@ -3039,6 +3053,8 @@ c_parser_declaration_or_fndef (c_parser *parser, bool fndef_ok,
 		    flag_sanitize = 0;
 		  init = c_parser_initializer (parser, d);
 		  flag_sanitize = flag_sanitize_save;
+		  if (byref_type)
+		    TREE_TYPE (d) = byref_type;
 		  if (specs->constexpr_p)
 		    {
 		      finish_underspecified_init (underspec_name,
@@ -3852,6 +3868,7 @@ c_parser_declspecs (c_parser *parser, struct c_declspecs *specs,
 	case RID_NORETURN:
 	case RID_AUTO:
 	case RID_THREAD:
+	case RID_BLOCK_QUAL:
 	case RID_CONSTEXPR:
 	  if (!scspec_ok)
 	    goto out;
@@ -5004,11 +5021,13 @@ struct c_declarator *
 c_parser_declarator (c_parser *parser, bool type_seen_p, c_dtr_syn kind,
 		     bool *seen_id)
 {
-  /* Parse any initial pointer part.  */
-  if (c_parser_next_token_is (parser, CPP_MULT))
+  /* Parse any initial pointer part.  A "^" declares a block pointer.  */
+  if (c_parser_next_token_is (parser, CPP_MULT)
+      || (flag_blocks && c_parser_next_token_is (parser, CPP_XOR)))
     {
       struct c_declspecs *quals_attrs = build_null_declspecs ();
       struct c_declarator *inner;
+      bool block_p = c_parser_next_token_is (parser, CPP_XOR);
       c_parser_consume_token (parser);
       c_parser_declspecs (parser, quals_attrs, false, false, true,
 			  false, false, true, false, cla_prefer_id);
@@ -5016,7 +5035,11 @@ c_parser_declarator (c_parser *parser, bool type_seen_p, c_dtr_syn kind,
       if (inner == NULL)
 	return NULL;
       else
-	return make_pointer_declarator (quals_attrs, inner);
+	{
+	  struct c_declarator *d = make_pointer_declarator (quals_attrs, inner);
+	  d->block_p = block_p;
+	  return d;
+	}
     }
   /* Now we have a direct declarator, direct abstract declarator or
      nothing (which counts as a direct abstract declarator here).  */
@@ -5645,6 +5668,7 @@ c_parser_gnu_attribute_any_word (c_parser *parser)
 	case RID_RESTRICT:
 	case RID_COMPLEX:
 	case RID_THREAD:
+	case RID_BLOCK_QUAL:
 	case RID_INT:
 	case RID_CHAR:
 	case RID_FLOAT:
@@ -10665,6 +10689,7 @@ c_parser_compound_literal_scspecs (c_parser *parser)
 	case RID_REGISTER:
 	case RID_STATIC:
 	case RID_THREAD:
+	case RID_BLOCK_QUAL:
 	  seen_scspec = true;
 	  declspecs_add_scspec (c_parser_peek_token (parser)->location,
 				specs, c_parser_peek_token (parser)->value);
@@ -11827,6 +11852,164 @@ get_counted_by_ref (tree ref)
   return NULL_TREE;
 }
 
+/* Parse a block literal:
+   ^ return-type(opt) ( parameters )(opt) { body }.
+   The body becomes a function whose first parameter is the block literal;
+   variables of the enclosing function that the body uses are captured by
+   c_block_adjust_ref.  */
+
+static struct c_expr
+c_parser_block_literal (c_parser *parser)
+{
+  struct c_expr ret;
+  location_t loc = c_parser_peek_token (parser)->location;
+  struct c_declspecs *specs = build_null_declspecs ();
+  bool typed = false;
+  bool dummy = false;
+  tree attrs = NULL_TREE;
+  ret.set_error ();
+  c_parser_consume_token (parser);
+  if (c_parser_next_token_is_keyword (parser, RID_ATTRIBUTE))
+    attrs = c_parser_gnu_attributes (parser);
+  if (c_parser_next_token_starts_declspecs (parser))
+    {
+      c_parser_declspecs (parser, specs, false, true, true, false, false,
+			  true, false, cla_prefer_id);
+      typed = specs->declspecs_seen_p;
+    }
+  if (!typed)
+    {
+      struct c_typespec ts;
+      memset (&ts, 0, sizeof ts);
+      ts.kind = ctsk_resword;
+      ts.spec = ridpointers[RID_VOID];
+      ts.expr_const_operands = true;
+      declspecs_add_type (loc, specs, ts);
+    }
+  finish_declspecs (specs);
+  struct c_declarator *declarator
+    = c_parser_declarator (parser, typed, C_DTR_ABSTRACT, &dummy);
+  if (!declarator)
+    {
+      c_parser_skip_to_end_of_block_or_statement (parser);
+      return ret;
+    }
+  if (c_parser_next_token_is_keyword (parser, RID_ATTRIBUTE))
+    attrs = chainon (attrs, c_parser_gnu_attributes (parser));
+  attrs = c_block_adjust_attributes (attrs, true);
+  attrs = chainon (attrs, tree_cons (get_identifier ("__block_invoke"),
+				     NULL_TREE, NULL_TREE));
+  /* Find the identifier declarator and the function declarator around it,
+     and give the function a name.  */
+  struct c_declarator **link = &declarator;
+  struct c_declarator *fdecl = NULL;
+  while ((*link)->kind != cdk_id)
+    {
+      if ((*link)->kind == cdk_function)
+	fdecl = *link;
+      link = &(*link)->declarator;
+    }
+  c_block_ctx *b = c_block_start ();
+  /* A const qualifier of a typedef name of a pointer type is lost in the
+     function type, but Clang puts it in the signature of the block.  */
+  if (typed && specs->type && TREE_CODE (specs->type) == POINTER_TYPE)
+    {
+      bool ptr_p = false;
+      for (struct c_declarator *d = declarator;
+	   d && d->kind != cdk_function && d->kind != cdk_id;
+	   d = d->declarator)
+	ptr_p |= d->kind == cdk_pointer;
+      if (!ptr_p)
+	b->ret_quals = TYPE_QUALS (specs->type);
+    }
+  char name[256];
+  if (!c_block_invoke_name (name, sizeof name))
+    snprintf (name, sizeof name, "__block_invoke_%d", b->id);
+  (*link)->u.id.id = get_identifier (name);
+  (*link)->id_loc = loc;
+  struct c_arg_info *args;
+  if (!fdecl)
+    {
+      args = build_arg_info ();
+      args->types = void_list_node;
+      *link = build_function_declarator (args, *link);
+    }
+  else
+    {
+      args = fdecl->u.arg_info;
+      if (!args->types)
+	args->types = void_list_node;
+    }
+  if (!fdecl && typed && TREE_CODE (specs->type) == FUNCTION_TYPE)
+    {
+      /* A typedef of a function type stands for the return type and the
+	 parameters of the block, as in Clang.  */
+      tree ft = specs->type;
+      tree parms = NULL_TREE;
+      for (tree t = TYPE_ARG_TYPES (ft); t && t != void_list_node;
+	   t = TREE_CHAIN (t))
+	{
+	  tree parm = build_decl (loc, PARM_DECL, NULL_TREE, TREE_VALUE (t));
+	  DECL_ARG_TYPE (parm) = TREE_VALUE (t);
+	  parms = chainon (parms, parm);
+	}
+      args->parms = parms;
+      args->types = TYPE_ARG_TYPES (ft) ? TYPE_ARG_TYPES (ft)
+					: void_list_node;
+      specs->type = TREE_TYPE (ft);
+    }
+  tree self = c_block_self_parm (b);
+  DECL_CHAIN (self) = args->parms;
+  args->parms = self;
+  args->types = tree_cons (NULL_TREE, TREE_TYPE (self), args->types);
+  b->ret_inferred = !typed;
+
+  /* At file scope the block function must have internal linkage.  */
+  if (!current_function_decl)
+    specs->storage_class = csc_static;
+  bool nested_p = current_function_decl != NULL_TREE;
+  if (nested_p)
+    c_push_function_context ();
+  if (!start_function (specs, declarator, attrs))
+    {
+      if (nested_p)
+	c_pop_function_context ();
+      c_cur_block = b->outer;
+      c_parser_skip_to_end_of_block_or_statement (parser);
+      return ret;
+    }
+  tree fndecl = current_function_decl;
+  /* The invoke function must not be a nested function: it uses no static
+     chain and no trampoline is made for its address.  Captured variables
+     are copied into the block literal.  */
+  DECL_CONTEXT (fndecl) = NULL_TREE;
+  c_block_set_fndecl (b, fndecl);
+  store_parm_decls ();
+  location_t startloc = c_parser_peek_token (parser)->location;
+  DECL_STRUCT_FUNCTION (fndecl)->function_start_locus = startloc;
+  location_t endloc = startloc;
+  tree fnbody = NULL_TREE;
+  if (c_parser_next_token_is (parser, CPP_OPEN_BRACE))
+    fnbody = c_parser_compound_statement (parser, &endloc);
+  else
+    c_parser_error (parser, "expected %<{%>");
+  c_block_layout (b);
+  if (fnbody)
+    add_stmt (fnbody);
+  finish_function (endloc);
+  if (nested_p)
+    c_pop_function_context ();
+  tree ftype = TREE_TYPE (fndecl);
+  tree nft = build_function_type (TREE_TYPE (ftype),
+				  TREE_CHAIN (TYPE_ARG_TYPES (ftype)));
+  ret.value = c_block_finish (b, loc, nft);
+  ret.original_code = ERROR_MARK;
+  ret.original_type = NULL_TREE;
+  ret.m_decimal = 0;
+  set_c_expr_source_range (&ret, loc, endloc);
+  return ret;
+}
+
 /* Parse a postfix expression (C90 6.3.1-6.3.2, C99 6.5.1-6.5.2,
    C11 6.5.1-6.5.2).  Compound literals aren't handled here; callers have to
    call c_parser_postfix_expression_after_paren_type on encountering them.
@@ -11991,6 +12174,15 @@ c_parser_postfix_expression (c_parser *parser)
 	  expr.set_error ();
 	  break;
 	}
+      break;
+    case CPP_XOR:
+      if (flag_blocks)
+	{
+	  expr = c_parser_block_literal (parser);
+	  break;
+	}
+      c_parser_error (parser, "expected expression");
+      expr.set_error ();
       break;
     case CPP_OPEN_PAREN:
       /* A parenthesized expression, statement expression or compound

@@ -82,6 +82,19 @@ objc_compare_types (tree ARG_UNUSED (ltyp), tree ARG_UNUSED (rtyp),
 }
 
 bool
+objc_block_conversion_p (tree ARG_UNUSED (to), tree ARG_UNUSED (from),
+			 bool ARG_UNUSED (class_ok))
+{
+  return false;
+}
+
+char *
+objc_block_encode_type (tree ARG_UNUSED (type), bool ARG_UNUSED (names))
+{
+  return NULL;
+}
+
+bool
 objc_have_common_type (tree ARG_UNUSED (ltyp), tree ARG_UNUSED (rtyp),
 		       int ARG_UNUSED (argno), tree ARG_UNUSED (callee))
 {

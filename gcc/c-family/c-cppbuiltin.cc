@@ -1642,6 +1642,18 @@ c_cpp_builtins (cpp_reader *pfile)
   else
     cpp_define (pfile, "__GNUC_STDC_INLINE__");
 
+  if (flag_blocks)
+    {
+      cpp_define (pfile, "__BLOCKS__=1");
+      /* Clang accepts the nullability qualifiers (they are keywords there)
+	 on block pointers.  GCC has no use for them: the Darwin headers
+	 define them empty in the same way.  */
+      cpp_define (pfile, "_Nonnull=");
+      cpp_define (pfile, "_Nullable=");
+      cpp_define (pfile, "_Null_unspecified=");
+      cpp_define (pfile, "_Nullable_result=");
+    }
+
   if (flag_no_inline)
     cpp_define (pfile, "__NO_INLINE__");
 

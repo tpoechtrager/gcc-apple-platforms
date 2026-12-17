@@ -20,6 +20,7 @@ along with GCC; see the file COPYING3.  If not see
 
 #include "config.h"
 #include "system.h"
+#include <string>
 #include "coretypes.h"
 #include "tm.h"
 #include "tree.h"
@@ -35,6 +36,7 @@ along with GCC; see the file COPYING3.  If not see
 #endif
 
 #include "c-family/c-objc.h"
+#include "c-family/c-blocks.h"
 #include "langhooks.h"
 #include "objc-act.h"
 #include "objc-map.h"
@@ -195,6 +197,7 @@ static void generate_struct_by_value_array (void) ATTRIBUTE_NORETURN;
 
 static void mark_referenced_methods (void);
 static bool objc_type_valid_for_messaging (tree type, bool allow_classes);
+static bool objc_is_self_p (tree);
 static tree check_duplicates (tree, int, int);
 
 /*** Private Interface (data) ***/
@@ -1070,6 +1073,10 @@ objc_add_property_declaration (location_t location, tree decl,
 	error_at (decl_loc, "%qE attribute is only valid for Objective-C"
 		  " objects", p_name);
     }
+  else if (property_assign_semantics == OBJC_PROPERTY_RETAIN
+	   && c_block_pointer_type_p (TREE_TYPE (decl)))
+    warning_at (decl_loc, 0, "retain%'ed block property does not copy the "
+		"block, use the %<copy%> attribute instead");
 
   /* Now determine the final property getter and setter names.  They
      will be stored in the PROPERTY_DECL, from which they'll always be
@@ -1589,7 +1596,7 @@ objc_maybe_build_component_ref (tree object, tree property_ident)
 
 	  if (t == UOBJC_SUPER_decl)
 	    interface_type = lookup_interface (CLASS_SUPER_NAME (implementation_template));
-	  else if (t == self_decl)
+	  else if (objc_is_self_p (t))
 	    interface_type = lookup_interface (CLASS_NAME (implementation_template));
 
 	  if (interface_type)
@@ -1607,7 +1614,7 @@ objc_maybe_build_component_ref (tree object, tree property_ident)
 		     implementation context and use it.  */
 		  tree implementation = NULL_TREE;
 
-		  if (t == self_decl)
+		  if (objc_is_self_p (t))
 		    implementation = objc_implementation_context;
 
 		  x = maybe_make_artificial_property_decl
@@ -1620,7 +1627,7 @@ objc_maybe_build_component_ref (tree object, tree property_ident)
 		{
 		  tree implementation = NULL_TREE;
 
-		  if (t == self_decl)
+		  if (objc_is_self_p (t))
 		    implementation = objc_implementation_context;
 
 		  x = maybe_make_artificial_property_decl (interface_type,
@@ -2508,6 +2515,118 @@ objc_common_type (tree type1, tree type2)
   return objc_object_type;
 }
 
+/* Return true if the pointer type TYPE points to NSObject.  Clang treats
+   a block as an instance of that class only.  */
+
+static bool
+objc_nsobject_pointer_p (tree type)
+{
+  tree inner = TYPE_MAIN_VARIANT (TREE_TYPE (type));
+  while (TREE_CODE (inner) == RECORD_TYPE && OBJC_TYPE_NAME (inner)
+	 && TREE_CODE (OBJC_TYPE_NAME (inner)) == TYPE_DECL
+	 && DECL_ORIGINAL_TYPE (OBJC_TYPE_NAME (inner)))
+    inner = TYPE_MAIN_VARIANT (DECL_ORIGINAL_TYPE (OBJC_TYPE_NAME (inner)));
+  return (TYPED_OBJECT (inner) && TYPE_IDENTIFIER (inner)
+	  && !strcmp (IDENTIFIER_POINTER (TYPE_IDENTIFIER (inner)),
+		      "NSObject"));
+}
+
+/* Return true if a pointer of type FROM converts to the pointer type TO
+   without a cast, where exactly one of them is a block pointer type.  A
+   block is an Objective-C object: it converts to and from a plain 'id'
+   and, in C, to a pointer to NSObject (not the other way).  In
+   Objective-C++ it converts to and from 'Class' if CLASS_OK, and it
+   compares with a pointer to NSObject if not: that is a comparison, which
+   does not accept 'Class' but, in C++ only, accepts NSObject.  */
+
+bool
+objc_block_conversion_p (tree to, tree from, bool class_ok ATTRIBUTE_UNUSED)
+{
+  bool to_block = c_block_pointer_type_p (to);
+  tree other = to_block ? from : to;
+  if (!objc_object_type || TREE_CODE (other) != POINTER_TYPE)
+    return false;
+  if (IS_ID (other))
+    return !IS_PROTOCOL_QUALIFIED_UNTYPED (other);
+#ifdef OBJCPLUS
+  if (IS_CLASS (other))
+    return class_ok;
+  return !class_ok && objc_nsobject_pointer_p (other);
+#else
+  return !to_block && objc_nsobject_pointer_p (other);
+#endif
+}
+
+/* Return true if EXPR is the 'self' of the method or the variable of a
+   block that has captured it.  */
+
+static bool
+objc_is_self_p (tree expr)
+{
+  if (expr == self_decl)
+    return true;
+  if (!expr || !self_decl)
+    return false;
+#ifdef OBJCPLUS
+  while (VAR_P (expr) && is_capture_proxy (expr))
+    {
+      expr = DECL_CAPTURED_VARIABLE (expr);
+      if (expr == self_decl)
+	return true;
+    }
+  return false;
+#else
+  return c_block_capture_of_p (expr, self_decl);
+#endif
+}
+
+/* Return the type encoding of the Objective-C pointer type TYPE in the
+   signature of a block, in a string that the caller frees, or NULL if
+   TYPE is not an 'id', 'Class', SEL or pointer to an instance of a class.
+   If NAMES, the encoding has the class name and the protocols.  */
+
+char *
+objc_block_encode_type (tree type, bool names)
+{
+  if (!objc_object_type || TREE_CODE (type) != POINTER_TYPE)
+    return NULL;
+  tree rec = TREE_TYPE (type);
+  if (TREE_CODE (rec) != RECORD_TYPE)
+    return NULL;
+  if (IS_CLASS (type))
+    return xstrdup ("#");
+  tree name = OBJC_TYPE_NAME (TYPE_MAIN_VARIANT (rec));
+  if (name && TREE_CODE (name) == TYPE_DECL)
+    name = DECL_NAME (name);
+  if (!IS_ID (type) && !TYPED_OBJECT (rec))
+    return name && TREE_CODE (name) == IDENTIFIER_NODE
+	   && !strcmp (IDENTIFIER_POINTER (name), TAG_SELECTOR)
+	   ? xstrdup (":") : NULL;
+  if (!names)
+    return xstrdup ("@");
+  std::string str = "@";
+  tree protos = TYPE_HAS_OBJC_INFO (rec) ? TYPE_OBJC_PROTOCOL_LIST (rec)
+					   : NULL_TREE;
+  const char *cls = (!IS_ID (type) && name
+		     && TREE_CODE (name) == IDENTIFIER_NODE)
+		    ? IDENTIFIER_POINTER (name) : NULL;
+  if (cls || protos)
+    {
+      str += '"';
+      if (cls)
+	str += cls;
+      if (protos)
+	for (tree p = protos; p; p = TREE_CHAIN (p))
+	  {
+	    str += '<';
+	    str += IDENTIFIER_POINTER (PROTOCOL_NAME (TREE_VALUE (p)));
+	    str += '>';
+	  }
+      str += '"';
+    }
+  return xstrdup (str.c_str ());
+}
+
 /* Determine if it is permissible to assign (if ARGNO is greater than -3)
    an instance of RTYP to an instance of LTYP or to compare the two
    (if ARGNO is equal to -3), per ObjC type system rules.  Before
@@ -2538,6 +2657,13 @@ objc_compare_types (tree ltyp, tree rtyp, int argno, tree callee)
   /* We must be dealing with pointer types */
   if (!POINTER_TYPE_P (ltyp) || !POINTER_TYPE_P (rtyp))
     return false;
+
+  /* A block is an object, but a block pointer type is not an object
+     pointer type.  */
+  if (c_block_pointer_type_p (ltyp) != c_block_pointer_type_p (rtyp))
+    return (objc_block_conversion_p (ltyp, rtyp, argno != -3)
+	    || ((argno == -3 || argno == -4)
+		&& objc_block_conversion_p (rtyp, ltyp, argno != -3)));
 
   tree ltyp_attr, rtyp_attr;
   do
@@ -5526,7 +5652,7 @@ objc_finish_message_expr (tree receiver, tree sel_name, tree method_params,
     rtype = TREE_OPERAND (rtype, 0);
 
   /* self is 1 if this is a message to self, 0 otherwise  */
-  self = (rtype == self_decl);
+  self = objc_is_self_p (rtype);
 
   /* super is 1 if this is a message to super, 0 otherwise.  */
   super = (rtype == UOBJC_SUPER_decl);
@@ -5640,6 +5766,12 @@ objc_finish_message_expr (tree receiver, tree sel_name, tree method_params,
 			 sel_name, sel_name);
 	    }
 	}
+    }
+  else if (rtype && c_block_pointer_type_p (rtype))
+    {
+      /* A block is an object that has no class we know about, like an
+	 'id'.  */
+      rtype = NULL_TREE;
     }
   else if (rtype)
     {
@@ -5921,6 +6053,33 @@ objc_build_selector_expr (location_t loc, tree selnamelist)
   return (*runtime.build_selector_reference) (loc, selname, NULL_TREE);
 }
 
+/* Return true if the code that is parsed is in the body of a block.  */
+
+static bool
+objc_in_block_p (void)
+{
+#ifdef OBJCPLUS
+  return current_function_decl && LAMBDA_FUNCTION_P (current_function_decl);
+#else
+  return c_cur_block != NULL;
+#endif
+}
+
+/* A reference to 'self'.  In a block, 'self' is a variable of the method
+   that the block captures.  */
+
+tree
+objc_self_reference (void)
+{
+#ifdef OBJCPLUS
+  if (objc_in_block_p ())
+    return process_outer_var_ref (self_decl, tf_warning_or_error);
+  return self_decl;
+#else
+  return c_block_adjust_ref (self_decl);
+#endif
+}
+
 static tree
 build_ivar_reference (tree id)
 {
@@ -5941,7 +6100,7 @@ build_ivar_reference (tree id)
       self_decl = convert (objc_instance_type, self_decl); /* cast */
     }
 
-  base = build_indirect_ref (input_location, self_decl, RO_ARROW);
+  base = build_indirect_ref (input_location, objc_self_reference (), RO_ARROW);
   return (*runtime.build_ivar_reference) (input_location, base, id);
 }
 
@@ -8774,6 +8933,10 @@ objc_type_valid_for_messaging (tree type, bool accept_classes)
   if (!POINTER_TYPE_P (type))
     return false;
 
+  /* A block is an object.  */
+  if (c_block_pointer_type_p (type))
+    return true;
+
   /* We will check for an NSObject type attribute  on the pointer if other
      tests fail.  */
   tree type_attr = TYPE_ATTRIBUTES (type);
@@ -8992,6 +9155,10 @@ get_super_receiver (void)
     {
       tree super_expr, super_expr_list, class_expr;
       bool inst_meth;
+      /* A block has its own variable, since it is another function.  */
+      if (UOBJC_SUPER_decl && objc_in_block_p ()
+	  && DECL_CONTEXT (UOBJC_SUPER_decl) != current_function_decl)
+	UOBJC_SUPER_decl = NULL_TREE;
       if (!UOBJC_SUPER_decl)
       {
 	UOBJC_SUPER_decl = build_decl (input_location,
@@ -9009,8 +9176,8 @@ get_super_receiver (void)
       /* Set receiver to self.  */
       super_expr = objc_build_component_ref (UOBJC_SUPER_decl, self_id);
       super_expr = build_modify_expr (input_location, super_expr, NULL_TREE,
-				      NOP_EXPR, input_location, self_decl,
-				      NULL_TREE);
+				      NOP_EXPR, input_location,
+				      objc_self_reference (), NULL_TREE);
       super_expr_list = super_expr;
 
       /* Set class to begin searching.  */

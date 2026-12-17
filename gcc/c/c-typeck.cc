@@ -45,6 +45,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "tree-inline.h"
 #include "omp-general.h"
 #include "c-family/c-objc.h"
+#include "c-family/c-blocks.h"
 #include "c-family/c-ubsan.h"
 #include "gomp-constants.h"
 #include "spellcheck-tree.h"
@@ -1765,6 +1766,10 @@ comptypes_internal (const_tree type1, const_tree type2,
   /* Different classes of types can't be compatible.  */
 
   if (TREE_CODE (t1) != TREE_CODE (t2))
+    return false;
+
+  /* A block pointer is not compatible with a pointer to function.  */
+  if (c_block_pointer_type_p (t1) != c_block_pointer_type_p (t2))
     return false;
 
   /* Allow for two different type nodes which have essentially the same
@@ -3500,6 +3505,12 @@ build_indirect_ref (location_t loc, tree ptr, ref_operator errstring)
   tree type = TREE_TYPE (pointer);
   tree ref;
 
+  if (c_block_pointer_type_p (type))
+    {
+      error_at (loc, "indirection requires pointer operand (%qT invalid)",
+		type);
+      return error_mark_node;
+    }
   if (TREE_CODE (type) == POINTER_TYPE)
     {
       if (CONVERT_EXPR_P (pointer)
@@ -3943,6 +3954,9 @@ build_external_ref (location_t loc, tree id, bool fun, tree *type)
     record_inline_static (loc, current_function_decl, ref,
 			  csi_internal);
 
+  if (flag_blocks)
+    ref = c_block_adjust_ref (ref);
+
   return ref;
 }
 
@@ -4368,6 +4382,29 @@ build_function_call_vec (location_t loc, vec<location_t> arg_loc,
     }
   if (TREE_CODE (TREE_TYPE (function)) == FUNCTION_TYPE)
     function = function_to_pointer_conversion (loc, function);
+
+  /* Call of a block: call the invoke function with the block as first
+     argument.  */
+  if (c_block_pointer_type_p (TREE_TYPE (function)))
+    {
+      tree blk = save_expr (function);
+      tree self;
+      function = c_block_invoke_fn (blk, &self);
+      vec<tree, va_gc> *nparams = NULL;
+      vec_safe_push (nparams, self);
+      for (unsigned i = 0; params && i < params->length (); i++)
+	vec_safe_push (nparams, (*params)[i]);
+      params = nparams;
+      if (origtypes)
+	{
+	  vec<tree, va_gc> *norig = NULL;
+	  vec_safe_push (norig, NULL_TREE);
+	  for (unsigned i = 0; i < origtypes->length (); i++)
+	    vec_safe_push (norig, (*origtypes)[i]);
+	  origtypes = norig;
+	}
+      arg_loc = vNULL;
+    }
 
   /* For Objective-C, convert any calls via a cast to OBJC_TYPE_REF
      expressions, like those used for ObjC messenger dispatches.  */
@@ -5966,6 +6003,12 @@ build_unary_op (location_t location, enum tree_code code, tree xarg,
     case PREDECREMENT_EXPR:
     case POSTDECREMENT_EXPR:
 
+      if (c_block_pointer_type_p (TREE_TYPE (arg)))
+	{
+	  error_at (location, "cannot increment or decrement a block "
+		    "pointer (%qT)", TREE_TYPE (arg));
+	  return error_mark_node;
+	}
       if (TREE_CODE (arg) == C_MAYBE_CONST_EXPR)
 	{
 	  tree inner = build_unary_op (location, code,
@@ -8804,6 +8847,15 @@ convert_for_assignment (location_t location, location_t expr_loc, tree type,
       tree ttl = TREE_TYPE (type);
       tree ttr = TREE_TYPE (rhstype);
       bool is_opaque_pointer;
+
+      /* A block pointer converts to and from void * only.  */
+      if (c_block_pointer_type_p (type) != c_block_pointer_type_p (rhstype)
+	  && !VOID_TYPE_P (ttl) && !VOID_TYPE_P (ttr) && !objc_ok)
+	{
+	  error_at (location, "incompatible block pointer types: %qT from %qT",
+		    type, rhstype);
+	  return error_mark_node;
+	}
       bool target_cmp = false;   /* Cache comp_target_types () result.  */
       addr_space_t asl;
       addr_space_t asr;
@@ -13374,8 +13426,38 @@ c_finish_goto_ptr (location_t loc, c_expr val)
 tree
 c_finish_return (location_t loc, tree retval, tree origtype, bool musttail_p)
 {
-  tree valtype = TREE_TYPE (TREE_TYPE (current_function_decl)), ret_stmt;
+  tree valtype, ret_stmt;
   bool no_warning = false;
+
+  /* The return type of a block literal without a return type is taken
+     from its first return statement.  */
+  if (c_cur_block && c_cur_block->fndecl == current_function_decl
+      && c_cur_block->ret_inferred && !c_cur_block->ret_seen)
+    {
+      tree t = void_type_node;
+      if (retval && retval != error_mark_node)
+	{
+	  t = TYPE_MAIN_VARIANT (TREE_TYPE (retval));
+	  if (TREE_CODE (t) == ARRAY_TYPE || TREE_CODE (t) == FUNCTION_TYPE)
+	    t = TYPE_MAIN_VARIANT (TREE_TYPE (default_conversion (retval)));
+	}
+      c_block_set_return_type (c_cur_block, t);
+    }
+  else if (c_cur_block && c_cur_block->fndecl == current_function_decl
+	   && c_cur_block->ret_inferred && retval
+	   && retval != error_mark_node)
+    {
+      tree rt = TREE_TYPE (TREE_TYPE (current_function_decl));
+      tree t = TYPE_MAIN_VARIANT (TREE_TYPE (retval));
+      if (TYPE_MAIN_VARIANT (rt) != t
+	  && !(TREE_CODE (t) == ARRAY_TYPE || TREE_CODE (t) == FUNCTION_TYPE))
+	error_at (loc, "return type %qT must match previous return type %qT "
+		  "when block literal has unspecified explicit return type",
+		  t, rt);
+    }
+  if (retval && c_block_stack_literal_p (retval))
+    error_at (loc, "returning block that lives on the local stack");
+  valtype = TREE_TYPE (TREE_TYPE (current_function_decl));
   bool npc = false;
 
   /* Use the expansion point to handle cases such as returning NULL
@@ -14374,6 +14456,9 @@ build_binary_op (location_t location, enum tree_code code,
   orig_type0 = type0 = TREE_TYPE (op0);
 
   orig_type1 = type1 = TREE_TYPE (op1);
+
+  if (c_block_invalid_binop (location, code, op0, op1, true))
+    return error_mark_node;
 
   /* The expression codes of the data types of the arguments tell us
      whether the arguments are integers, floating, pointers, etc.  */

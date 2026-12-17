@@ -29,6 +29,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "coretypes.h"
 #include "target.h"
 #include "cp-tree.h"
+#include "c-family/c-blocks.h"
 #include "stor-layout.h"
 #include "varasm.h"
 #include "intl.h"
@@ -4011,6 +4012,14 @@ cp_build_indirect_ref_1 (location_t loc, tree ptr, ref_operator errorstring,
 	      (TREE_TYPE (ptr), TREE_TYPE (current_class_ptr)))))
     return current_class_ref;
 
+  if (c_block_pointer_type_p (TYPE_REF_P (TREE_TYPE (ptr))
+			      ? TREE_TYPE (TREE_TYPE (ptr)) : TREE_TYPE (ptr)))
+    {
+      if (complain & tf_error)
+	error_at (loc, "indirection requires pointer operand (%qT invalid)",
+		  TREE_TYPE (ptr));
+      return error_mark_node;
+    }
   pointer = (TYPE_REF_P (TREE_TYPE (ptr))
 	     ? ptr : decay_conversion (ptr, complain));
   if (pointer == error_mark_node)
@@ -5596,6 +5605,9 @@ cp_build_binary_op (const op_location_t &location,
 
   orig_type0 = type0 = TREE_TYPE (op0);
   orig_type1 = type1 = TREE_TYPE (op1);
+  if (c_block_invalid_binop (location, code, op0, op1,
+			     (complain & tf_error) != 0))
+    return error_mark_node;
   tree non_ep_op0 = op0;
   tree non_ep_op1 = op1;
 
@@ -7878,6 +7890,13 @@ cp_build_unary_op (enum tree_code code, tree xarg, bool noconvert,
     case POSTINCREMENT_EXPR:
     case PREDECREMENT_EXPR:
     case POSTDECREMENT_EXPR:
+      if (c_block_pointer_type_p (TREE_TYPE (arg)))
+	{
+	  if (complain & tf_error)
+	    error_at (location, "cannot increment or decrement a block "
+		      "pointer (%qT)", TREE_TYPE (arg));
+	  return error_mark_node;
+	}
       /* Handle complex lvalues (when permitted)
 	 by reduction to simpler cases.  */
 

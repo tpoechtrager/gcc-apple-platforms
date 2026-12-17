@@ -1591,6 +1591,10 @@ enum cp_lambda_default_capture_mode_type {
 #define LAMBDA_EXPR_STATIC_P(NODE) \
   TREE_LANG_FLAG_3 (LAMBDA_EXPR_CHECK (NODE))
 
+/* Predicate tracking whether the lambda is a block literal (-fblocks).  */
+#define LAMBDA_EXPR_BLOCK_P(NODE) \
+  TREE_LANG_FLAG_4 (LAMBDA_EXPR_CHECK (NODE))
+
 /* True if this TREE_LIST in LAMBDA_EXPR_CAPTURE_LIST is for an explicit
    capture.  */
 #define LAMBDA_CAPTURE_EXPLICIT_P(NODE) \
@@ -6954,6 +6958,7 @@ enum cp_decl_spec {
   ds_consteval,
   ds_this, /* Index of last element of decl_spec_names.  */
   ds_thread,
+  ds_block,
   ds_type_spec,
   ds_redefined_builtin_type_spec,
   ds_attribute,
@@ -7125,6 +7130,8 @@ struct cp_declarator {
       cp_cv_quals qualifiers;
       /* For cdk_ptrmem, the class type containing the member.  */
       tree class_type;
+      /* For cdk_pointer, a block pointer (written with "^").  */
+      bool block_p;
     } pointer;
     /* For cdk_reference */
     struct {
@@ -8668,6 +8675,11 @@ extern tree finish_trait_expr			(location_t, enum cp_trait_kind,
 extern tree finish_trait_type			(enum cp_trait_kind, tree, tree, tsubst_flags_t);
 extern tree build_lambda_expr                   (void);
 extern tree build_lambda_object			(tree);
+extern tree cp_finish_block_literal		(tree);
+extern void cp_block_sort_captures		(tree, tree);
+extern tree cp_block_byref_rewrite		(tree);
+extern tree cp_block_class_lvalue		(tree);
+extern void cp_block_init			(void);
 extern tree begin_lambda_type                   (tree);
 extern tree lambda_capture_field_type		(tree, bool, bool);
 extern tree lambda_proxy_type			(tree);

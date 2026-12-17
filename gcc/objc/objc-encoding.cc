@@ -33,6 +33,7 @@ along with GCC; see the file COPYING3.  If not see
 #endif
 
 #include "c-family/c-objc.h"
+#include "c-family/c-blocks.h"
 
 #include "objc-encoding.h"
 #include "objc-act.h"
@@ -253,6 +254,13 @@ static void
 encode_pointer (tree type, int curtype, int format)
 {
   tree pointer_to = TREE_TYPE (type);
+
+  /* A block is an object without a class name.  */
+  if (c_block_pointer_type_p (type))
+    {
+      obstack_grow (&util_obstack, "@?", 2);
+      return;
+    }
 
   if (flag_next_runtime)
     {

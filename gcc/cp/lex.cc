@@ -253,6 +253,8 @@ init_reswords (void)
     mask |= D_CXX_MODULES;
   if (!flag_tm)
     mask |= D_TRANSMEM;
+  if (!flag_blocks)
+    mask |= D_BLOCKS;
   if (!flag_char8_t)
     mask |= D_CXX_CHAR8_T;
   if (flag_no_asm)

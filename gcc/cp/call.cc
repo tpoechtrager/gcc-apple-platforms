@@ -27,6 +27,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "coretypes.h"
 #include "target.h"
 #include "cp-tree.h"
+#include "c-family/c-blocks.h"
 #include "timevar.h"
 #include "stringpool.h"
 #include "cgraph.h"
@@ -1304,6 +1305,13 @@ standard_conversion (tree to, tree from, tree expr, bool c_cast_p,
   to = strip_top_quals (to);
   from = strip_top_quals (from);
 
+  /* A block pointer converts to and from void * only.  */
+  if (flag_blocks && TYPE_PTR_P (to) && TYPE_PTR_P (from)
+      && c_block_pointer_type_p (to) != c_block_pointer_type_p (from)
+      && !VOID_TYPE_P (TREE_TYPE (to)) && !VOID_TYPE_P (TREE_TYPE (from))
+      && !(c_dialect_objc () && objc_block_conversion_p (to, from, true)))
+    return NULL;
+
   if (expr && type_unknown_p (expr))
     {
       if (TYPE_PTRFN_P (to) || TYPE_PTRMEMFUNC_P (to))
@@ -1446,7 +1454,8 @@ standard_conversion (tree to, tree from, tree expr, bool c_cast_p,
 	;
       else if (VOID_TYPE_P (to_pointee)
 	       && !TYPE_PTRDATAMEM_P (from)
-	       && TREE_CODE (from_pointee) != FUNCTION_TYPE)
+	       && (TREE_CODE (from_pointee) != FUNCTION_TYPE
+		   || (flag_blocks && c_block_pointer_type_p (from))))
 	{
 	  tree nfrom = TREE_TYPE (from);
 	  /* Don't try to apply restrict to void.  */
@@ -6540,6 +6549,19 @@ build_conditional_expr (const op_location_t &loc,
 
       arg2 = perform_implicit_conversion (result_type, arg2, complain);
       arg3 = perform_implicit_conversion (result_type, arg3, complain);
+    }
+  /* Clang accepts a block pointer next to no other pointer, not even
+     void *, and no null pointer constant.  */
+  else if (flag_blocks
+	   && c_block_pointer_type_p (arg2_type)
+	      != c_block_pointer_type_p (arg3_type)
+	   && ((TYPE_PTR_P (arg2_type) || null_ptr_cst_p (arg2))
+	       && (TYPE_PTR_P (arg3_type) || null_ptr_cst_p (arg3))))
+    {
+      if (complain & tf_error)
+	error_at (loc, "incompatible operand types (%qT and %qT)",
+		  arg2_type, arg3_type);
+      return error_mark_node;
     }
   /* [expr.cond]
 

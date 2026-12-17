@@ -26552,6 +26552,11 @@ gen_struct_or_union_type_die (tree type, dw_die_ref context_die,
       if (TYPE_ARTIFICIAL (type))
 	add_AT_flag (type_die, DW_AT_artificial, 1);
 
+      /* The types that stand for a block literal and its descriptor.  */
+      if (!dwarf_strict
+	  && lookup_attribute ("__block_debug", TYPE_ATTRIBUTES (type)))
+	add_AT_flag (type_die, DW_AT_APPLE_block, 1);
+
       /* GNU extension: Record what type our vtable lives in.  */
       if (TYPE_VFIELD (type))
 	{

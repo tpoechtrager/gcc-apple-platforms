@@ -43,6 +43,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "debug.h"
 #include "c-family/c-objc.h"
 #include "c-family/c-pragma.h"
+#include "c-family/c-blocks.h"
 #include "c-family/c-ubsan.h"
 #include "c-lang.h"
 #include "langhooks.h"
@@ -4924,10 +4925,24 @@ const scoped_attribute_specs std_attribute_table =
    Initialize the global scope.
    Make definitions for built-in primitive functions.  */
 
+/* Make DECL, a variable that only the debug info describes, a variable of
+   the current scope, or of the body of the current function if
+   FUNCTION_SCOPE.  It has no name for the lookup.  */
+
+static void
+c_bind_debug_decl (tree decl, bool function_scope)
+{
+  struct c_scope *scope = (function_scope && current_function_scope
+			   ? current_function_scope : current_scope);
+  bind (NULL_TREE, decl, scope, true, false, DECL_SOURCE_LOCATION (decl));
+}
+
 void
 c_init_decl_processing (void)
 {
   location_t save_loc = input_location;
+
+  c_block_bind_debug_decl = c_bind_debug_decl;
 
   /* Initialize reserved words for parser.  */
   c_parse_init ();
@@ -6009,6 +6024,14 @@ finish_decl (tree decl, location_t init_loc, tree init,
   tree type;
   bool was_incomplete = (DECL_SIZE (decl) == NULL_TREE);
   const char *asmspec = 0;
+  /* The initializer of a __block variable initializes its value.  */
+  tree byref_init = NULL_TREE;
+  bool byref_p = VAR_P (decl) && c_block_byref_decl_p (decl);
+  if (byref_p)
+    {
+      byref_init = init;
+      init = NULL_TREE;
+    }
 
   /* If a name was specified, get the string.  */
   if (VAR_OR_FUNCTION_DECL_P (decl)
@@ -6276,6 +6299,47 @@ finish_decl (tree decl, location_t init_loc, tree init,
 		}
 	      add_stmt (build_stmt (DECL_SOURCE_LOCATION (decl),
 				    DECL_EXPR, decl));
+	      if (byref_p)
+		{
+		  add_stmt (c_block_byref_prolog (decl));
+		  /* The debugger shows the variable as its value.  */
+		  tree value = c_block_byref_value (decl);
+		  c_bind_debug_decl (c_block_byref_debug_decl (decl, value),
+				     false);
+		  /* Release the reference of the variable to its heap copy
+		     at the end of the scope.  */
+		  push_cleanup (decl,
+				c_block_runtime_call
+				(NULL_TREE, build_fold_addr_expr (decl),
+				 C_BLOCK_FIELD_IS_BYREF),
+				false);
+		  if (byref_init && TREE_CODE (byref_init) == CONSTRUCTOR)
+		    add_stmt (build2 (INIT_EXPR, TREE_TYPE (byref_init),
+				      c_block_byref_value (decl), byref_init));
+		  else if (byref_init)
+		    {
+		      /* The initializer is not an operand yet: a string
+			 literal for a pointer is still an array.  */
+		      if (TREE_TYPE (byref_init)
+			  && TREE_CODE (TREE_TYPE (byref_init)) == ARRAY_TYPE
+			  && TREE_CODE (TREE_TYPE (c_block_byref_value (decl)))
+			     != ARRAY_TYPE)
+			{
+			  struct c_expr e;
+			  e.value = byref_init;
+			  e.original_code = ERROR_MARK;
+			  e.original_type = NULL_TREE;
+			  e.m_decimal = 0;
+			  e = default_function_array_conversion (init_loc, e);
+			  byref_init = e.value;
+			}
+		      add_stmt (build_modify_expr (init_loc,
+						   c_block_byref_value (decl),
+						   NULL_TREE, NOP_EXPR,
+						   init_loc, byref_init,
+						   origtype));
+		    }
+		}
 	    }
 	}
 
@@ -7814,7 +7878,18 @@ grokdeclarator (const struct c_declarator *declarator,
 		add_decl_expr (loc, type, bind_p ? expr : NULL, true);
 	      }
 
-	    type = c_build_pointer_type (type);
+	    if (declarator->block_p)
+	      {
+		if (TREE_CODE (type) != FUNCTION_TYPE)
+		  {
+		    error_at (loc, "block pointer to non-function type");
+		    type = error_mark_node;
+		  }
+		else
+		  type = c_build_block_pointer_type (type);
+	      }
+	    else
+	      type = c_build_pointer_type (type);
 
 	    /* Process type qualifiers (such as const or volatile)
 	       that were given inside the `*'.  */
@@ -8054,6 +8129,9 @@ grokdeclarator (const struct c_declarator *declarator,
       {
 	tree promoted_type;
 	bool array_parameter_p = false;
+
+	if (declspecs->block_p)
+	  error_at (loc, "%<__block%> is not allowed on a nonlocal variable");
 
 	/* A parameter declared as an array of T is really a pointer to T.
 	   One declared as a function is really a pointer to a function.  */
@@ -8364,8 +8442,35 @@ grokdeclarator (const struct c_declarator *declarator,
 			"redeclared %<extern%>");
 	  }
 
+	bool byref_p = false;
+	if (declspecs->block_p)
+	  {
+	    if (current_scope == file_scope || storage_class == csc_extern
+		|| threadp)
+	      error_at (loc, "%<__block%> is not allowed on a nonlocal "
+			"variable");
+	    else if (storage_class == csc_static)
+	      error_at (loc, "%<__block%> is not allowed on a static local "
+			"variable");
+	    else if (size_varies)
+	      error_at (loc, "%<__block%> is not allowed on a declaration "
+			"with a variably modified type");
+	    else if (type == error_mark_node || !COMPLETE_TYPE_P (type))
+	      error_at (loc, "%<__block%> is not supported for this type");
+	    else if (TREE_CODE (type) != ARRAY_TYPE)
+	      {
+		/* Clang accepts an array, but no block can refer to it, so
+		   it needs no byref structure.  */
+		type = c_block_byref_type (TYPE_MAIN_VARIANT (type));
+		byref_p = true;
+	      }
+	  }
 	decl = build_decl (declarator->id_loc,
 			   VAR_DECL, declarator->u.id.id, type);
+	if (byref_p)
+	  DECL_ATTRIBUTES (decl)
+	    = tree_cons (get_identifier ("__block_byref"), NULL_TREE,
+			 DECL_ATTRIBUTES (decl));
 	if (size_varies)
 	  C_DECL_VARIABLE_SIZE (decl) = 1;
 	if (constexprp)
@@ -12081,6 +12186,7 @@ make_pointer_declarator (struct c_declspecs *type_quals_attrs,
 	itarget = build_attrs_declarator (attrs, target);
     }
   ret->kind = cdk_pointer;
+  ret->block_p = false;
   ret->declarator = itarget;
   ret->u.pointer_quals = quals;
   return ret;
@@ -13217,6 +13323,10 @@ declspecs_add_scspec (location_t loc,
       dupe = false;
       specs->noreturn_p = true;
       specs->locations[cdw_noreturn] = loc;
+      break;
+    case RID_BLOCK_QUAL:
+      dupe = specs->block_p;
+      specs->block_p = true;
       break;
     case RID_THREAD:
       dupe = specs->thread_p;
