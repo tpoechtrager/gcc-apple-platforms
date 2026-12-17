@@ -344,12 +344,12 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
       { return _M_bin[__which]; }
 
       void
-      _M_adjust_freelist(const _Bin_record& __bin, _Block_record* __block,
+      _M_adjust_freelist(const _Bin_record& __bin, _Block_record* __blk,
 			 size_t __thread_id)
       {
 	if (__gthread_active_p())
 	  {
-	    __block->_M_thread_id = __thread_id;
+	    __blk->_M_thread_id = __thread_id;
 	    --__bin._M_free[__thread_id];
 	    ++__bin._M_used[__thread_id];
 	  }
@@ -727,11 +727,11 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 	{
 	  // Already reserved.
 	  typedef typename __pool_type::_Block_record _Block_record;
-	  _Block_record* __block = __bin._M_first[__thread_id];
-	  __bin._M_first[__thread_id] = __block->_M_next;
+	  _Block_record* __blk = __bin._M_first[__thread_id];
+	  __bin._M_first[__thread_id] = __blk->_M_next;
 
-	  __pool._M_adjust_freelist(__bin, __block, __thread_id);
-	  __c = reinterpret_cast<char*>(__block) + __pool._M_get_align();
+	  __pool._M_adjust_freelist(__bin, __blk, __thread_id);
+	  __c = reinterpret_cast<char*>(__blk) + __pool._M_get_align();
 	}
       else
 	{
