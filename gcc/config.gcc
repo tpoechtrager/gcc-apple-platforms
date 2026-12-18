@@ -867,6 +867,10 @@ case ${target} in
 		aarch64-*) os_version=7.0 ;;
 		armv6-*) os_version=4.2 ;;
 		arm*-*) os_version=6.0 ;;
+		# The first 64-bit simulator is iOS 7.0.  Below 6.0, ld64
+		# takes the entry point of an executable from crt1.o, which
+		# recent SDKs do not have.
+		x86_64-*) os_version=7.0 ;;
 		*) os_version=5.0 ;;
 	      esac ;;
 	    tvos:*)

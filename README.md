@@ -525,7 +525,7 @@ Without a version option, environment variable or version in the target triple, 
 | visionOS | visionOS 1.0 |
 | Mac Catalyst | 13.1 |
 | iOS and tvOS Simulator arm64 | 14.0 |
-| iOS Simulator x86_64 | 5.0 |
+| iOS Simulator x86_64 | 7.0 |
 
 A version in the triple, as in `aarch64-apple-ios15.0`, replaces the default. The options and environment variables replace both.
 
