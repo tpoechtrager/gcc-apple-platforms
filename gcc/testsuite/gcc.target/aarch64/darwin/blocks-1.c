@@ -16,4 +16,5 @@ f (int k)
 int (^g) (int) = ^(int y) { return y * 2; };
 
 /* BLOCK_HAS_SIGNATURE is set, as with Clang.  */
-/* { dg-final { scan-assembler "@\\?0i8" } } */
+/* { dg-final { scan-assembler "@\\?0i8" { target lp64 } } } */
+/* { dg-final { scan-assembler "@\\?0i4" { target ilp32 } } } */

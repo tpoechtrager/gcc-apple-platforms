@@ -4,7 +4,7 @@
    variables of the invoke function.  A __block variable has the type of its
    value.  */
 /* { dg-do compile } */
-/* { dg-options "-g -gdwarf-4 -dA" } */
+/* { dg-options "-g -gdwarf-4 -gno-strict-dwarf -dA" } */
 /* { dg-skip-if "debug info of LTO" { *-*-* } { "-flto" } { "" } } */
 
 int use (int (^) (int));
@@ -18,9 +18,9 @@ f (int k, long l)
   return use (blk);
 }
 
-/* { dg-final { scan-assembler {DW_AT_name: "__f_block_invoke"} } } */
-/* { dg-final { scan-assembler {DW_AT_name: "\.block_descriptor"} } } */
-/* { dg-final { scan-assembler {DW_AT_name: "__block_descriptor"} } } */
+/* { dg-final { scan-assembler {(DW_AT_name: "__f_block_invoke"|\.ascii "__f_block_invoke\\0"[^\n]*DW_AT_name)} } } */
+/* { dg-final { scan-assembler {(DW_AT_name: "\.block_descriptor"|\.ascii "\.block_descriptor\\0"[^\n]*DW_AT_name)} } } */
+/* { dg-final { scan-assembler {(DW_AT_name: "__block_descriptor"|\.ascii "__block_descriptor\\0"[^\n]*DW_AT_name)} } } */
 /* { dg-final { scan-assembler {DW_AT_name: "__FuncPtr"} } } */
 /* { dg-final { scan-assembler {DW_AT_APPLE_block} } } */
 /* The names of the variables of f, of the captured variables in the invoke

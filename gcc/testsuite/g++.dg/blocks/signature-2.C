@@ -8,6 +8,14 @@
 #include <string.h>
 #include <stddef.h>
 
+/* On Darwin, a block pointer in a signature carries its own signature, as
+   with Clang.  */
+#ifdef __APPLE__
+# define BLOCK_VOID "@?<v@?>"
+#else
+# define BLOCK_VOID "@?"
+#endif
+
 struct A { int a; char b; };
 struct B : A { double d; };
 struct V { virtual void f(); int x; };
@@ -177,7 +185,7 @@ main (void)
   check ("m29", (void *) m29, "v24@?0i8^{B=icd}12c20");
   check ("r29", (void *) r29, "^{B=icd}8@?0");
   check ("m32", (void *) m32, "v24@?0i8^{D=i}12c20");
-  check ("m33", (void *) m33, "v24@?0i8@?12c20");
-  check ("r33", (void *) r33, "@?8@?0");
+  check ("m33", (void *) m33, "v24@?0i8" BLOCK_VOID "12c20");
+  check ("r33", (void *) r33, BLOCK_VOID "8@?0");
   return bad;
 }
