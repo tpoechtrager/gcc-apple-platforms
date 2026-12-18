@@ -4079,7 +4079,15 @@ c_sizeof_or_alignof_type (location_t loc,
       else if (min_alignof)
 	value = size_int (min_align_of_type (type));
       else
-	value = size_int (TYPE_ALIGN_UNIT (type));
+	{
+	  unsigned int align = TYPE_ALIGN (type);
+#ifdef ALIGNOF_PREFERRED_ALIGNMENT
+	  /* A target can give a larger alignment that it prefers but the
+	     ABI does not require, as Clang does for __alignof__.  */
+	  align = ALIGNOF_PREFERRED_ALIGNMENT (type, align);
+#endif
+	  value = size_int (align / BITS_PER_UNIT);
+	}
     }
 
   /* VALUE will have the middle-end integer type sizetype.

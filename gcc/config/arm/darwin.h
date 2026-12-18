@@ -94,6 +94,12 @@ along with GCC; see the file COPYING3.  If not see
 #undef BIGGEST_ALIGNMENT
 #define BIGGEST_ALIGNMENT 128
 
+/* Clang also prefers the alignment 8 for these types in __alignof__ (not
+   alignof or _Alignof), and libstdc++ builds layouts with it
+   (__aligned_buffer).  */
+#define ALIGNOF_PREFERRED_ALIGNMENT(TYPE, ALIGN) \
+  arm_darwin_preferred_alignment ((TYPE), (ALIGN))
+
 /* Clang aligns the variables of the types of 8 bytes, long long and double,
    to 8 although the ABI aligns them to 4.  The 8-byte atomic operations rely
    on it: they are expanded inline only for an object that is known to be

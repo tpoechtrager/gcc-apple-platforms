@@ -22234,6 +22234,33 @@ output_return_instruction (rtx operand, bool really_return, bool reverse,
 }
 
 #if TARGET_MACHO
+/* Implement ALIGNOF_PREFERRED_ALIGNMENT for Darwin, after Clang's preferred
+   alignment (ASTContext::getPreferredTypeAlign): __alignof__ of long long,
+   unsigned long long and double, also as the element of an array, of a
+   complex type or as the type of an enumeration, is 8 although the ABI
+   aligns them to 4.  long double and types with an alignment of their own
+   keep ALIGN.  */
+
+unsigned int
+arm_darwin_preferred_alignment (tree type, unsigned int align)
+{
+  if (TYPE_USER_ALIGN (type))
+    return align;
+  type = strip_array_types (type);
+  if (TYPE_USER_ALIGN (type))
+    return align;
+  if (TREE_CODE (type) == COMPLEX_TYPE)
+    type = TREE_TYPE (type);
+
+  tree mv = TYPE_MAIN_VARIANT (type);
+  if (mv == long_long_integer_type_node
+      || mv == long_long_unsigned_type_node
+      || mv == double_type_node
+      || (TREE_CODE (type) == ENUMERAL_TYPE && TYPE_PRECISION (type) == 64))
+    return MAX (align, 64U);
+  return align;
+}
+
 /* Implement ASM_DECLARE_FUNCTION_NAME for Darwin.  Select the instruction set
    of the function and output its label.  */
 
