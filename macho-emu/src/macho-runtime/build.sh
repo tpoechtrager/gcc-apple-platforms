@@ -104,6 +104,7 @@ par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-p
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-process.c" -o "$O/obj/clang-process.o"
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-time-math.c" -o "$O/obj/clang-time-math.o"
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-unsupported.c" -o "$O/obj/clang-unsupported.o"
+par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-extra.c" -o "$O/obj/clang-extra.o"
 if [ "$EMU_ARCH" = armv6 ]; then
   par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/armv6-clang.c" -o "$O/obj/armv6-clang.o"
 fi
