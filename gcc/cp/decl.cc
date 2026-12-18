@@ -11846,7 +11846,8 @@ get_thread_atexit_node (void)
   if (thread_atexit_node)
     return thread_atexit_node;
 
-  /* The declaration for `__cxa_thread_atexit' is:
+  /* The declaration for `__cxa_thread_atexit' (or the function that the
+     target uses instead, which has the same signature) is:
 
      int __cxa_thread_atexit (void (*)(void *), void *, void *) */
   tree fn_type = build_function_type_list (integer_type_node,
@@ -11856,8 +11857,9 @@ get_thread_atexit_node (void)
 
   /* Now, build the function declaration, as with __cxa_atexit.  */
   unsigned flags = push_abi_namespace ();
-  tree atexit_fndecl = build_library_fn_ptr ("__cxa_thread_atexit", fn_type,
-					     ECF_LEAF | ECF_NOTHROW);
+  tree atexit_fndecl
+    = build_library_fn_ptr (targetm.cxx.thread_atexit_name (), fn_type,
+			    ECF_LEAF | ECF_NOTHROW);
   DECL_CONTEXT (atexit_fndecl) = FROB_CONTEXT (current_namespace);
   DECL_SOURCE_LOCATION (atexit_fndecl) = BUILTINS_LOCATION;
   atexit_fndecl = pushdecl (atexit_fndecl, /*hiding=*/true);

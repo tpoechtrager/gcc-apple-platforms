@@ -10,6 +10,7 @@
 // { dg-require-effective-target tls }
 // { dg-final { scan-assembler-not "_ZTW1i" { target alias } } }
 // { dg-final { scan-assembler "_ZTW1i" { target { ! alias } } } }
+// { dg-final { scan-assembler-not "(bl|call)\t_?_ZTW1i" { target { ! alias } } } }
 
 thread_local int i = 42;
 
