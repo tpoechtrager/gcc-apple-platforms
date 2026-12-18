@@ -1,6 +1,7 @@
 /* Test that the SDK of the watchOS Simulator selects the simulator for
    -mwatchos-version-min=, and gives its version to the linker.  */
 /* { dg-do link } */
+/* { dg-require-effective-target darwin_kernel_triple } */
 /* { dg-additional-options "-mwatchos-version-min=9.0 -isysroot $srcdir/gcc.target/aarch64/darwin/watchos-simulator-sdk -###" } */
 
 int main (void)

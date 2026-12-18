@@ -1,6 +1,7 @@
 /* Test that the SDK of the iOS Simulator selects the simulator for
    -mios-version-min=, and gives its version to the linker.  */
 /* { dg-do link } */
+/* { dg-require-effective-target darwin_kernel_triple } */
 /* { dg-additional-options "-mios-version-min=13.0 -isysroot $srcdir/gcc.target/aarch64/darwin/ios-simulator-sdk -###" } */
 
 int main (void)

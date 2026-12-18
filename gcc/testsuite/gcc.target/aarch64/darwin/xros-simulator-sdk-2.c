@@ -1,6 +1,7 @@
 /* Test that SDKROOT and XROS_DEPLOYMENT_TARGET select the visionOS Simulator
    with its SDK: tools that link do not pass the compiler options on.  */
 /* { dg-do compile } */
+/* { dg-require-effective-target darwin_kernel_triple } */
 /* { dg-set-compiler-env-var XROS_DEPLOYMENT_TARGET "2.0" } */
 /* { dg-set-compiler-env-var SDKROOT "$srcdir/gcc.target/aarch64/darwin/xros-simulator-sdk" } */
 
