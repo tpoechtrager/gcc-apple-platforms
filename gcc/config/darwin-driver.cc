@@ -54,6 +54,10 @@ static const char *darwin_sysroot_platform_version;
 /* Whether darwin_sysroot_platform_version is the default of the target, which
    an older SDK lowers.  */
 static bool darwin_sysroot_default_version;
+/* Whether the compiler is configured for a triple that names the platform,
+   such as aarch64-apple-ios15.0.  The SDK then does not turn the device into
+   the simulator, as with Clang.  */
+static bool darwin_platform_triple;
 
 /* Return the platform that OPT_INDEX selects, or NULL if it is not the option
    of a platform.  */
@@ -492,7 +496,8 @@ darwin_sysroot_sdk_options (int argc, const char **argv)
       && darwin_version_less (version, platform_version))
     platform_version = version;
   const char *options = "";
-  if (simulator && darwin_sysroot_platform->environment[0] == '\0'
+  if (simulator && !darwin_platform_triple
+      && darwin_sysroot_platform->environment[0] == '\0'
       && strcmp (simulator->os, darwin_sysroot_platform->os) == 0)
     options = concat ("%<", darwin_sysroot_platform->option + 1, "=* ",
 		      simulator->option, "=", platform_version, " ", NULL);
@@ -889,12 +894,38 @@ darwin_driver_init (unsigned int *decoded_options_count,
      like libtool, that do not pass the compiler flags on to the link step.  A
      MACOSX_DEPLOYMENT_TARGET in the environment keeps the default macOS.  */
   const char *macos_target = getenv ("MACOSX_DEPLOYMENT_TARGET");
+#ifdef DARWIN_CONFIGURED_TARGET
+  /* A triple with a platform, such as arm64_32-apple-watchos, keeps that
+     platform.  Only the variable of this platform is read, and it only sets
+     the version; a simulator reads the variable of its device, and Mac
+     Catalyst none.  Clang ignores all of the variables in this case.  */
+  const darwin_driver_platform *configured_platform;
+  const char *configured_version
+    = darwin_parse_targetos (DARWIN_CONFIGURED_TARGET, &configured_platform);
+  if (configured_version && configured_platform)
+    macos_target = NULL;
+  darwin_platform_triple = configured_version != NULL;
+  /* As with Clang, the option of the device, such as -mios-version-min=,
+     only sets the version for a simulator triple.  */
+  if (platform && configured_version && configured_platform
+      && strcmp (configured_platform->environment, "simulator") == 0
+      && platform->environment[0] == '\0'
+      && strcmp (platform->os, configured_platform->os) == 0)
+    platform = configured_platform;
+#endif
   if (!platform && !seen_version_min)
     {
       const char *env_target = NULL;
       if (!(macos_target && macos_target[0]))
 	for (const darwin_driver_platform &p : darwin_driver_platforms)
 	  {
+#ifdef DARWIN_CONFIGURED_TARGET
+	    if (configured_version
+		&& (!configured_platform
+		    || strcmp (p.os, configured_platform->os) != 0
+		    || strcmp (configured_platform->environment, "macabi") == 0))
+	      continue;
+#endif
 	    const char *target = p.deploy_env ? getenv (p.deploy_env) : NULL;
 	    if (!target || !target[0])
 	      continue;
@@ -914,6 +945,10 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	      {
 		platform_vers_string = xstrdup (checked);
 		platform = &p;
+#ifdef DARWIN_CONFIGURED_TARGET
+		if (configured_version)
+		  platform = configured_platform;
+#endif
 		env_target = target;
 	      }
 	  }
@@ -922,10 +957,7 @@ darwin_driver_init (unsigned int *decoded_options_count,
 #ifdef DARWIN_CONFIGURED_TARGET
   if (!platform && !seen_version_min && !(macos_target && macos_target[0]))
     {
-      const darwin_driver_platform *configured_platform;
       const char *configured = DARWIN_CONFIGURED_TARGET;
-      const char *configured_version
-	= darwin_parse_targetos (configured, &configured_platform);
       if (configured_version)
 	configured_version = validate_version_min (configured_version,
 						   !configured_platform);
@@ -978,7 +1010,8 @@ darwin_driver_init (unsigned int *decoded_options_count,
       /* The linker records the version of the SDK next to the deployment
 	 target.  Like Clang, take it from the SDK.  Unlike Clang, the SDK of
 	 a simulator selects the simulator for the option of its device
-	 platform and for the environment variable.  The device platform cannot
+	 platform and for the environment variable, unless the configured
+	 triple names the platform.  The device platform cannot
 	 link against that SDK anyway, and the tools that link without the
 	 compiler options get the platform from SDKROOT.  */
       const char *sdk_dir = isysroot ? isysroot : sysroot;
@@ -995,7 +1028,8 @@ darwin_driver_init (unsigned int *decoded_options_count,
 					      strcmp (platform->environment,
 						      "macabi") == 0)
 		  : NULL;
-      if (simulator && platform->environment[0] == '\0'
+      if (simulator && !darwin_platform_triple
+	  && platform->environment[0] == '\0'
 	  && strcmp (simulator->os, platform->os) == 0)
 	platform = simulator;
       /* Like the default of Clang, which is the version of the SDK, the

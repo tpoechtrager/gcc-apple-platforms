@@ -420,6 +420,8 @@ make && make install
 
 With such a triple, the deployment target variable, the `-mtargetos=` flags for Mac Catalyst and the `EXTRA_TARGET_FLAGS` line are not needed. `darwin<N>` remains the usual target; the platform names are an alternative for those who know them from Clang.
 
+The compiler keeps the platform of the triple. It reads only the deployment target variable of this platform (a simulator that of its device), and that variable only sets the version. `MACOSX_DEPLOYMENT_TARGET`, the variables of other platforms and a simulator SDK in `SDKROOT` or `-isysroot` do not change the platform. Clang ignores all of these variables with such a triple.
+
 ### 32-bit ARM
 
 - Build the runtime libraries for the oldest iOS they should run on: iOS 6.0 for armv7 and armv7s, iOS 4.2 for armv6 (`IPHONEOS_DEPLOYMENT_TARGET`), watchOS 2.0 for armv7k.

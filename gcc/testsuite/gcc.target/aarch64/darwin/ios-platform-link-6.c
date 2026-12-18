@@ -7,5 +7,5 @@ int main (void)
   return 0;
 }
 
-/* { dg-message "-platform_version ios 13.0 0.0" "no sdk version" { target *-*-* } 0 } */
+/* { dg-message "-platform_version ios(-simulator)? 13.0 0.0" "no sdk version" { target *-*-* } 0 } */
 /* { dg-excess-errors "" } */
