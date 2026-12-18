@@ -1319,7 +1319,21 @@ decls_match (tree newdecl, tree olddecl, bool record_versions /* = true */)
 	      && type_memfn_rqual (f1) == type_memfn_rqual (f2)
 	      && (TYPE_ATTRIBUTES (TREE_TYPE (newdecl)) == NULL_TREE
 	          || comp_type_attributes (TREE_TYPE (newdecl),
-					   TREE_TYPE (olddecl)) != 0);
+					   TREE_TYPE (olddecl)) != 0
+		  /* The implicit declarations of the replaceable operator
+		     new and delete are transaction_safe with -fgnu-tm.  A
+		     library header can declare them without
+		     transaction_safe (libstdc++ does so when
+		     _GLIBCXX_USE_WEAK_REF is 0, as on Darwin).  Such a
+		     declaration still redeclares the implicit one.  */
+		  || (flag_tm
+		      && DECL_IS_UNDECLARED_BUILTIN (olddecl)
+		      && DECL_IS_REPLACEABLE_OPERATOR (olddecl)
+		      && tx_safe_fn_type_p (TREE_TYPE (olddecl))
+		      && !tx_safe_fn_type_p (TREE_TYPE (newdecl))
+		      && comp_type_attributes
+			   (TREE_TYPE (newdecl),
+			    tx_unsafe_fn_variant (TREE_TYPE (olddecl))) != 0));
 	}
       else
 	types_match = 0;
