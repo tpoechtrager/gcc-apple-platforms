@@ -212,17 +212,35 @@ case ${host} in
 *-*-darwin*)
   asm_hidden_op=.private_extern
   tmake_file="$tmake_file t-darwin ${cpu_type}/t-darwin t-libgcc-pic"
+  # config.sub maps every macOS triple to one Darwin version.  Choose the
+  # shared unwinder and libgcc_s.1 by the macOS version of the triple, so
+  # that i386-apple-macos10.6 builds them like i386-apple-darwin10.
+  darwin_host=${host}
+  case ${host_alias} in
+    *-apple-macos*)
+      macos_version=`echo "${host_alias}" | sed -e 's/^.*-apple-macosx*//' -e 's/-.*//'`
+      macos_major=`echo "${macos_version}" | sed -e 's/\..*//'`
+      macos_minor=`echo "${macos_version}" | sed -n -e 's/^[0-9]*\.\([0-9]*\).*/\1/p'`
+      case ${macos_major} in
+	"") darwin_version=8 ;;	# The driver defaults to 10.4.
+	10) darwin_version=`expr ${macos_minor:-0} + 4` ;;
+	1[1-5]) darwin_version=`expr ${macos_major} + 9` ;;
+	*) darwin_version=`expr ${macos_major} - 1` ;;
+      esac
+      darwin_host=${host%-darwin*}-darwin${darwin_version}
+      ;;
+  esac
   # The unwinder is provided by the system shared libraries, do not add one
   # to the shared libgcc but, for older systems, we build a shared unwinder
   # separately so that we can construct a libgcc_s.1 to use for binaries
   # linked against the old libgcc_ext.10.x stubs.
-  case ${host} in
+  case ${darwin_host} in
     *-*-darwin[89]* | *-*-darwin10*)
       tmake_file="$tmake_file t-darwin-ehs ${cpu_type}/t-darwin-ehs"
       ;;
   esac
   tmake_file="$tmake_file t-slibgcc-darwin"
-  case ${host} in
+  case ${darwin_host} in
     x86_64-*-darwin2[0-2]*)
       tmake_file="t-darwin-min-11 t-darwin-libgccs1 $tmake_file"
       ;;
