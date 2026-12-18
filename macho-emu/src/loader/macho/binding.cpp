@@ -56,7 +56,9 @@ void DynLoader::undefined(Image* img, const std::vector<std::string>& missing) {
                                  (many ? "them" : "it") + ")");
 }
 
-enum ChainedPageStart { NoChain = 0xffff, MultipleChains = 0x8000 };
+// The page_start entries of dyld_chained_starts_in_segment: a page without chain, a page whose entry
+// indexes a list of starts in the same array (MultipleChains), and the mark of the last entry of such a list.
+enum ChainedPageStart { NoChain = 0xffff, MultipleChains = 0x8000, LastChain = 0x8000 };
 
 enum BindSymbolFlag { WeakImport = 1, NonWeakDefinition = 8 };
 
@@ -64,7 +66,8 @@ constexpr uint32_t MH_WEAK_DEFINES = 0x8000;
 
 enum ImportFormat { PlainImport = 1, ImportAddend = 2, ImportAddend64 = 3 };
 
-enum PointerFormat { Pointer64 = 2, Pointer64Offset = 6 };
+// Pointer32 is DYLD_CHAINED_PTR_32, the format of arm64_32 and other 32-bit images.
+enum PointerFormat { Pointer64 = 2, Pointer32 = 3, Pointer64Offset = 6 };
 
 void DynLoader::chainedFixups(Image* img) {
   const Bytes& d = img->d;
@@ -162,10 +165,15 @@ void DynLoader::chainedFixups(Image* img) {
              page_count = get<uint16_t>(d, starts + so + 20);
     uint64_t seg_off = get<uint64_t>(d, starts + so + 8);
 
-    if (fmtp != Pointer64 && fmtp != Pointer64Offset) {
+    if (fmtp != Pointer64 && fmtp != Pointer32 && fmtp != Pointer64Offset) {
       throw Fail(EXIT_BAD_IMAGE,
                  fmt("%s: unsupported chained pointer format %u", path.c_str(), fmtp));
     }
+
+    // The entries are 4 bytes in the 32-bit format and 8 bytes in the 64-bit formats. Both link their
+    // next entry in units of 4 bytes.
+    uint64_t width = fmtp == Pointer32 ? 4 : 8;
+    uint32_t max_valid = get<uint32_t>(d, starts + so + 16), starts_size = get<uint32_t>(d, starts + so);
 
     for (uint32_t pi = 0; pi < page_count; pi++) {
       uint16_t ps = get<uint16_t>(d, starts + so + 22 + 2ull * pi);
@@ -174,47 +182,75 @@ void DynLoader::chainedFixups(Image* img) {
         continue;
       }
 
+      // One chain start, or the list that the entry indexes.
+      std::vector<uint16_t> chain_starts;
+
       if (ps & MultipleChains) {
-        throw Fail(EXIT_BAD_IMAGE,
-                   path + ": chained fixups with several starts in a page are not supported");
-      }
-
-      uint64_t addr = base + seg_off + (uint64_t)pi * page_size + ps;
-
-      for (;;) {
-        uint64_t rel = addr - img->slide - (si < img->segs.size() ? img->segs[si].vmaddr : 0);
-
-        if (si >= img->segs.size() || rel > img->segs[si].vmsize - 8 || img->segs[si].vmsize < 8) {
-          throw Fail(EXIT_BAD_IMAGE,
-                     fmt("%s: chained fixup at 0x%llx is outside segment %u", path.c_str(),
-                         (unsigned long long)(addr - img->slide), si));
-        }
-
-        uint64_t raw = rd(img, addr, 8);
-        uint64_t nxt = (raw >> 51) & 0xfff, val;
-
-        if (raw >> 63) {
-          uint64_t ordinal = raw & 0xffffff, inline_addend = (raw >> 24) & 0xff;
-
-          if (ordinal >= targets.size()) {
-            throw Fail(EXIT_BAD_IMAGE,
-                       fmt("%s: chained bind to import %llu, but there are %zu imports",
-                           path.c_str(), (unsigned long long)ordinal, targets.size()));
+        for (uint32_t k = ps & ~MultipleChains;; k++) {
+          if (22 + 2ull * k + 2 > starts_size) {
+            throw Fail(EXIT_BAD_IMAGE, path + ": chained fixups: the list of chain starts is cut off");
           }
 
-          const Target& t = targets[ordinal];
-          val = t.none ? 0 : t.v + (uint64_t)t.addend + inline_addend;
-        } else {
-          uint64_t target = raw & 0xfffffffffull, high8 = (raw >> 36) & 0xff;
-          val = (target + (fmtp == Pointer64Offset ? base : img->slide)) | (high8 << 56);
-        }
+          uint16_t e = get<uint16_t>(d, starts + so + 22 + 2ull * k);
 
-        wr(img, addr, val, 8);
-        if (nxt == 0) {
-          break;
-        }
+          chain_starts.push_back(e & ~LastChain);
 
-        addr += nxt * 4;
+          if (e & LastChain) {
+            break;
+          }
+        }
+      } else {
+        chain_starts.push_back(ps);
+      }
+
+      for (uint16_t cs : chain_starts) {
+        uint64_t addr = base + seg_off + (uint64_t)pi * page_size + cs;
+
+        for (;;) {
+          uint64_t rel = addr - img->slide - (si < img->segs.size() ? img->segs[si].vmaddr : 0);
+
+          if (si >= img->segs.size() || rel > img->segs[si].vmsize - width ||
+              img->segs[si].vmsize < width) {
+            throw Fail(EXIT_BAD_IMAGE,
+                       fmt("%s: chained fixup at 0x%llx is outside segment %u", path.c_str(),
+                           (unsigned long long)(addr - img->slide), si));
+          }
+
+          uint64_t raw = rd(img, addr, width);
+          uint64_t nxt = fmtp == Pointer32 ? (raw >> 26) & 0x1f : (raw >> 51) & 0xfff, val;
+          bool bind = fmtp == Pointer32 ? raw >> 31 : raw >> 63;
+
+          if (bind) {
+            uint64_t ordinal = fmtp == Pointer32 ? raw & 0xfffff : raw & 0xffffff,
+                     inline_addend = fmtp == Pointer32 ? (raw >> 20) & 0x3f : (raw >> 24) & 0xff;
+
+            if (ordinal >= targets.size()) {
+              throw Fail(EXIT_BAD_IMAGE,
+                         fmt("%s: chained bind to import %llu, but there are %zu imports",
+                             path.c_str(), (unsigned long long)ordinal, targets.size()));
+            }
+
+            const Target& t = targets[ordinal];
+            val = t.none ? 0 : t.v + (uint64_t)t.addend + inline_addend;
+          } else if (fmtp == Pointer32) {
+            uint32_t target = raw & 0x3ffffff;
+
+            // A target above max_valid is not an address: dyld stores target - (0x04000000 +
+            // max_valid) / 2 (a small integer in a pointer slot), unrelocated.
+            val = target > max_valid ? (uint32_t)(target - (0x04000000u + max_valid) / 2)
+                                     : target + img->slide;
+          } else {
+            uint64_t target = raw & 0xfffffffffull, high8 = (raw >> 36) & 0xff;
+            val = (target + (fmtp == Pointer64Offset ? base : img->slide)) | (high8 << 56);
+          }
+
+          wr(img, addr, val, width);
+          if (nxt == 0) {
+            break;
+          }
+
+          addr += nxt * 4;
+        }
       }
     }
   }

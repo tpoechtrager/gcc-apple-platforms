@@ -242,6 +242,14 @@ for name in print $TLS; do
   fi
 done
 fi
+if [ $EMU_ARCH = arm64_32 ] && [ -z "$NATIVE_OPT" ]; then
+# An image with chained fixups of the 32-bit pointer format (DYLD_CHAINED_PTR_32), several
+# chain starts in a page, binds in data and thread-local variables. It is prebuilt, as the ld64 of this
+# directory cannot link chained fixups (see selftest/chained32.c). The thread needs the Unicorn loader.
+"$EMU_RUN" "$B/tests/selftest/chained32.arm64_32" > "$OUT/chained32.out" 2> "$OUT/chained32.err"; rc=$?; n=$((n+1))
+[ $rc = 0 ] && grep -q '^chained32: done$' "$OUT/chained32.out" \
+  || { echo "FAIL chained32: exit $rc: $(head -3 "$OUT/chained32.out" "$OUT/chained32.err" | tr '\n' ' ')"; fail=$((fail+1)); }
+fi
 if [ $EMU_ARCH = x86_64 ]; then
 # A universal binary (armv7, arm64, x86_64; the exit code names the slice that ran): without options the
 # emulator takes the 32-bit ARM slice, --native the slice of the host, --arch the named one.
