@@ -601,6 +601,49 @@ int clock_gettime(int clk, long* ts) {
   return 0;
 }
 
+/* libgomp calls clock_getres. */
+int clock_getres(int clk, long* ts) {
+  (void)clk;
+  if (ts) {
+    ts[0] = 0;
+    ts[1] = 1;
+  }
+  return 0;
+}
+
+#if defined(__x86_64__)
+/* The rounding mode functions of libm and nl_langinfo, which libstdc++ imports on x86_64 (on arm64 the SDK
+   inlines the first two). The values are those of Darwin's <fenv.h> for x86_64 (the x87 control word). */
+int fegetround(void) {
+  unsigned short cw;
+
+  __asm__ volatile("fnstcw %0" : "=m"(cw));
+  return cw & 0xc00;
+}
+
+int fesetround(int r) {
+  unsigned short cw;
+  unsigned int mx;
+
+  if (r & ~0xc00) {
+    return 1;
+  }
+
+  __asm__ volatile("fnstcw %0" : "=m"(cw));
+  cw = (unsigned short)((cw & ~0xc00) | r);
+  __asm__ volatile("fldcw %0" : : "m"(cw));
+  __asm__ volatile("stmxcsr %0" : "=m"(mx));
+  mx = (mx & ~0x6000u) | ((unsigned)r << 3);
+  __asm__ volatile("ldmxcsr %0" : : "m"(mx));
+  return 0;
+}
+
+/* The "C" locale: only CODESET (0) has a value. */
+char* nl_langinfo(int item) {
+  return (char*)(item == 0 ? "US-ASCII" : "");
+}
+#endif
+
 long sysconf(int n) {
   (void)n;
   return 1;
