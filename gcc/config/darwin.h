@@ -43,6 +43,7 @@ see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see
 #define DARWIN_X86 0
 #define DARWIN_PPC 0
 #define DARWIN_AARCH64 0
+#define DARWIN_ARM 0
 
 #define OBJECT_FORMAT_MACHO 1
 
@@ -949,6 +950,7 @@ ASM_MMACOSX_VERSION_MIN_SPEC
 #undef  TARGET_ASM_LTO_END
 #define TARGET_ASM_LTO_END darwin_asm_lto_end
 
+#undef ASM_OUTPUT_SKIP
 #define ASM_OUTPUT_SKIP(FILE,SIZE)  \
   fprintf (FILE, "\t.space " HOST_WIDE_INT_PRINT_UNSIGNED"\n", SIZE)
 
@@ -1060,6 +1062,7 @@ int darwin_label_is_anonymous_local_objc_name (const char *name);
 #define MAX_OFILE_ALIGNMENT ((1U << L2_MAX_OFILE_ALIGNMENT) * 8U)
 
 /*  These are the three variants that emit referenced blank space.  */
+#undef ASM_OUTPUT_ALIGNED_BSS
 #define ASM_OUTPUT_ALIGNED_BSS(FILE, DECL, NAME, SIZE, ALIGN)		\
 	darwin_output_aligned_bss ((FILE), (DECL), (NAME), (SIZE), (ALIGN))
 
@@ -1090,6 +1093,14 @@ extern GTY(()) section * darwin_sections[NUM_DARWIN_SECTIONS];
 #undef	TARGET_ASM_SELECT_SECTION
 #define TARGET_ASM_SELECT_SECTION machopic_select_section
 
+/* Nonzero if the functions of rare, hot, startup and exit code go into the
+   sections __text_cold, __text_hot, __text_startup and __text_exit.  A
+   target whose code can be larger than the range of a branch needs 0: ld64
+   makes branch islands only within one section.  */
+#ifndef DARWIN_SPLIT_TEXT_SECTIONS
+#define DARWIN_SPLIT_TEXT_SECTIONS 1
+#endif
+
 #undef	TARGET_ASM_FUNCTION_SECTION
 #define TARGET_ASM_FUNCTION_SECTION darwin_function_section
 
@@ -1107,6 +1118,7 @@ extern GTY(()) section * darwin_sections[NUM_DARWIN_SECTIONS];
 #define TARGET_ASM_RELOC_RW_MASK machopic_reloc_rw_mask
 
 /* Globalizing directive for a label.  */
+#undef GLOBAL_ASM_OP
 #define GLOBAL_ASM_OP "\t.globl "
 #define TARGET_ASM_GLOBALIZE_LABEL darwin_globalize_label
 

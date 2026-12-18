@@ -154,7 +154,7 @@ struct {
 section * darwin_sections[NUM_DARWIN_SECTIONS];
 
 /* While we transition to using in-tests instead of ifdef'd code.  */
-#if !HAVE_lo_sum || DARWIN_AARCH64
+#if !HAVE_lo_sum || DARWIN_AARCH64 || DARWIN_ARM
 #define gen_macho_high(m,a,b) (a)
 #define gen_macho_low(m,a,b,c) (a)
 #endif
@@ -3810,6 +3810,10 @@ darwin_file_start (void)
     tiny = 0;
   if (count < 2)
     min = 0;
+  /* Loaders before iOS 12 do not know LC_BUILD_VERSION.  The assembler makes
+     LC_VERSION_MIN_IPHONEOS for the version min directive.  */
+  if (darwin_platform == DARWIN_PLATFORM_IOS && count > 0 && maj < 12)
+    directive = "ios_version_min ";
   if (count > 2 && tiny != 0)
     fprintf (asm_out_file, "\t.%s %u, %u, %u\n", directive, maj, min, tiny);
   else if (count > 1)
@@ -4832,7 +4836,7 @@ darwin_function_section (tree decl, enum node_frequency freq,
   /* We always put unlikely executed stuff in the cold section; we have to put
      this ahead of the global init section, since partitioning within a section
      breaks some assumptions made in the DWARF handling.  */
-  if (freq == NODE_FREQUENCY_UNLIKELY_EXECUTED)
+  if (DARWIN_SPLIT_TEXT_SECTIONS && freq == NODE_FREQUENCY_UNLIKELY_EXECUTED)
     return (use_coal) ? darwin_sections[text_cold_coal_section]
 		      : darwin_sections[text_cold_section];
 
@@ -4848,7 +4852,7 @@ darwin_function_section (tree decl, enum node_frequency freq,
   /* If we have LTO *and* feedback information, then let LTO handle
      the function ordering, it makes a better job (for normal, hot,
      startup and exit - hence the bailout for cold above).  */
-  if (in_lto_p && flag_profile_values)
+  if (!DARWIN_SPLIT_TEXT_SECTIONS || (in_lto_p && flag_profile_values))
     goto default_function_sections;
 
   /* Non-cold startup code should go to startup subsection.  */

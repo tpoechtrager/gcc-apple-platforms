@@ -1779,9 +1779,16 @@ AC_DEFUN([GLIBCXX_ENABLE_LIBSTDCXX_TIME], [
         ac_has_sched_yield=yes
         case "${target_os}" in
           darwin1[[6-9]]* | darwin2*)
-            # clock_gettime() is available from Darwin12.
-            ac_has_clock_monotonic=yes
-            ac_has_clock_realtime=yes
+            # clock_gettime() is available from Darwin12.  32-bit ARM iOS
+            # and watchOS have it only from iOS 10 and watchOS 3, after
+            # most of the devices.
+            case "${host}" in
+              arm-* | armv*) ;;
+              *)
+                ac_has_clock_monotonic=yes
+                ac_has_clock_realtime=yes
+                ;;
+            esac
             ;;
         esac
         ;;

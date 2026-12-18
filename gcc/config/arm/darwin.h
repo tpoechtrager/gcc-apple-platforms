@@ -1,0 +1,186 @@
+/* Target definitions for 32-bit ARM running on iOS.
+
+Copyright The GNU Toolchain Authors.
+Based on aarch64/darwin.h, contributed by Iain Sandoe.
+
+This file is part of GCC.
+
+GCC is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 3, or (at your option)
+any later version.
+
+GCC is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with GCC; see the file COPYING3.  If not see
+<http://www.gnu.org/licenses/>.  */
+
+/* Enable Mach-O bits in generic ARM code.  */
+#undef TARGET_MACHO
+#define TARGET_MACHO 1
+
+#undef DARWIN_ARM
+#define DARWIN_ARM 1
+
+/* This is used in generic code in darwin.cc.  */
+#undef TARGET_64BIT
+#define TARGET_64BIT 0
+
+#define TARGET_OS_CPP_BUILTINS()		\
+  do {						\
+    builtin_define ("__LITTLE_ENDIAN__");	\
+    darwin_cpp_builtins (pfile);		\
+  } while (0)
+
+/* There is no macOS on ARM with this port.  The platform is iOS, and, like
+   Clang's, its default deployment target is iOS 6.0: the unwinder for SJLJ
+   exceptions is hidden in libSystem for iOS before 5.0, and the linker wants a
+   crt1.o that the SDK of iOS 11 does not have for iOS before 6.0.  */
+#define DARWIN_DEFAULT_PLATFORM_OS "ios"
+#define DARWIN_DEFAULT_PLATFORM_VERSION "6.0"
+
+/* Little-endian only.  */
+#undef TARGET_ENDIAN_DEFAULT
+#define TARGET_ENDIAN_DEFAULT 0
+
+#undef TARGET_DEFAULT
+#define TARGET_DEFAULT (TARGET_ENDIAN_DEFAULT)
+
+/* The system tools call the architecture "armv7".  */
+#define DARWIN_ARCH_SPEC "armv7"
+
+#undef SUBTARGET_EXTRA_SPECS
+#define SUBTARGET_EXTRA_SPECS					\
+  DARWIN_EXTRA_SPECS						\
+  { "darwin_arch", DARWIN_ARCH_SPEC },				\
+  { "darwin_crt2", "" },					\
+  { "darwin_subarch", DARWIN_ARCH_SPEC },
+
+#undef ASM_SPEC
+#define ASM_SPEC "-arch %(darwin_arch) %{static} " ASM_MMACOSX_VERSION_MIN_SPEC
+
+#undef CC1_SPEC
+#define CC1_SPEC "%{!mkernel:%{!static:-fPIC}} " DARWIN_CC1_SPEC
+
+#undef ENDFILE_SPEC
+#define ENDFILE_SPEC " " TM_DESTRUCTOR
+
+
+/* Darwin binds locally for PIC code (the default).  */
+#undef TARGET_BINDS_LOCAL_P
+#define TARGET_BINDS_LOCAL_P darwin_binds_local_p
+
+/* The assembler's comment character.  A semicolon separates statements.  */
+#undef ASM_COMMENT_START
+#define ASM_COMMENT_START "@"
+
+#define LPREFIX "L"
+
+#undef ASM_BYTE
+#define ASM_BYTE "\t.byte\t"
+#define ASM_SHORT "\t.short\t"
+#define ASM_LONG "\t.long\t"
+
+/* Mach-O has no aliases.  */
+#undef SET_ASM_OP
+#undef ASM_OUTPUT_DEF
+#undef ASM_OUTPUT_DEF_FROM_DECLS
+
+#undef ASM_DECLARE_FUNCTION_NAME
+#define ASM_DECLARE_FUNCTION_NAME(STR, NAME, DECL)	\
+  arm_darwin_declare_function_name (STR, NAME, DECL)
+
+#undef TARGET_ASM_OUTPUT_IDENT
+#define TARGET_ASM_OUTPUT_IDENT default_asm_output_ident_directive
+
+/* There is no mcount in the libSystem of iOS.  */
+#undef FUNCTION_PROFILER
+#define FUNCTION_PROFILER(FILE, LABELNO) \
+  sorry ("profiling is not supported on this target")
+
+/* iOS on ARM uses SJLJ exceptions, not DWARF unwind tables.  */
+#undef DWARF2_UNWIND_INFO
+#define DWARF2_UNWIND_INFO 0
+
+#undef DEFAULT_SIGNED_CHAR
+#define DEFAULT_SIGNED_CHAR 1
+
+#undef PTRDIFF_TYPE
+#define PTRDIFF_TYPE "int"
+
+/* No trampolines on the heap.  */
+#undef DARWIN_HEAP_T_LIB
+#define DARWIN_HEAP_T_LIB " "
+#undef DARWIN_SME_RT_LIB
+#define DARWIN_SME_RT_LIB " "
+
+/* The specs of arm.h and those of Darwin.  Clang ignores -mdynamic-no-pic when
+   it does not apply, so do we.  */
+#undef DRIVER_SELF_SPECS
+#define DRIVER_SELF_SPECS			\
+  ARCH_CPU_CLEANUP_SPECS,			\
+  MCPU_MTUNE_NATIVE_SPECS,			\
+  TARGET_MODE_SPECS,				\
+  MULTILIB_ARCH_CANONICAL_SPECS,		\
+  ARCH_CANONICAL_SPECS,				\
+  "%<mdynamic-no-pic*",				\
+  SUBTARGET_DRIVER_SELF_SPECS
+
+#undef SUBTARGET_OVERRIDE_OPTIONS
+#define SUBTARGET_OVERRIDE_OPTIONS					\
+  do {									\
+    bool darwin_pic_set = OPTION_SET_P (flag_pic);			\
+    target_flags &= ~MASK_MACHO_DYNAMIC_NO_PIC;				\
+    if (!global_options_set.x_flag_section_anchors)			\
+      flag_section_anchors = 0;						\
+    SUBSUBTARGET_OVERRIDE_OPTIONS;					\
+    /* The driver makes -fPIC the default unless -static is given.	\
+       darwin_override_options turns the absence of the option into	\
+       -fPIC, which is only right for the kernel.  */			\
+    if (!darwin_pic_set)						\
+      flag_pic = 0;							\
+  } while (0)
+
+/* Darwin has no anchors unless the port supports them, see
+   DARWIN_SECTION_ANCHORS.  The anchors would also be used after the
+   optimize attribute enables -fsection-anchors for a function, as the ARM
+   optimization table does.  */
+#undef TARGET_USE_ANCHORS_FOR_SYMBOL_P
+#define TARGET_USE_ANCHORS_FOR_SYMBOL_P darwin_use_anchors_for_symbol_p
+
+/* __clear_cache of libgcc.  libSystem has the function that does the
+   system call.  */
+#undef CLEAR_INSN_CACHE
+#define CLEAR_INSN_CACHE(beg, end)				\
+  extern void sys_icache_invalidate (void *start, size_t len);	\
+  sys_icache_invalidate ((beg), (size_t)((end) - (beg)))
+
+/* ld64 inserts the branch islands that Thumb code of more than 16 MB needs
+   only within a section, so all the code is in __text (the sections for
+   static initializers and the coalesced code are renamed to it).  */
+#undef DARWIN_SPLIT_TEXT_SECTIONS
+#define DARWIN_SPLIT_TEXT_SECTIONS 0
+
+#undef SUBTARGET_ENCODE_SECTION_INFO
+#define SUBTARGET_ENCODE_SECTION_INFO darwin_encode_section_info
+
+#define C_COMMON_OVERRIDE_OPTIONS				\
+  do {								\
+    SUBTARGET_C_COMMON_OVERRIDE_OPTIONS;			\
+  } while (0)
+
+#undef REGISTER_SUBTARGET_PRAGMAS
+#define REGISTER_SUBTARGET_PRAGMAS() DARWIN_REGISTER_TARGET_PRAGMAS()
+
+#undef TARGET_SET_DEFAULT_TYPE_ATTRIBUTES
+#define TARGET_SET_DEFAULT_TYPE_ATTRIBUTES darwin_set_default_type_attributes
+
+#undef PREFERRED_DEBUGGING_TYPE
+#define PREFERRED_DEBUGGING_TYPE DWARF2_DEBUG
+
+/* First available SYMBOL flag bit for use by subtargets.  */
+#define SYMBOL_FLAG_SUBT_DEP (SYMBOL_FLAG_MACH_DEP)

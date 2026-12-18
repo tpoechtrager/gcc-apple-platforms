@@ -190,13 +190,21 @@ static rtx aapcs_libcall_value (machine_mode);
 static int aapcs_select_return_coproc (const_tree, const_tree);
 
 #ifdef OBJECT_FORMAT_ELF
+#if !TARGET_MACHO
 static void arm_elf_asm_constructor (rtx, int) ATTRIBUTE_UNUSED;
 static void arm_elf_asm_destructor (rtx, int) ATTRIBUTE_UNUSED;
 #endif
+#endif
 static void arm_encode_section_info (tree, rtx, int);
 
+#if !TARGET_MACHO
 static void arm_file_end (void);
+#endif
+#if TARGET_MACHO
+static void arm_darwin_file_start (void);
+#else
 static void arm_file_start (void);
+#endif
 static void arm_insert_attributes (tree, tree *);
 
 static void arm_setup_incoming_varargs (cumulative_args_t,
@@ -214,7 +222,9 @@ static void arm_unwind_emit (FILE *, rtx_insn *);
 static bool arm_output_ttype (rtx);
 static void arm_asm_emit_except_personality (rtx);
 #endif
+#if !TARGET_MACHO
 static void arm_asm_init_sections (void);
+#endif
 static rtx arm_dwarf_register_span (rtx);
 
 static tree arm_cxx_guard_type (void);
@@ -299,10 +309,12 @@ static unsigned HOST_WIDE_INT arm_asan_shadow_offset (void);
 static void arm_sched_fusion_priority (rtx_insn *, int, int *, int*);
 static bool arm_can_output_mi_thunk (const_tree, HOST_WIDE_INT, HOST_WIDE_INT,
 				     const_tree);
+#if !TARGET_MACHO
 static section *arm_function_section (tree, enum node_frequency, bool, bool);
 static bool arm_asm_elf_flags_numeric (unsigned int flags, unsigned int *num);
 static unsigned int arm_elf_section_type_flags (tree decl, const char *name,
 						int reloc);
+#endif
 static void arm_expand_divmod_libfunc (rtx, machine_mode, rtx, rtx, rtx *, rtx *);
 static opt_scalar_float_mode arm_floatn_mode (int, bool);
 static unsigned int arm_hard_regno_nregs (unsigned int, machine_mode);
@@ -320,6 +332,9 @@ static const attribute_spec arm_gnu_attributes[] =
 {
   /* { name, min_len, max_len, decl_req, type_req, fn_type_req,
        affects_type_identity, handler, exclude } */
+#ifdef SUBTARGET_ATTRIBUTE_TABLE
+  SUBTARGET_ATTRIBUTE_TABLE,
+#endif
   /* Function calls made to this symbol must be done indirectly, because
      it may lie outside of the 26 bit addressing range of a normal function
      call.  */
@@ -382,12 +397,31 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 #define TARGET_INSERT_ATTRIBUTES arm_insert_attributes
 
 #undef TARGET_ASM_FILE_START
+#if TARGET_MACHO
+#define TARGET_ASM_FILE_START arm_darwin_file_start
+#else
 #define TARGET_ASM_FILE_START arm_file_start
+#endif
 #undef TARGET_ASM_FILE_END
+#if TARGET_MACHO
+#define TARGET_ASM_FILE_END darwin_file_end
+#else
 #define TARGET_ASM_FILE_END arm_file_end
+#endif
 
 #undef  TARGET_ASM_ALIGNED_SI_OP
 #define TARGET_ASM_ALIGNED_SI_OP NULL
+
+#if TARGET_MACHO
+/* The assembler of Darwin has no directives for unaligned data.  The ones of
+   the aligned data do not need an aligned location on ARM.  */
+#undef TARGET_ASM_UNALIGNED_HI_OP
+#define TARGET_ASM_UNALIGNED_HI_OP "\t.short\t"
+#undef TARGET_ASM_UNALIGNED_SI_OP
+#define TARGET_ASM_UNALIGNED_SI_OP "\t.long\t"
+#undef TARGET_ASM_UNALIGNED_DI_OP
+#define TARGET_ASM_UNALIGNED_DI_OP "\t.quad\t"
+#endif
 #undef  TARGET_ASM_INTEGER
 #define TARGET_ASM_INTEGER arm_assemble_integer
 
@@ -619,8 +653,10 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 
 #endif /* ARM_UNWIND_INFO */
 
+#if !TARGET_MACHO
 #undef TARGET_ASM_INIT_SECTIONS
 #define TARGET_ASM_INIT_SECTIONS arm_asm_init_sections
+#endif
 
 #undef TARGET_DWARF_REGISTER_SPAN
 #define TARGET_DWARF_REGISTER_SPAN arm_dwarf_register_span
@@ -782,6 +818,7 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 #undef TARGET_SCHED_FUSION_PRIORITY
 #define TARGET_SCHED_FUSION_PRIORITY arm_sched_fusion_priority
 
+#if !TARGET_MACHO
 #undef  TARGET_ASM_FUNCTION_SECTION
 #define TARGET_ASM_FUNCTION_SECTION arm_function_section
 
@@ -790,6 +827,7 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 
 #undef TARGET_SECTION_TYPE_FLAGS
 #define TARGET_SECTION_TYPE_FLAGS arm_elf_section_type_flags
+#endif
 
 #undef TARGET_EXPAND_DIVMOD_LIBFUNC
 #define TARGET_EXPAND_DIVMOD_LIBFUNC arm_expand_divmod_libfunc
@@ -19096,12 +19134,13 @@ arm_emit_call_insn (rtx pat, rtx addr, bool sibcall)
       use_reg (&CALL_INSN_FUNCTION_USAGE (insn), fdpic_reg);
     }
 
-  if (TARGET_AAPCS_BASED)
+  if (TARGET_AAPCS_BASED || TARGET_MACHO)
     {
       /* For AAPCS, IP and CC can be clobbered by veneers inserted by the
-	 linker.  We need to add an IP clobber to allow setting
-	 TARGET_CALL_FUSAGE_CONTAINS_NON_CALLEE_CLOBBERS to true.  A CC clobber
-	 is not needed since it's a fixed register.  */
+	 linker, and so can IP on Darwin, where ld64 makes the stubs and the
+	 shims between ARM and Thumb code.  We need to add an IP clobber to
+	 allow setting TARGET_CALL_FUSAGE_CONTAINS_NON_CALLEE_CLOBBERS to true.
+	 A CC clobber is not needed since it's a fixed register.  */
       rtx *fusage = &CALL_INSN_FUNCTION_USAGE (insn);
       clobber_reg (fusage, gen_rtx_REG (word_mode, IP_REGNUM));
     }
@@ -20882,6 +20921,46 @@ output_return_instruction (rtx operand, bool really_return, bool reverse,
   return "";
 }
 
+#if TARGET_MACHO
+/* Implement ASM_DECLARE_FUNCTION_NAME for Darwin.  Select the instruction set
+   of the function and output its label.  */
+
+void
+arm_darwin_declare_function_name (FILE *file, const char *name, tree decl)
+{
+  rtx decl_rtx = XEXP (DECL_RTL (decl), 0);
+  if (GET_CODE (decl_rtx) != SYMBOL_REF)
+    name = IDENTIFIER_POINTER (DECL_NAME (decl));
+
+  if (TARGET_THUMB)
+    {
+      fprintf (file, "\t.code\t16\n\t.thumb_func\t");
+      assemble_name (file, name);
+      fputc ('\n', file);
+    }
+  else
+    fprintf (file, "\t.code\t32\n");
+
+  if (! DECL_WEAK (decl)
+      && ((TREE_STATIC (decl) && !TREE_PUBLIC (decl))
+	  || DECL_INITIAL (decl)))
+    machopic_define_symbol (DECL_RTL (decl));
+  if ((TREE_STATIC (decl) && !TREE_PUBLIC (decl))
+      || DECL_INITIAL (decl))
+    (* targetm.encode_section_info) (decl, DECL_RTL (decl), false);
+  ASM_OUTPUT_FUNCTION_LABEL (file, name, decl);
+}
+
+/* Required by darwin.cc.  The linker makes the symbol stubs of ARM Darwin,
+   so none is requested.  */
+
+void
+machopic_output_stub (FILE *, const char *, const char *)
+{
+  gcc_unreachable ();
+}
+
+#else
 /* Output in FILE asm statements needed to declare the NAME of the function
    defined by its DECL node.  */
 
@@ -20919,6 +20998,7 @@ arm_asm_declare_function_name (FILE *file, const char *name, tree decl)
 
   ARM_OUTPUT_FN_UNWIND (file, TRUE);
 }
+#endif
 
 /* Write the function name into the code section, directly preceding
    the function prologue.
@@ -24125,6 +24205,7 @@ arm_assemble_integer (rtx x, unsigned int size, int aligned_p)
   return default_assemble_integer (x, size, aligned_p);
 }
 
+#if !TARGET_MACHO
 static void
 arm_elf_asm_cdtor (rtx symbol, int priority, bool is_ctor)
 {
@@ -24174,6 +24255,7 @@ arm_elf_asm_destructor (rtx symbol, int priority)
 {
   arm_elf_asm_cdtor (symbol, priority, /*is_ctor=*/false);
 }
+#endif
 
 /* A finite state machine takes care of noticing whether or not instructions
    can be conditionally executed, and thus decrease execution time and code
@@ -27753,6 +27835,19 @@ arm_print_asm_arch_directives (FILE *stream, cl_target_option *targ_options)
     }
 }
 
+#if TARGET_MACHO
+/* Implement TARGET_ASM_FILE_START for Darwin.  The assembler of Darwin has no
+   .arch, .fpu or object attributes, so the instruction set and the target
+   are set by the options of the assembler.  */
+
+static void
+arm_darwin_file_start (void)
+{
+  default_file_start ();
+  fputs ("\t.syntax unified\n", asm_out_file);
+  darwin_file_start ();
+}
+#else
 static void
 arm_file_start (void)
 {
@@ -27851,7 +27946,9 @@ arm_file_start (void)
 
   default_file_start ();
 }
+#endif
 
+#if !TARGET_MACHO
 static void
 arm_file_end (void)
 {
@@ -27887,6 +27984,7 @@ arm_file_end (void)
 	}
     }
 }
+#endif
 
 /* Symbols in the text segment can be accessed without indirecting via the
    constant pool; it may take an extra binary operation, but this is still
@@ -27900,7 +27998,7 @@ arm_encode_section_info (tree decl, rtx rtl, int first)
   if (optimize > 0 && TREE_CONSTANT (decl))
     SYMBOL_REF_FLAG (XEXP (rtl, 0)) = 1;
 
-  default_encode_section_info (decl, rtl, first);
+  SUBTARGET_ENCODE_SECTION_INFO (decl, rtl, first);
 }
 
 static void
@@ -29329,6 +29427,7 @@ arm_asm_emit_except_personality (rtx personality)
 
 /* Implement TARGET_ASM_INITIALIZE_SECTIONS.  */
 
+#if !TARGET_MACHO
 static void
 arm_asm_init_sections (void)
 {
@@ -29342,6 +29441,7 @@ arm_asm_init_sections (void)
     text_section->unnamed.data = "\t.section .text,\"0x20000006\",%progbits";
 #endif
 }
+#endif
 
 /* Output unwind directives for the start/end of a function.  */
 
@@ -32732,6 +32832,10 @@ arm_insert_attributes (tree fndecl, tree * attributes)
 {
   const char *mode;
 
+#if TARGET_MACHO
+  darwin_insert_attributes (fndecl, attributes);
+#endif
+
   if (! TARGET_FLIP_THUMB)
     return;
 
@@ -33102,6 +33206,7 @@ arm_gen_unlikely_cbranch (enum rtx_code code, machine_mode cc_mode,
    For pure-code sections there is no letter code for this attribute, so
    output all the section flags numerically when this is needed.  */
 
+#if !TARGET_MACHO
 static bool
 arm_asm_elf_flags_numeric (unsigned int flags, unsigned int *num)
 {
@@ -33203,6 +33308,7 @@ arm_elf_section_type_flags (tree decl, const char *name, int reloc)
 
   return flags;
 }
+#endif
 
 /* Generate call to __aeabi_[mode]divmod (op0, op1).  */
 
