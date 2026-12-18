@@ -34606,6 +34606,22 @@ aarch64_align_anon_bitfield (void)
 #undef TARGET_MEMBER_TYPE_FORCES_BLK
 #define TARGET_MEMBER_TYPE_FORCES_BLK aarch64_member_type_forces_blk
 
+/* Implement TARGET_CXX_GUARD_TYPE.  Apple's arm64_32 uses the 32-bit
+   guard variable of 32-bit ARM, as Clang does.  */
+
+#if TARGET_MACHO
+static tree
+aarch64_cxx_guard_type (void)
+{
+  if (TARGET_ILP32)
+    return integer_type_node;
+  return default_cxx_guard_type ();
+}
+
+#undef TARGET_CXX_GUARD_TYPE
+#define TARGET_CXX_GUARD_TYPE aarch64_cxx_guard_type
+#endif
+
 /* Only the least significant bit is used for initialization guard
    variables.  */
 #undef TARGET_CXX_GUARD_MASK_BIT
