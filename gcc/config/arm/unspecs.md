@@ -45,6 +45,8 @@
   UNSPEC_PIC_LABEL      ; A label used for PIC access that does not appear in the
                         ; instruction stream.
   UNSPEC_MACHOPIC_OFFSET ; Common to Mach-O ports.
+  UNSPEC_TLV            ; The call that gives the address of a thread-local
+                        ; variable of Darwin.
   UNSPEC_MACHOPIC_PCREL ; The address of a symbol or label, loaded relative
                         ; to the pc on Mach-O.
   UNSPEC_MACHOPIC_LO    ; The low and the high half of the distance of a

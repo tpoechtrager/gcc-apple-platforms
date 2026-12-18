@@ -4,7 +4,7 @@
 /* { dg-options "-O2 -fdump-ipa-whole-program" } */
 /* Add -fPIE or -mno-direct-extern-access to disable direct access to
    external symbol from executable.  */
-/* { dg-additional-options "-fPIE" { target { ! { i?86-*-* x86_64-*-* } } } } */
+/* { dg-additional-options "-fPIE" { target { { ! { i?86-*-* x86_64-*-* } } || { { i?86-*-darwin* x86_64-*-darwin* } && tls_native } } } } */
 /* { dg-additional-options "-mno-direct-extern-access" { target { i?86-*-* x86_64-*-* } } } */
 
 __attribute__((common))

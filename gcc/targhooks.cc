@@ -376,6 +376,12 @@ default_cxx_adjust_cdtor_callabi_fntype (tree fntype)
   return fntype;
 }
 
+const char *
+default_cxx_thread_atexit_name (void)
+{
+  return "__cxa_thread_atexit";
+}
+
 /* Return true if a parameter must be passed by reference.  This version
    of the TARGET_PASS_BY_REFERENCE hook uses just MUST_PASS_IN_STACK.  */
 

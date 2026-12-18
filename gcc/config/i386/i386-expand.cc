@@ -11271,6 +11271,19 @@ ix86_expand_call (rtx retval, rtx fnaddr, rtx callarg1,
 	  clobber_reg (&use,
 		       gen_rtx_REG (GET_MODE (regno_reg_rtx[i]), i));
     }
+  else if (cfun->machine->call_saved_registers == TYPE_DARWIN_CXX_TLS)
+    {
+      /* The function keeps the general registers that the usual convention
+	 lets a call clobber.  Say which ones this call clobbers.  */
+      char c_mask = CALL_USED_REGISTERS_MASK (false);
+      for (int i = 0; i < FIRST_PSEUDO_REGISTER; i++)
+	if (!fixed_regs[i]
+	    && GENERAL_REGNO_P (i)
+	    && (ix86_call_used_regs[i] == 1
+		|| (ix86_call_used_regs[i] & c_mask)))
+	  clobber_reg (&use,
+		       gen_rtx_REG (GET_MODE (regno_reg_rtx[i]), i));
+    }
   else if (TARGET_64BIT_MS_ABI
 	   && (!callarg2 || INTVAL (callarg2) != -2))
     {

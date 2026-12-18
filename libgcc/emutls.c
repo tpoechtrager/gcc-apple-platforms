@@ -77,6 +77,11 @@ static __gthread_mutex_t emutls_mutex = __GTHREAD_MUTEX_INIT;
 static __gthread_mutex_t emutls_mutex;
 #endif
 static __gthread_key_t emutls_key;
+#ifdef __MACH__
+/* A thread has a value for this key when emutls_destroy has already been
+   called once for it.  */
+static __gthread_key_t emutls_late_key;
+#endif
 static pointer emutls_size;
 
 static void
@@ -85,6 +90,22 @@ emutls_destroy (void *ptr)
   struct __emutls_array *arr = ptr;
   pointer size = arr->size;
   pointer i;
+
+#ifdef __MACH__
+  /* The destructors that __cxa_thread_atexit registered for thread_local
+     objects run from the destructor of a key that libsupc++ creates after
+     this one, as it provides __cxa_thread_atexit on Darwin, and the thread
+     library calls the destructors of the keys in the order of the keys.  The
+     destructors use the variables, so free them in the second round of the
+     destructors: setting the value of the key again makes the thread library
+     call this function once more.  */
+  if (__gthread_getspecific (emutls_late_key) == NULL)
+    {
+      __gthread_setspecific (emutls_late_key, (void *) 1);
+      __gthread_setspecific (emutls_key, ptr);
+      return;
+    }
+#endif
 
   for (i = 0; i < size; ++i)
     {
@@ -103,6 +124,10 @@ emutls_init (void)
 #endif
   if (__gthread_key_create (&emutls_key, emutls_destroy) != 0)
     abort ();
+#ifdef __MACH__
+  if (__gthread_key_create (&emutls_late_key, NULL) != 0)
+    abort ();
+#endif
 }
 #endif
 

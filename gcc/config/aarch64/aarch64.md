@@ -323,6 +323,7 @@
     UNSPEC_ST4_LANE
     UNSPEC_TLS
     UNSPEC_TLSDESC
+    UNSPEC_TLV
     UNSPEC_TLSLE12
     UNSPEC_TLSLE24
     UNSPEC_TLSLE32
@@ -8171,6 +8172,31 @@
     DONE;
   }
 )
+
+;; The thread-local variables of Darwin.  The descriptor of the variable has
+;; the address of a function that returns the address of the variable in X0.
+;; In ILP32 the descriptor has three 32-bit words.
+;; Like tlsdesc calls it preserves all registers except X0 and LR, and
+;; X16 and X17.  The code loads the function into X16.
+(define_insn "tlv_small_di"
+  [(set (reg:DI R0_REGNUM)
+	(call (mem:DI (unspec:DI
+			[(match_operand 0 "aarch64_valid_symref")]
+			UNSPEC_TLV))
+	      (const_int 0)))
+   (unspec:DI [(match_operand:DI 1 "const_int_operand")] UNSPEC_CALLEE_ABI)
+   (clobber (reg:DI LR_REGNUM))
+   (clobber (reg:DI R16_REGNUM))
+   (clobber (reg:DI R17_REGNUM))]
+  "TARGET_MACHO"
+  {
+    /* In ILP32 the descriptor and its function pointer have 32 bits.  */
+    if (TARGET_ILP32)
+      return "adrp\tx0, %A0\;ldr\tw0, [x0, %Y0]\;ldr\tw16, [x0]\;blr\tx16";
+    return "adrp\tx0, %A0\;ldr\tx0, [x0, %Y0]\;ldr\tx16, [x0]\;blr\tx16";
+  }
+  [(set_attr "type" "call")
+   (set_attr "length" "16")])
 
 ;; tlsdesc calls preserve all core and Advanced SIMD registers except
 ;; R0 and LR.

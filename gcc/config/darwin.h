@@ -401,6 +401,10 @@ extern GTY(()) int darwin_ms_struct;
 # define DARWIN_EXTRA_RPATH ""
 #endif
 
+/* True if the back end has the thread-local variables of Darwin for the
+   current options.  A back end that does not redefine this keeps emutls.  */
+#define DARWIN_NATIVE_TLS_P() false
+
 #define SUBSUBTARGET_OVERRIDE_OPTIONS					\
   do {									\
     darwin_override_options ();						\
@@ -1071,6 +1075,10 @@ int darwin_label_is_anonymous_local_objc_name (const char *name);
 	darwin_asm_output_aligned_decl_local				\
 				  ((FILE), (DECL), (NAME), (SIZE), (ALIGN))
 
+#undef  ASM_OUTPUT_TLS_COMMON
+#define ASM_OUTPUT_TLS_COMMON(FILE, DECL, NAME, SIZE)			\
+	darwin_asm_tls_common ((FILE), (DECL), (NAME), (SIZE))
+
 #undef  ASM_OUTPUT_ALIGNED_DECL_COMMON
 #define ASM_OUTPUT_ALIGNED_DECL_COMMON(FILE, DECL, NAME, SIZE, ALIGN)	\
 	darwin_asm_output_aligned_decl_common				\
@@ -1117,10 +1125,33 @@ extern GTY(()) section * darwin_sections[NUM_DARWIN_SECTIONS];
 #undef  TARGET_ASM_RELOC_RW_MASK
 #define TARGET_ASM_RELOC_RW_MASK machopic_reloc_rw_mask
 
+/* The type attribute that selects the calling convention of the wrapper and
+   init functions of C++ thread_local variables.  The back end maps it to
+   its own convention.  It is no attribute that a user can write.  */
+#define DARWIN_CXX_TLS_ATTR "darwin_cxx_tls"
+
 /* Globalizing directive for a label.  */
 #undef GLOBAL_ASM_OP
 #define GLOBAL_ASM_OP "\t.globl "
 #define TARGET_ASM_GLOBALIZE_LABEL darwin_globalize_label
+#undef TARGET_ASM_GLOBALIZE_DECL_NAME
+#define TARGET_ASM_GLOBALIZE_DECL_NAME darwin_globalize_decl_name
+
+/* The debug info of a thread-local variable is as Clang's, see
+   darwin_output_dwarf_dtprel.  */
+#undef TARGET_ASM_OUTPUT_DWARF_DTPREL
+#define TARGET_ASM_OUTPUT_DWARF_DTPREL darwin_output_dwarf_dtprel
+#undef TARGET_ASM_DWARF_FORM_TLS_ADDRESS
+#define TARGET_ASM_DWARF_FORM_TLS_ADDRESS true
+
+#undef TARGET_CXX_TLS_WRAPPER_ABI
+#define TARGET_CXX_TLS_WRAPPER_ABI darwin_cxx_tls_wrapper_abi
+#undef TARGET_CXX_TLS_WRAPPER_VAR
+#define TARGET_CXX_TLS_WRAPPER_VAR darwin_cxx_tls_wrapper_var
+#undef TARGET_CXX_TLS_FNTYPE
+#define TARGET_CXX_TLS_FNTYPE darwin_cxx_tls_fntype
+#undef TARGET_CXX_THREAD_ATEXIT_NAME
+#define TARGET_CXX_THREAD_ATEXIT_NAME darwin_cxx_thread_atexit_name
 
 /* Emit an assembler directive to set visibility for a symbol.  Used
    to support visibility attribute and Darwin's private extern
@@ -1338,6 +1369,8 @@ enum machopic_addr_class {
 #define TARGET_TERMINATE_DW2_EH_FRAME_INFO false
 
 #define TARGET_ASM_INIT_SECTIONS darwin_init_sections
+#undef TARGET_ASM_DECL_END
+#define TARGET_ASM_DECL_END darwin_asm_decl_end
 #undef TARGET_ASM_NAMED_SECTION
 #define TARGET_ASM_NAMED_SECTION darwin_asm_named_section
 

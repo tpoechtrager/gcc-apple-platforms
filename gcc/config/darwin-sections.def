@@ -64,6 +64,18 @@ DEF_SECTION (zobj_const_section, SECTION_NO_ANCHOR,
 
 /* Write-able data.  '.data'  handled in varasm.cc  */
 DEF_SECTION (static_data_section, SECTION_WRITE, ".static_data", 0)
+
+/* Thread-local variables: the initial values of the variables, and the
+   descriptors that the code calls through.  Zero-initialized variables are
+   in the section that .tbss makes.  */
+DEF_SECTION (tdata_section, SECTION_WRITE|SECTION_NO_ANCHOR,
+	     ".section __DATA,__thread_data,thread_local_regular", 0)
+DEF_SECTION (tvars_section, SECTION_WRITE|SECTION_NO_ANCHOR,
+	     ".section __DATA,__thread_vars,thread_local_variables", 0)
+/* The pointers to the descriptors of thread-local variables that another
+   object defines, for the code of 32-bit ARM.  */
+DEF_SECTION (tptr_section, SECTION_WRITE|SECTION_NO_ANCHOR,
+	     ".section __DATA,__thread_ptr,thread_local_variable_pointers", 0)
 DEF_SECTION (data_coal_section, SECTION_WRITE|SECTION_NO_ANCHOR,
 	     ".section __DATA,__datacoal_nt,coalesced", 0)
 /* Place to put zero-sized to avoid issues with section anchors.  */

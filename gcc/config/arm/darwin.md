@@ -23,7 +23,7 @@
 (define_insn_and_split "machopic_load_pcrel"
   [(set (match_operand:SI 0 "s_register_operand" "=r")
 	(unspec:SI [(match_operand:SI 1 "" "X")] UNSPEC_MACHOPIC_PCREL))]
-  "TARGET_MACHO && TARGET_32BIT && flag_pic"
+  "TARGET_MACHO && TARGET_32BIT"
   "#"
   "&& reload_completed"
   [(const_int 0)]
@@ -41,7 +41,7 @@
 		    (match_operand 2 "const_int_operand")
 		    (match_operand 3 "const_int_operand")]
 		   UNSPEC_MACHOPIC_LO))]
-  "TARGET_MACHO && TARGET_HAVE_MOVT && flag_pic"
+  "TARGET_MACHO && TARGET_HAVE_MOVT"
   "movw%?\t%0, #:lower16:(%cc1-(LPIC%c2+%c3))"
   [(set_attr "predicable" "yes")
    (set_attr "type" "mov_imm")]
@@ -54,10 +54,28 @@
 		    (match_operand 3 "const_int_operand")
 		    (match_operand 4 "const_int_operand")]
 		   UNSPEC_MACHOPIC_HI))]
-  "TARGET_MACHO && TARGET_HAVE_MOVT && flag_pic"
+  "TARGET_MACHO && TARGET_HAVE_MOVT"
   "movt%?\t%0, #:upper16:(%cc2-(LPIC%c3+%c4))"
   [(set_attr "predicable" "yes")
    (set_attr "type" "alu_sreg")]
+)
+
+;; The thread-local variables of Darwin.  R0 holds the address of the
+;; descriptor of the variable, which has the address of a function that
+;; returns the address of the variable in R0.  Like the function of dyld,
+;; the call keeps all registers except R0, R9, R12 and LR, and the flags.
+;; It is no call insn, so the register allocator does not look at the
+;; registers that a call changes.  The code loads the function into IP.
+(define_insn "tlv_small"
+  [(set (reg:SI R0_REGNUM)
+	(unspec:SI [(reg:SI R0_REGNUM)] UNSPEC_TLV))
+   (clobber (reg:SI IP_REGNUM))
+   (clobber (reg:SI LR_REGNUM))
+   (clobber (reg:CC CC_REGNUM))]
+  "TARGET_MACHO && TARGET_32BIT"
+  "ldr\\t%|ip, [r0]\;blx\\t%|ip"
+  [(set_attr "type" "call")
+   (set_attr "length" "8")]
 )
 
 ;; The jump buffer holds the address of the receiver, and code that was not

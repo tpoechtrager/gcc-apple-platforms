@@ -1166,6 +1166,17 @@ proc check_effective_target_tls_link {} {
     }]
 }
 
+# Return 1 if the target defines the C++ wrapper function _ZTW<name> for
+# every C++11 thread_local variable with external linkage, also for one with
+# constant initialization, as the ABI of Clang on Darwin does, 0 otherwise.
+
+proc check_effective_target_cxx_tls_wrapper_abi {} {
+    return [check_no_messages_and_pattern cxx_tls_wrapper_abi "(^|\n)_?_ZTW1i:" assembly {
+	thread_local int i = 1;
+	int f (void) { return i; }
+    } "-std=c++11"]
+}
+
 # Return 1 if *native* thread local storage (TLS) is supported, 0 otherwise.
 
 proc check_effective_target_tls_native {} {

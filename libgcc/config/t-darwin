@@ -2,6 +2,10 @@
 # reasonable lowest common denominator that works for all our archs.
 HOST_LIBGCC2_CFLAGS += $(DARWIN_MIN_LIB_VERSION)
 
+# Too old a deployment target emulates thread-local storage (libgcov),
+# and -Wemulated-tls would then fail the -Werror build.
+HOST_LIBGCC2_CFLAGS += -Wno-emulated-tls
+
 crt3.o: $(srcdir)/config/darwin-crt3.c
 	$(crt_compile) $(DARWIN_MIN_CRT_VERSION) -c $<
 

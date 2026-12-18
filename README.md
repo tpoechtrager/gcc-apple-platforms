@@ -13,15 +13,16 @@ It is based on the [GCC 16 branch](https://github.com/iains/gcc-16-branch) of **
 On top of that, this fork adds:
 
 - **A backend for 32-bit ARM Mach-O**: armv6, armv7, armv7s and armv7k. GCC never had one.
-- **arm64_32** of the Apple Watch Series 4 to 8: arm64 with 32-bit pointers, a mode that iains' arm64 backend does not have.
-- **arm64 calls and structure layouts as in Clang**, on macOS too. This changes the ABI towards iains' branch in a few cases, see [the differences](#differences-from-iains-branch-and-from-older-gcc).
-- **Clang's blocks extension** (`-fblocks`) in C, C++ and Obj-C:
-  - Clang's ABI: blocks can be passed between code built by GCC and by Clang.
-  - The block APIs of the SDKs' C libraries can be used: libdispatch (`dispatch_async`, ...), `qsort_b` and the other `_b` functions of libc, CoreFoundation, CoreAudio.  
-    Foundation, AppKit, Security, Network and XPC still do not compile with GCC, for reasons other than blocks (Obj-C generics, Clang attributes).
-  - On by default on Apple platforms, as in Clang.
-  - Also works on other systems, off by default there: tested on Linux x86_64 with `-fblocks -lBlocksRuntime`.  
-    Other systems need a blocks runtime as well.
+- **arm64_32** of the Apple Watch Series 4 to 8: arm64 with 32-bit pointers.
+- **arm64 calls and structure layouts as in Clang**, also on macOS ([ABI differences](#differences-from-iains-branch-and-from-older-gcc) to iains' branch).
+- **Clang-compatible blocks** (`-fblocks`) in C, C++ and Objective-C.
+  - ABI-compatible with Clang. Supports libdispatch (`dispatch_async`, ...), libc (`qsort_b`, ...), CoreFoundation and CoreAudio.
+  - Foundation, AppKit, Security, Network and XPC remain unsupported due to other GCC limitations (Objective-C generics, Clang attributes).
+  - Enabled by default on Apple platforms. Other systems require a blocks runtime (tested on Linux x86_64 with `-fblocks -lBlocksRuntime`).
+- **Native Darwin TLS** (`__thread`, `thread_local`) on all architectures.
+  - ABI-compatible with Clang, including `_ZTW` wrappers, `_tlv_atexit` and DWARF locations.
+  - Older deployment targets (macOS < 10.7, iOS < 8 or < 9 on 32-bit ARM) fall back to emulated TLS with a warning instead of Clang's error.
+  - Supports `-femulated-tls` and `-fno-emulated-tls`.
 
 What's supported, in C and C++:
 
@@ -78,6 +79,7 @@ A compiler port written by an AI sounds like something that cannot work. [I thou
 - **Clang is the reference.** Calls, structure layouts and exceptions follow Clang:
   - Objects of GCC and Clang were linked together and run, in both directions: 88 runs in C and 16 in C++ with exceptions, without a failure.
   - The same kind of mixed programs passed in the arm64 simulators of iOS, tvOS, watchOS and visionOS on GitHub's Apple silicon runners.
+  - Thread-local variables: 60 programs in C and C++ (`thread_local` with constructors and destructors, threads, comdat and extern variables), built with GCC, with Clang and mixed in all four combinations, ran on macOS arm64, on macOS x86_64 (Rosetta), in the arm64 iOS Simulator, on macOS 10.14 (x86_64, i386) and on the iPhone 4S. The only failures are on iOS 9: the destructors of the main thread, which do not run at exit with either compiler.
   - GCC's `struct-layout-1` test, compared with Clang, differs in 48 of 17375 structures, all with zero-width bit-fields of over-aligned types.
 - **Real-world code.** Clang 23, built with this GCC, runs and compiles:
   - iPhone 4S and iPod touch 2G: it runs on both. On the iPhone, it produced the same 230 objects, byte for byte, as Clang on Linux. The iPod, with only 128 MB of RAM, was not used for that comparison.
@@ -106,6 +108,9 @@ A compiler port written by an AI sounds like something that cannot work. [I thou
 | libstdc++ test suite | emulator, arm64 | about 16500 results pass (several option sets) |
 | `g++.dg` run tests with the shared libstdc++ | emulator, arm64 and armv7 | no test fails that passes with the static one |
 | GCC's own arm64_32 tests | emulator | 321 pass, 0 fail |
+| Thread-local variables, GCC and Clang mixed | macOS arm64, macOS x86_64, iOS Simulator arm64, iPhone 4S (armv7) | 60, 60, 60 and 56 of 60 pass |
+| GCC's TLS execution tests (`gcc.dg/tls`, `g++.dg/tls`, aarch64 Darwin) | macOS arm64 | 324 of 324 pass |
+| Emulated TLS (iOS 4.2), C and C++ | iPod touch 2G (armv6) | 9 of 9 test programs; 16 of 18 mixed programs (GCC only); the 2 failures are the destructors of the main thread, which the test's own `__cxa_thread_atexit` does not run at exit |
 | Random programs (Csmith) | emulator, 10 architectures and platforms | about 24,000 programs, no miscompilation |
 
 </details>
@@ -151,8 +156,9 @@ The place after ✅ says where it was tested:
 | OpenMP <sup>[3](#note-3)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;iPhone&nbsp;4S | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;iPhone&nbsp;4S |
 | Transactional memory (libitm) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;iPhone&nbsp;4S | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> |
 | Pointers to nested functions <sup>[4](#note-4)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;iPhone&nbsp;4S | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;iPod&nbsp;2G |
-| Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ | ❔ |
-| Obj-C (without Foundation) <sup>[6](#note-6)</sup> | ❔&nbsp;builds | ❔&nbsp;builds | ❔&nbsp;builds | ❔ |
+| Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | untested | untested |
+| Native TLS (`__thread`, `thread_local`) <sup>[8](#note-8)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;iPhone&nbsp;4S | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;emuTLS |
+| Obj-C (without Foundation) <sup>[6](#note-6)</sup> | builds | builds | builds | untested |
 | Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ✅ | ✅ | ✅ |
 | Objects compatible with Clang | ✅ | ✅ | ✅ | ✅ |
 
@@ -172,7 +178,8 @@ The place after ✅ says where it was tested:
 | Transactional memory (libitm) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim |
 | Pointers to nested functions <sup>[4](#note-4)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
 | Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
-| Obj-C (without Foundation) <sup>[6](#note-6)</sup> | ❔&nbsp;builds | ❔ |
+| Native TLS (`__thread`, `thread_local`) <sup>[8](#note-8)</sup> | ✅&nbsp;Sim | ✅&nbsp;Emu<sup>[1](#note-1)</sup> |
+| Obj-C (without Foundation) <sup>[6](#note-6)</sup> | builds | untested |
 | Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ✅ |
 | Objects compatible with Clang | ✅ | ✅ |
 
@@ -236,7 +243,7 @@ arm64 uses the same method. GCC's tests for nested functions pass in the arm64 i
 
 <p></p>
 
-The same C and C++ program was built with GCC and with Clang 23, at `-O0` and `-O2`, and checked with `llvm-dwarfdump --verify`, `dsymutil` and lldb 21, without running it: breakpoints on lines and functions resolve, and types (including bit-fields), global variables and the mixed source and disassembly match those of Clang. Variables of `__thread` and `thread_local` are not visible (see [notes](#known-limitations)). Stepping, expressions and other debugging of a running program have not been checked.
+The same C and C++ program was built with GCC and with Clang 23, at `-O0` and `-O2`, and checked with `llvm-dwarfdump --verify`, `dsymutil` and lldb 21, without running it: breakpoints on lines and functions resolve, and types (including bit-fields), global variables and the mixed source and disassembly match those of Clang. Variables of `__thread` and `thread_local` have the DWARF location that Clang emits for them (see [notes](#known-limitations)); no debugger has shown them yet. Stepping, expressions and other debugging of a running program have not been checked.
 
 </details>
 
@@ -285,6 +292,23 @@ Differences from Clang:
 
 </details>
 
+<a name="note-8"></a>
+<details>
+<summary><b><sup>[8]</sup> About native TLS</b></summary>
+
+<p></p>
+
+60 programs in C and C++ (`__thread`, `thread_local` with constructors and destructors, threads, extern, comdat and extern template variables), built with GCC, with Clang and mixed in all four combinations, at `-O0` and `-O2`:
+
+- **macOS and the simulator** (GitHub runners): 60 of 60 on macOS arm64, natively and with emulated TLS on both sides, on macOS x86_64 (Rosetta) and in the arm64 iOS Simulator. GCC's TLS execution tests (`gcc.dg/tls`, `g++.dg/tls` and the aarch64 Darwin tests), compiled for macOS arm64: 324 of 324.
+- **macOS 10.14**: 60 of 60 for x86_64 and i386 (macOS 10.7).
+- **iPhone 4S** (iOS 9.3.5): 56 of 60. The 4 failures are the destructors of `thread_local` variables of the main thread, which iOS 9 does not run at exit, with GCC and with Clang.
+- **Emulator**: 60 of 60 for macOS arm64 and x86_64, the arm64 and x86_64 iOS Simulator and iOS armv7. GCC's TLS tests (`gcc.dg/tls`, `g++.dg/tls`) and the mixed programs also pass for armv7s, armv7k and arm64_32.
+- **armv6**: native TLS needs iOS 9, which armv6 never got, so armv6 uses emulated TLS by default; with `-mios-version-min=9.0` the programs run only in the emulator. On the iPod 2G (iOS 4.2.1), 9 of 9 test programs and 16 of 18 mixed programs (GCC only) pass. The 2 failures are the destructors of the main thread: the test links its own `__cxa_thread_atexit`, which does not run them at exit.
+- **Alignment**: dyld aligns the thread-local block of a thread to 16 bytes. A variable with a larger alignment does not get it at run time, with Clang too.
+
+</details>
+
 The tables of the other platforms are shortened. What is not listed was not tested on its own, but the test suites cover it indirectly.
 
 ### watchOS
@@ -294,13 +318,14 @@ The tables of the other platforms are shortened. What is not listed was not test
 | Devices | Series 9 and later | Series 1 to 3 | Series 4 to 8 | – | – |
 | C and C++ | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
 | libgcc, libstdc++ (static) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
-| libgcc, libstdc++ (shared) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔&nbsp;builds |
+| libgcc, libstdc++ (shared) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | builds |
 | GCC execute tests | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;RK3399<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Ryzen&nbsp;9000<sup>[1](#note-1)</sup> |
-| Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
-| Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
+| Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | untested |
+| Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | untested |
 | Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
+| Native TLS (`__thread`, `thread_local`) <sup>[8](#note-8)</sup> | untested | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | untested | untested |
 | Platform and minimum version of the binaries checked | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ✅ | ✅ | ❔ | ❔ |
+| Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ✅ | ✅ | untested | untested |
 
 ### tvOS
 
@@ -308,27 +333,29 @@ The tables of the other platforms are shortened. What is not listed was not test
 |---|---|---|---|
 | C and C++ | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
 | libgcc, libstdc++ (static) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
-| libgcc, libstdc++ (shared) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔&nbsp;builds |
+| libgcc, libstdc++ (shared) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | builds |
 | GCC execute tests | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Ryzen&nbsp;9000<sup>[1](#note-1)</sup> |
-| Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
-| Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
+| Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | untested |
+| Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | untested |
 | Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ✅&nbsp;Sim |
+| Native TLS (`__thread`, `thread_local`) <sup>[8](#note-8)</sup> | untested | untested | untested |
 | Platform and minimum version of the binaries checked | ✅ | ✅ | ✅ |
-| Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ❔ | ❔ |
+| Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | untested | untested |
 
 ### visionOS
 
 | | arm64 | arm64 (simulator) | x86_64 (simulator) |
 |---|---|---|---|
-| C and C++ | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ❔&nbsp;builds |
-| libgcc, libstdc++ (static) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ❔&nbsp;builds |
-| libgcc, libstdc++ (shared) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔&nbsp;builds |
+| C and C++ | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | builds |
+| libgcc, libstdc++ (static) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | builds |
+| libgcc, libstdc++ (shared) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | builds |
 | GCC execute tests | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Ryzen&nbsp;9000<sup>[1](#note-1)</sup> |
-| Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
-| Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
-| Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | ❔&nbsp;builds |
+| Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | untested |
+| Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | untested |
+| Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Sim | builds |
+| Native TLS (`__thread`, `thread_local`) <sup>[8](#note-8)</sup> | untested | untested | untested |
 | Platform and minimum version of the binaries checked | ✅ | ✅ | ✅ |
-| Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ❔ | ❔ |
+| Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | untested | untested |
 
 ### Mac Catalyst
 
@@ -336,13 +363,14 @@ The tables of the other platforms are shortened. What is not listed was not test
 |---|---|---|
 | C and C++ | ✅&nbsp;macOS | ✅&nbsp;macOS |
 | libgcc, libstdc++ (static) | ✅&nbsp;macOS | ✅&nbsp;macOS |
-| libgcc, libstdc++ (shared) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔&nbsp;builds |
+| libgcc, libstdc++ (shared) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | builds |
 | GCC execute tests | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ✅&nbsp;Ryzen&nbsp;9000<sup>[1](#note-1)</sup> |
-| Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
-| Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | ❔ |
+| Random programs (Csmith) | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | untested |
+| Clang 23 built with GCC | ✅&nbsp;Emu<sup>[1](#note-1)</sup> | untested |
 | Blocks (`-fblocks`) <sup>[7](#note-7)</sup> | ✅&nbsp;macOS | ✅&nbsp;macOS |
+| Native TLS (`__thread`, `thread_local`) <sup>[8](#note-8)</sup> | untested | untested |
 | Platform and minimum version of the binaries checked | ✅ | ✅ |
-| Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | ❔ |
+| Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | untested |
 
 </blockquote>
 
@@ -717,7 +745,10 @@ To be clear about this: I could not have done this without AI, nor without @iain
 
 <p></p>
 
-- `__thread` and `thread_local` use emulated TLS. These variables cannot be shared with objects compiled by Clang, and the debugger does not show them.
+- Native Darwin TLS (`__thread`, `thread_local`) is ABI-compatible with Clang, including `_ZTW` wrappers, their calling convention and destructor registration via `_tlv_atexit`.
+  - Minimum deployment targets: macOS 10.7, iOS 8 (9 on 32-bit ARM, 10 on the i386 Simulator), tvOS 8 and watchOS 2.
+  - Emulated TLS: GCC falls back to emulation with a warning (`-Wemulated-tls`) on older targets. Clang rejects TLS there even with `-femulated-tls`. GCC supports this flag on all targets. Emulated variables cannot be shared with Clang's native TLS and have no DWARF location.
+  - DWARF: Native TLS uses the same location expression as Clang (`DW_OP_const8u` or `DW_OP_const4u` with the descriptor address, followed by `DW_OP_form_tls_address`). Verified with `llvm-dwarfdump` and `dsymutil`, without debugger testing.
 - `__attribute__ ((alias ("f")))`, which makes a second name for the function `f`, works on arm64 only together with `weak`, and not at all on 32-bit ARM.
 - Profiling with `-pg` (gprof) does not work.
 - Blocks: there is no ARC and no `__weak`, as GCC has no ARC.

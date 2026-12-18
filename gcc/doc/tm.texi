@@ -10585,6 +10585,14 @@ If defined, this target hook is a function which outputs a DTP-relative
 reference to the given TLS symbol of the specified size.
 @end deftypefn
 
+@deftypevr {Target Hook} bool TARGET_ASM_DWARF_FORM_TLS_ADDRESS
+Specifies that the DWARF location of a thread-local variable ends in
+@code{DW_OP_form_tls_address}, also with a DWARF version before 5, which
+otherwise gets @code{DW_OP_GNU_push_tls_address}.  It is only used if the
+target has thread-local storage and defines
+@code{TARGET_ASM_OUTPUT_DWARF_DTPREL}.  The default is false.
+@end deftypevr
+
 @need 2000
 @node VMS Debug
 @subsection Macros for VMS Debug Format
@@ -11405,6 +11413,48 @@ to @code{__cxa_atexit}, @code{__cxa_thread_atexit} or @code{__cxa_throw}
 function pointers.  ABIs like mingw32 require special attributes to be added
 to function types pointed to by arguments of these functions.
 The default is to return the passed argument unmodified.
+@end deftypefn
+
+@deftypefn {Target Hook} bool TARGET_CXX_TLS_WRAPPER_ABI (void)
+This hook returns true if the ABI of the target has a wrapper function
+@code{_ZTW@var{name}} for every C++11 @code{thread_local} variable with
+external linkage, also for one that needs no dynamic initialization.  The
+translation unit that defines the variable defines the wrapper, with the
+linkage and the visibility of the variable.  Other translation units that
+only declare the variable access it through the wrapper, and do not call an
+initialization function, so the initialization function is local to the
+translation unit unless the variable is @code{comdat}.  The default is to
+return false: a wrapper exists only for a variable that may need dynamic
+initialization, it is a hidden @code{comdat} function in each translation
+unit that uses it, and the variable is exported.
+
+The value must not change during the compilation.
+@end deftypefn
+
+@deftypefn {Target Hook} void TARGET_CXX_TLS_WRAPPER_VAR (tree @var{var})
+This hook is called for a C++11 @code{thread_local} variable @var{var}
+with external linkage that the current translation unit defines when
+@code{TARGET_CXX_TLS_WRAPPER_ABI} returns true.  Other translation units
+access @var{var} only through its wrapper function, so the target does not
+need to export the symbol of @var{var}.  The hook is not called for
+variables that are @code{comdat} or weak, and not for @code{constinit}
+variables with a trivial destructor, which other translation units access
+directly.  The default does nothing.
+@end deftypefn
+
+@deftypefn {Target Hook} tree TARGET_CXX_TLS_FNTYPE (tree @var{fntype})
+This hook returns the type to use for the wrapper function and the
+initialization functions of C++11 @code{thread_local} variables, given
+their @code{FUNCTION_TYPE} @var{fntype}.  A target can use it to give them
+a calling convention that keeps more registers than usual, so that the
+access of a variable does not need them.  The default returns @var{fntype}.
+@end deftypefn
+
+@deftypefn {Target Hook} {const char *} TARGET_CXX_THREAD_ATEXIT_NAME (void)
+This hook returns the name of the function that registers the destructor
+of a C++11 @code{thread_local} object to run when its thread exits.  The
+function has the signature of @code{__cxa_thread_atexit}.  The default
+returns @code{"__cxa_thread_atexit"}.
 @end deftypefn
 
 @deftypefn {Target Hook} void TARGET_CXX_ADJUST_CLASS_AT_DEFINITION (tree @var{type})

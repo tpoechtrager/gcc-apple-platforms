@@ -6687,7 +6687,7 @@
 (define_insn "pic_load_addr_32bit"
   [(set (match_operand:SI 0 "s_register_operand" "=r")
 	(unspec:SI [(match_operand:SI 1 "" "mX")] UNSPEC_PIC_SYM))]
-  "TARGET_32BIT && flag_pic"
+  "TARGET_32BIT && (flag_pic || TARGET_MACHO)"
   "ldr%?\\t%0, %1"
   [(set_attr "type" "load_4")
    (set (attr "pool_range")

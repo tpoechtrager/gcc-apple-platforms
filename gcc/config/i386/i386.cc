@@ -514,6 +514,17 @@ ix86_conditional_register_usage (void)
       if (!fixed_regs[i] && !ix86_function_value_regno_p (i))
 	call_used_regs[i] = 0;
 
+  /* The wrapper and init functions of C++ thread_local variables on Darwin
+     keep the general registers except rax and rdi.  A call in them
+     clobbers the registers that it clobbers by its own convention, see
+     ix86_expand_call.  */
+  if (cfun
+      && cfun->machine->call_saved_registers == TYPE_DARWIN_CXX_TLS)
+    for (i = 0; i < FIRST_PSEUDO_REGISTER; i++)
+      if (!fixed_regs[i] && GENERAL_REGNO_P (i)
+	  && i != AX_REG && i != DI_REG)
+	call_used_regs[i] = 0;
+
   /* For 32-bit targets, disable the REX registers.  */
   if (! TARGET_64BIT)
     {
@@ -1025,9 +1036,12 @@ ix86_function_ok_for_sibcall (tree decl, tree exp)
     return false;
 
   /* Sibling call isn't OK if there are no caller-saved registers
-     since all registers must be preserved before return.  */
+     since all registers must be preserved before return.  The same is true
+     for the registers that the wrappers of thread_local variables on
+     Darwin keep.  */
   if (cfun->machine->call_saved_registers
-      == TYPE_NO_CALLER_SAVED_REGISTERS)
+      == TYPE_NO_CALLER_SAVED_REGISTERS
+      || cfun->machine->call_saved_registers == TYPE_DARWIN_CXX_TLS)
     return false;
 
   /* If we are generating position-independent code, we cannot sibcall
@@ -6765,7 +6779,9 @@ ix86_hard_regno_scratch_ok (unsigned int regno)
      register only if it has been used before to avoid saving and
      restoring it.  */
   return ((cfun->machine->call_saved_registers
-	   != TYPE_NO_CALLER_SAVED_REGISTERS)
+	   != TYPE_NO_CALLER_SAVED_REGISTERS
+	   && (cfun->machine->call_saved_registers != TYPE_DARWIN_CXX_TLS
+	       || call_used_or_fixed_reg_p (regno)))
 	  || (!epilogue_completed
 	      && df_regs_ever_live_p (regno)));
 }
@@ -6817,6 +6833,9 @@ ix86_save_reg (unsigned int regno, bool maybe_eh_return, bool ignore_outlined)
     case TYPE_PRESERVE_NONE:
       if (regno != HARD_FRAME_POINTER_REGNUM)
 	return false;
+      break;
+
+    case TYPE_DARWIN_CXX_TLS:
       break;
     }
 
@@ -12035,6 +12054,13 @@ legitimate_pic_address_disp_p (rtx disp)
       disp = XVECEXP (disp, 0, 0);
       return (SYMBOL_REF_P (disp)
 	      && SYMBOL_REF_TLS_MODEL (disp) == TLS_MODEL_INITIAL_EXEC);
+    case UNSPEC_TLVP:
+      /* The pointer to the descriptor of a thread-local variable of
+	 Darwin.  */
+      if (saw_plus)
+	return false;
+      disp = XVECEXP (disp, 0, 0);
+      return SYMBOL_REF_P (disp) && SYMBOL_REF_TLS_MODEL (disp) != 0;
     case UNSPEC_NTPOFF:
       disp = XVECEXP (disp, 0, 0);
       return (SYMBOL_REF_P (disp)
@@ -12324,6 +12350,7 @@ ix86_legitimate_address_p (machine_mode, rtx addr, bool strict,
 	  case UNSPEC_NTPOFF:
 	  case UNSPEC_DTPOFF:
 	  case UNSPEC_SECREL32:
+	  case UNSPEC_TLVP:
 	    break;
 
 	  default:
@@ -12772,6 +12799,43 @@ legitimize_tls_address (rtx x, enum tls_model model, bool for_mov)
   rtx pic = NULL_RTX, tp = NULL_RTX;
   machine_mode tp_mode = Pmode;
   int type;
+
+#if TARGET_MACHO
+  if (TARGET_MACHO)
+    {
+      /* The thread-local variables of Darwin: the pointer to the descriptor
+	 of the variable, which the linker makes, is in the argument register
+	 of a call through the first word of the descriptor.  The call
+	 returns the address of the variable.  */
+      rtx arg = gen_rtx_REG (Pmode, TARGET_64BIT ? DI_REG : AX_REG);
+      rtx ret = gen_rtx_REG (Pmode, AX_REG);
+
+      off = gen_rtx_UNSPEC (Pmode, gen_rtvec (1, x), UNSPEC_TLVP);
+      off = gen_rtx_CONST (Pmode, off);
+      if (!TARGET_64BIT)
+	{
+	  if (flag_pic)
+	    pic = pic_offset_table_rtx;
+	  else
+	    {
+	      pic = gen_reg_rtx (Pmode);
+	      emit_insn (gen_set_got (pic));
+	    }
+	  off = gen_rtx_PLUS (Pmode, pic, off);
+	}
+      off = gen_const_mem (Pmode, off);
+      set_mem_alias_set (off, GOT_ALIAS_SET);
+      emit_move_insn (arg, off);
+
+      rtx fn = gen_rtx_MEM (QImode, gen_const_mem (Pmode, arg));
+      rtx_insn *call = ix86_expand_call (ret, fn, const0_rtx, constm1_rtx,
+					 NULL_RTX, false);
+      use_reg (&CALL_INSN_FUNCTION_USAGE (call), arg);
+      dest = gen_reg_rtx (Pmode);
+      emit_move_insn (dest, ret);
+      return dest;
+    }
+#endif
 
   /* Windows implements a single form of TLS.  */
   if (TARGET_WIN32_TLS)
@@ -13495,6 +13559,18 @@ output_pic_addr_const (FILE *file, rtx x, int code)
 	  fputs ("@secrel32", file);
 	  break;
 #if TARGET_MACHO
+	case UNSPEC_TLVP:
+	  /* The pointer to the descriptor, from the pc or from the PIC
+	     base.  */
+	  fputs ("@TLVP", file);
+	  if (TARGET_64BIT)
+	    fputs (ASSEMBLER_DIALECT == ASM_ATT ? "(%rip)" : "[rip]", file);
+	  else
+	    {
+	      putc ('-', file);
+	      machopic_output_function_base_name (file);
+	    }
+	  break;
 	case UNSPEC_MACHOPIC_OFFSET:
 	  putc ('-', file);
 	  machopic_output_function_base_name (file);
@@ -15304,6 +15380,17 @@ i386_asm_output_addr_const_extra (FILE *file, rtx x)
       fputs ("@secrel32", file);
       break;
 #if TARGET_MACHO
+    case UNSPEC_TLVP:
+      output_addr_const (file, op);
+      fputs ("@TLVP", file);
+      if (TARGET_64BIT)
+	fputs (ASSEMBLER_DIALECT == ASM_ATT ? "(%rip)" : "[rip]", file);
+      else
+	{
+	  putc ('-', file);
+	  machopic_output_function_base_name (file);
+	}
+      break;
     case UNSPEC_MACHOPIC_OFFSET:
       output_addr_const (file, op);
       putc ('-', file);

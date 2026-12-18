@@ -22,6 +22,20 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_MACHO
 #define TARGET_MACHO 1
 
+/* Diagnose the thread-local variables of a deployment target that has no
+   thread-local variables.  */
+#undef SUBTARGET_INSERT_ATTRIBUTES
+#define SUBTARGET_INSERT_ATTRIBUTES darwin_insert_attributes
+
+/* The thread-local variables of Darwin, as Clang uses them.  Clang has them
+   for iOS simulators from 8.0 on for x86_64 (the table of the platforms) and
+   from 10.0 on for i386.  */
+#undef DARWIN_NATIVE_TLS_P
+#define DARWIN_NATIVE_TLS_P() true
+#undef DARWIN_TLS_MIN_VERSION
+#define DARWIN_TLS_MIN_VERSION(OS, MIN) \
+  (!TARGET_64BIT && strcmp ((OS), "ios") == 0 ? "10.0" : (MIN))
+
 #undef DARWIN_X86
 #define DARWIN_X86 1
 

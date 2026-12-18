@@ -4269,6 +4269,41 @@ var_needs_tls_wrapper (tree var)
 	  && !var_defined_without_dynamic_init (var));
 }
 
+/* Returns true iff the wrapper of the comdat thread_local variable VAR has
+   to be defined in this translation unit, whether it is called or not: VAR
+   is an instance of a variable template or a static data member of a class
+   template, which another translation unit may declare extern and then
+   access through the wrapper.  Clang defines the wrapper of each of them,
+   also if the variable needs no dynamic initialization.  The wrapper of
+   another comdat variable is defined where it is used, as the other
+   translation units define the variable themselves.  */
+
+static bool
+comdat_tls_wrapper_needed_p (tree var)
+{
+  return (targetm.cxx.tls_wrapper_abi ()
+	  && !DECL_ARTIFICIAL (var)
+	  && DECL_USE_TEMPLATE (var));
+}
+
+/* Returns true iff VAR is a thread_local variable defined here and the
+   target ABI has a wrapper function for each such variable with external
+   linkage (see TARGET_CXX_TLS_WRAPPER_ABI), also when VAR needs no dynamic
+   initialization, because other translation units use the wrapper to
+   access VAR.  */
+
+bool
+var_needs_tls_wrapper_definition (tree var)
+{
+  return (targetm.cxx.tls_wrapper_abi ()
+	  && !error_operand_p (var)
+	  && CP_DECL_THREAD_LOCAL_P (var)
+	  && !DECL_GNU_TLS_P (var)
+	  && !DECL_FUNCTION_SCOPE_P (var)
+	  && !DECL_EXTERNAL (var)
+	  && TREE_PUBLIC (var));
+}
+
 /* Get the FUNCTION_DECL for the shared TLS init function for this
    translation unit.  */
 
@@ -4279,9 +4314,9 @@ get_local_tls_init_fn (location_t loc)
   tree fn = get_global_binding (sname);
   if (!fn)
     {
+      tree fntype = build_function_type (void_type_node, void_list_node);
       fn = build_lang_decl_loc (loc, FUNCTION_DECL, sname,
-				build_function_type (void_type_node,
-						     void_list_node));
+				targetm.cxx.tls_fntype (fntype));
       SET_DECL_LANGUAGE (fn, lang_c);
       TREE_PUBLIC (fn) = false;
       DECL_ARTIFICIAL (fn) = true;
@@ -4312,13 +4347,26 @@ get_tls_init_fn (tree var)
   if (!TREE_PUBLIC (var))
     return get_local_tls_init_fn (DECL_SOURCE_LOCATION (var));
 
+  /* With a wrapper ABI, other translation units use the wrapper, which
+     is defined with the variable, and never the init function.  This is
+     also so for comdat variables, which more than one translation unit
+     defines: each wrapper calls the init function of its translation unit,
+     which is local as in Clang, and the guard of the variable makes sure
+     that the first call initializes it.  */
+  if (targetm.cxx.tls_wrapper_abi ())
+    {
+      if (DECL_EXTERNAL (var))
+	return NULL_TREE;
+      return get_local_tls_init_fn (DECL_SOURCE_LOCATION (var));
+    }
+
   tree sname = mangle_tls_init_fn (var);
   tree fn = get_global_binding (sname);
   if (!fn)
     {
+      tree fntype = build_function_type (void_type_node, void_list_node);
       fn = build_lang_decl (FUNCTION_DECL, sname,
-			    build_function_type (void_type_node,
-						 void_list_node));
+			    targetm.cxx.tls_fntype (fntype));
       SET_DECL_LANGUAGE (fn, lang_c);
       TREE_PUBLIC (fn) = TREE_PUBLIC (var);
       DECL_ARTIFICIAL (fn) = true;
@@ -4360,12 +4408,8 @@ get_tls_init_fn (tree var)
    in place of VAR everywhere VAR is mentioned.  */
 
 static tree
-get_tls_wrapper_fn (tree var)
+get_tls_wrapper_fn_1 (tree var)
 {
-  /* Only C++11 TLS vars need this wrapper fn.  */
-  if (!var_needs_tls_wrapper (var))
-    return NULL_TREE;
-
   tree sname = mangle_tls_wrapper_fn (var);
   tree fn = get_global_binding (sname);
   if (!fn)
@@ -4376,16 +4420,34 @@ get_tls_wrapper_fn (tree var)
       type = build_reference_type (type);
       tree fntype = build_function_type (type, void_list_node);
 
+      /* With a wrapper ABI the wrapper is a function of the program, with
+	 the linkage and visibility of VAR.  It is defined where VAR is
+	 defined, and only declared where VAR is not.  The wrapper of a comdat
+	 variable that this translation unit defines is comdat itself, but one
+	 for a variable that it only declares (an explicit instantiation
+	 declaration) is declared, as the other translation unit defines
+	 it.  */
+      bool abi_fn = (targetm.cxx.tls_wrapper_abi ()
+		     && TREE_PUBLIC (var)
+		     && (!DECL_COMDAT (var) || DECL_EXTERNAL (var)));
+
       fn = build_lang_decl_loc (DECL_SOURCE_LOCATION (var),
-				FUNCTION_DECL, sname, fntype);
+				FUNCTION_DECL, sname,
+				targetm.cxx.tls_fntype (fntype));
       SET_DECL_LANGUAGE (fn, lang_c);
       TREE_PUBLIC (fn) = TREE_PUBLIC (var);
       DECL_ARTIFICIAL (fn) = true;
       DECL_IGNORED_P (fn) = 1;
       DECL_CONTEXT (fn) = FROB_CONTEXT (global_namespace);
       /* The wrapper is inline and emitted everywhere var is used.  */
-      DECL_DECLARED_INLINE_P (fn) = true;
-      if (TREE_PUBLIC (var))
+      DECL_DECLARED_INLINE_P (fn) = !abi_fn;
+      if (abi_fn)
+	{
+	  DECL_EXTERNAL (fn) = DECL_EXTERNAL (var);
+	  DECL_VISIBILITY (fn) = DECL_VISIBILITY (var);
+	  DECL_VISIBILITY_SPECIFIED (fn) = DECL_VISIBILITY_SPECIFIED (var);
+	}
+      else if (TREE_PUBLIC (var))
 	{
 	  comdat_linkage (fn);
 #ifdef HAVE_GAS_HIDDEN
@@ -4412,6 +4474,78 @@ get_tls_wrapper_fn (tree var)
       set_global_binding (fn);
     }
   return fn;
+}
+
+static tree
+get_tls_wrapper_fn (tree var)
+{
+  /* Only C++11 TLS vars need this wrapper fn.  */
+  if (!var_needs_tls_wrapper (var))
+    return NULL_TREE;
+
+  return get_tls_wrapper_fn_1 (var);
+}
+
+/* VAR is a thread_local variable that has just been defined.  If the
+   target ABI needs a wrapper function for it, make sure that this
+   translation unit defines it.  The target also learns that the variable
+   itself is private to this translation unit, unless other translation
+   units may use it directly: comdat and weak variables, and variables that
+   are constinit and have a trivial destructor.  */
+
+void
+maybe_define_tls_wrapper (tree var)
+{
+  if (!var_needs_tls_wrapper_definition (var))
+    return;
+
+  tree fn = get_tls_wrapper_fn_1 (var);
+
+  /* An explicit instantiation declaration in another translation unit makes
+     it call this wrapper.  */
+  if (DECL_COMDAT (var) && !DECL_EXTERNAL (fn)
+      && comdat_tls_wrapper_needed_p (var))
+    mark_needed (fn);
+
+  /* The code that OpenMP makes for a threadprivate variable, such as the
+     copyin of its value, uses the variable itself and not its wrapper, so
+     the variable stays exported.  */
+  if (!DECL_COMDAT (var)
+      && !DECL_WEAK (var)
+      && !(DECL_LANG_SPECIFIC (var) && CP_DECL_THREADPRIVATE_P (var))
+      && !(DECL_DECLARED_CONSTINIT_P (var)
+	   && COMPLETE_TYPE_P (TREE_TYPE (var))
+	   && !TYPE_HAS_NONTRIVIAL_DESTRUCTOR (TREE_TYPE (var))))
+    targetm.cxx.tls_wrapper_var (var);
+}
+
+/* Returns true iff the wrapper function FN is defined in this translation
+   unit.  With a wrapper ABI, only the translation unit that defines the
+   variable defines the wrapper.  A variable that was declared extern
+   before may have got its definition by now.  */
+
+static bool
+tls_wrapper_defined_here_p (tree fn)
+{
+  if (!targetm.cxx.tls_wrapper_abi () || !DECL_EXTERNAL (fn))
+    return true;
+  tree var = DECL_BEFRIENDING_CLASSES (fn);
+  if (DECL_EXTERNAL (var))
+    return false;
+  DECL_EXTERNAL (fn) = false;
+  if (DECL_COMDAT (var))
+    {
+      /* An explicit instantiation declaration of VAR was followed by its
+	 explicit instantiation definition.  */
+      comdat_linkage (fn);
+#ifdef HAVE_GAS_HIDDEN
+      DECL_VISIBILITY (fn) = VISIBILITY_INTERNAL;
+      DECL_VISIBILITY_SPECIFIED (fn) = true;
+#endif
+      if (comdat_tls_wrapper_needed_p (var))
+	mark_needed (fn);
+    }
+  return true;
 }
 
 /* If EXPR is a thread_local variable that should be wrapped by init
@@ -6064,7 +6198,8 @@ c_parse_final_cleanups (void)
 	      reconsider = true;
 	    }
 
-	  if (!DECL_INITIAL (decl) && decl_tls_wrapper_p (decl))
+	  if (!DECL_INITIAL (decl) && decl_tls_wrapper_p (decl)
+	      && tls_wrapper_defined_here_p (decl))
 	    {
 	      generate_tls_wrapper (decl);
 	      /* The wrapper might have a weak reference to an init, we provide

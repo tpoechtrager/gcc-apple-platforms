@@ -825,6 +825,16 @@ reference to the given TLS symbol of the specified size.",
  void, (FILE *file, int size, rtx x),
  NULL)
 
+/* Whether DW_OP_form_tls_address describes a TLS variable before DWARF 5.  */
+DEFHOOKPOD
+(dwarf_form_tls_address,
+ "Specifies that the DWARF location of a thread-local variable ends in\n\
+@code{DW_OP_form_tls_address}, also with a DWARF version before 5, which\n\
+otherwise gets @code{DW_OP_GNU_push_tls_address}.  It is only used if the\n\
+target has thread-local storage and defines\n\
+@code{TARGET_ASM_OUTPUT_DWARF_DTPREL}.  The default is false.",
+ bool, false)
+
 /* Some target machines need to postscan each insn after it is output.  */
 DEFHOOK
 (final_postscan_insn,
@@ -6837,6 +6847,63 @@ to function types pointed to by arguments of these functions.\n\
 The default is to return the passed argument unmodified.",
  tree, (tree fntype),
  default_cxx_adjust_cdtor_callabi_fntype)
+
+/* True if the wrapper functions of C++11 thread_local variables are
+   part of the ABI.  */
+DEFHOOK
+(tls_wrapper_abi,
+ "This hook returns true if the ABI of the target has a wrapper function\n\
+@code{_ZTW@var{name}} for every C++11 @code{thread_local} variable with\n\
+external linkage, also for one that needs no dynamic initialization.  The\n\
+translation unit that defines the variable defines the wrapper, with the\n\
+linkage and the visibility of the variable.  Other translation units that\n\
+only declare the variable access it through the wrapper, and do not call an\n\
+initialization function, so the initialization function is local to the\n\
+translation unit unless the variable is @code{comdat}.  The default is to\n\
+return false: a wrapper exists only for a variable that may need dynamic\n\
+initialization, it is a hidden @code{comdat} function in each translation\n\
+unit that uses it, and the variable is exported.\n\
+\n\
+The value must not change during the compilation.",
+ bool, (void),
+ hook_bool_void_false)
+
+/* Called for each thread_local variable that is only used through its
+   wrapper.  */
+DEFHOOK
+(tls_wrapper_var,
+ "This hook is called for a C++11 @code{thread_local} variable @var{var}\n\
+with external linkage that the current translation unit defines when\n\
+@code{TARGET_CXX_TLS_WRAPPER_ABI} returns true.  Other translation units\n\
+access @var{var} only through its wrapper function, so the target does not\n\
+need to export the symbol of @var{var}.  The hook is not called for\n\
+variables that are @code{comdat} or weak, and not for @code{constinit}\n\
+variables with a trivial destructor, which other translation units access\n\
+directly.  The default does nothing.",
+ void, (tree var),
+ hook_void_tree)
+
+/* The function type of the wrapper and init functions of thread_local
+   variables.  */
+DEFHOOK
+(tls_fntype,
+ "This hook returns the type to use for the wrapper function and the\n\
+initialization functions of C++11 @code{thread_local} variables, given\n\
+their @code{FUNCTION_TYPE} @var{fntype}.  A target can use it to give them\n\
+a calling convention that keeps more registers than usual, so that the\n\
+access of a variable does not need them.  The default returns @var{fntype}.",
+ tree, (tree fntype),
+ default_cxx_adjust_cdtor_callabi_fntype)
+
+/* The function that registers the destructor of a thread_local object.  */
+DEFHOOK
+(thread_atexit_name,
+ "This hook returns the name of the function that registers the destructor\n\
+of a C++11 @code{thread_local} object to run when its thread exits.  The\n\
+function has the signature of @code{__cxa_thread_atexit}.  The default\n\
+returns @code{\"__cxa_thread_atexit\"}.",
+ const char *, (void),
+ default_cxx_thread_atexit_name)
 
 DEFHOOK
 (adjust_class_at_definition,

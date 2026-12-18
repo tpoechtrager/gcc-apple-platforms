@@ -1038,6 +1038,8 @@ enum arm_pcs
   ARM_PCS_TLSDESC,		/* For targets of tlsdesc calls.  */
   ARM_PCS_PRESERVE_NONE,	/* PCS variant with no call-preserved
 				   registers except X29.  */
+  ARM_PCS_DARWIN_CXX_TLS,	/* The wrapper and init functions of C++
+				   thread_local variables on Darwin.  */
   ARM_PCS_MS_VARIADIC,		/* PCS variant with no call-preserved
 				   differently.
 				   All composites are treated alike.

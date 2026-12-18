@@ -45,6 +45,10 @@ fdefine-target-os-macros
 Target Var(darwin_define_target_os_macros) Init(1)
 Predefine the TARGET_OS_* macros for the deployment target.
 
+femulated-tls
+Target Var(darwin_emulated_tls) Init(-1)
+Use emulated thread-local storage, not the Darwin thread-local variables.
+
 iframework
 Target RejectNegative C ObjC C++ ObjC++ Joined Separate
 -iframework <dir>	Add <dir> to the end of the system framework include path.
@@ -52,6 +56,10 @@ Target RejectNegative C ObjC C++ ObjC++ Joined Separate
 mconstant-cfstrings
 Target Var(darwin_constant_cfstrings) Init(1)
 Generate compile-time CFString objects.
+
+Wemulated-tls
+Target Var(darwin_warn_emulated_tls) Init(1) Warning
+Warn if thread-local storage is emulated because the target is too old.
 
 Wnonportable-cfstrings
 Target Var(darwin_warn_nonportable_cfstrings) Init(1) Warning

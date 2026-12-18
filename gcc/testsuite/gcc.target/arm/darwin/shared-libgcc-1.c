@@ -2,7 +2,7 @@
    with -lgcc_s.1.1.  The link map names the dylibs that the program
    loads.  */
 /* { dg-do link } */
-/* { dg-options "-O2 -marm -Wl,-map,shared-libgcc-1.map -nodefaultlibs -lgcc_s.1.1 -lSystem" } */
+/* { dg-options "-O2 -marm -Wno-emulated-tls -Wl,-map,shared-libgcc-1.map -nodefaultlibs -lgcc_s.1.1 -lSystem" } */
 /* The dylib has the minimum version of the build, which may be above the
    default of the test.  */
 /* { dg-prune-output "was built for newer iOS version" } */

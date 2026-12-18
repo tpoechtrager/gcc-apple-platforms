@@ -16609,6 +16609,7 @@ mem_loc_descriptor (rtx rtl, machine_mode mode,
 	  /* We check for DWARF 5 here because gdb did not implement
 	     DW_OP_form_tls_address until after 7.12.  */
 	  mem_loc_result = new_loc_descr ((dwarf_version >= 5
+					   || targetm.asm_out.dwarf_form_tls_address
 					   ? DW_OP_form_tls_address
 					   : DW_OP_GNU_push_tls_address),
 					  0, 0);
@@ -19213,7 +19214,9 @@ loc_list_from_tree_1 (tree loc, int want_address,
 	      dtprel = dtprel_true;
 	      /* We check for DWARF 5 here because gdb did not implement
 		 DW_OP_form_tls_address until after 7.12.  */
-	      tls_op = (dwarf_version >= 5 ? DW_OP_form_tls_address
+	      tls_op = (dwarf_version >= 5
+			|| targetm.asm_out.dwarf_form_tls_address
+			? DW_OP_form_tls_address
 			: DW_OP_GNU_push_tls_address);
 	    }
 	  else

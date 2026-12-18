@@ -151,6 +151,9 @@ case "${target}" in
 
   *-*-darwin*)
 	config_path="bsd darwin posix"
+	# Too old a deployment target emulates thread-local storage, and
+	# -Wemulated-tls would then fail the -Werror build.
+	XCFLAGS="${XCFLAGS} -Wno-emulated-tls"
 	;;
 
   *-*-freebsd*)

@@ -30,6 +30,15 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_64BIT
 #define TARGET_64BIT 0
 
+/* The thread-local variables of Darwin, as Clang uses them.  Clang has them
+   for iOS from 9.0 on, where the table of the platforms says 8.0 for the
+   64-bit code.  */
+#undef DARWIN_NATIVE_TLS_P
+#define DARWIN_NATIVE_TLS_P() true
+#undef DARWIN_TLS_MIN_VERSION
+#define DARWIN_TLS_MIN_VERSION(OS, MIN) \
+  (strcmp ((OS), "ios") == 0 ? "9.0" : (MIN))
+
 #define TARGET_OS_CPP_BUILTINS()		\
   do {						\
     builtin_define ("__LITTLE_ENDIAN__");	\

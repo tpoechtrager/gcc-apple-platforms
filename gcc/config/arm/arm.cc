@@ -701,7 +701,7 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 #undef  TARGET_CANNOT_COPY_INSN_P
 #define TARGET_CANNOT_COPY_INSN_P arm_cannot_copy_insn_p
 
-#ifdef HAVE_AS_TLS
+#if defined (HAVE_AS_TLS) || TARGET_MACHO
 #undef TARGET_HAVE_TLS
 #define TARGET_HAVE_TLS true
 #endif
@@ -4289,6 +4289,12 @@ arm_compute_func_type (void)
   if (lookup_attribute ("cmse_nonsecure_entry", attr))
     type |= ARM_FT_CMSE_ENTRY;
 
+#if TARGET_MACHO
+  if (lookup_attribute (DARWIN_CXX_TLS_ATTR,
+			TYPE_ATTRIBUTES (TREE_TYPE (current_function_decl))))
+    type |= ARM_FT_DARWIN_CXX_TLS;
+#endif
+
   return type;
 }
 
@@ -4498,6 +4504,17 @@ arm_trampoline_adjust_address (rtx addr)
 static inline bool reg_needs_saving_p (unsigned reg)
 {
   unsigned long func_type = arm_current_func_type ();
+
+  /* The wrapper and init functions of C++ thread_local variables on Darwin
+     keep everything except r0, which has the result.  A function that calls
+     another one, such as __emutls_get_address or a constructor, keeps the
+     registers that the called function may clobber too.  */
+  if (IS_DARWIN_CXX_TLS (func_type)
+      && reg != R0_REGNUM
+      && (reg <= IP_REGNUM || (reg >= FIRST_VFP_REGNUM
+			       && reg <= LAST_VFP_REGNUM)))
+    return (df_regs_ever_live_p (reg)
+	    || (!crtl->is_leaf && !fixed_regs[reg] && call_used_regs[reg]));
 
   if (IS_INTERRUPT (func_type))
     if (df_regs_ever_live_p (reg)
@@ -8255,6 +8272,11 @@ arm_function_ok_for_sibcall (tree decl, tree exp)
   if (IS_INTERRUPT (func_type))
     return false;
 
+  /* The epilogue of a function with the convention of the wrappers of
+     thread_local variables restores the argument registers.  */
+  if (IS_DARWIN_CXX_TLS (func_type))
+    return false;
+
   /* ARMv8-M non-secure entry functions need to return with bxns which is only
      generated for entry functions themselves.  */
   if (IS_CMSE_ENTRY (arm_current_func_type ()))
@@ -8897,7 +8919,7 @@ arm_pic_static_addr (rtx orig, rtx reg)
   rtx l1, labelno, offset_rtx;
   rtx_insn *insn;
 
-  gcc_assert (flag_pic);
+  gcc_assert (flag_pic || TARGET_MACHO);
 
 #if TARGET_MACHO
   return emit_insn (gen_machopic_load_pcrel (reg, orig));
@@ -9741,6 +9763,37 @@ legitimize_tls_address (rtx x, rtx reg)
   rtx_insn *insns;
   unsigned int model = SYMBOL_REF_TLS_MODEL (x);
 
+#if TARGET_MACHO
+  if (TARGET_MACHO)
+    {
+      /* The thread-local variables of Darwin: r0 holds the address of the
+	 descriptor, and the call through its first word returns the address
+	 of the variable in r0.  */
+      rtx r0 = gen_rtx_REG (SImode, R0_REGNUM);
+      /* A variable that this translation unit defines, also further down,
+	 is at a fixed distance from the code, unless it is weak: the linker
+	 may use the definition of another object for it.  The pointer of the
+	 pointer section is for the other variables, as Clang does.  It cannot
+	 refer to a symbol that is not exported.  */
+      tree decl = SYMBOL_REF_DECL (x);
+      if ((machopic_symbol_defined_p (x)
+	   || (decl && VAR_P (decl) && !DECL_EXTERNAL (decl)))
+	  && !SYMBOL_REF_WEAK (x))
+	arm_pic_static_addr (x, r0);
+      else
+	{
+	  rtx ref = machopic_tlv_pointer (x);
+	  rtx addr = can_create_pseudo_p () ? gen_reg_rtx (Pmode) : r0;
+	  arm_pic_static_addr (XEXP (ref, 0), addr);
+	  emit_move_insn (r0, replace_equiv_address (ref, addr));
+	}
+      emit_insn (gen_tlv_small ());
+      dest = reg ? reg : gen_reg_rtx (SImode);
+      emit_move_insn (dest, r0);
+      return dest;
+    }
+#endif
+
   switch (model)
     {
     case TLS_MODEL_GLOBAL_DYNAMIC:
@@ -10068,7 +10121,7 @@ thumb_legitimize_address (rtx x, rtx orig_x, machine_mode mode)
 bool
 arm_tls_referenced_p (rtx x)
 {
-  if (! TARGET_HAVE_TLS)
+  if (! targetm.have_tls)
     return false;
 
   subrtx_iterator::array_type array;
@@ -21704,6 +21757,13 @@ arm_compute_save_reg0_reg12_mask (void)
 	if (df_regs_ever_live_p (reg) && callee_saved_reg_p (reg))
 	  save_reg_mask |= (1 << reg);
 
+      /* The functions with the convention of the thread_local wrappers keep
+	 r1 to r12.  */
+      if (IS_DARWIN_CXX_TLS (func_type))
+	for (reg = 1; reg <= IP_REGNUM; reg++)
+	  if (reg_needs_saving_p (reg))
+	    save_reg_mask |= (1 << reg);
+
       /* Handle the frame pointer as a special case.  */
       if (frame_pointer_needed)
 	save_reg_mask |= 1 << HARD_FRAME_POINTER_REGNUM;
@@ -22047,17 +22107,20 @@ output_return_instruction (rtx operand, bool really_return, bool reverse,
 
       if ((live_regs_mask & (1 << IP_REGNUM)) == (1 << IP_REGNUM))
 	{
-	  /* There are two possible reasons for the IP register being saved.
+	  /* There are three possible reasons for the IP register being saved.
 	     1) a stack frame was created, in which case IP contains the old
-	     stack pointer, or 2) an ISR routine corrupted it.  In case 1,
-	     restore IP into SP, otherwise just restore IP.  */
-	  if (frame_pointer_needed)
+	     stack pointer, 2) an ISR routine corrupted it, or 3) the function
+	     has the convention of the wrappers of thread_local variables,
+	     which keeps IP.  In case 1, restore IP into SP, otherwise just
+	     restore IP.  */
+	  if (frame_pointer_needed && !IS_DARWIN_CXX_TLS (func_type))
 	    {
 	      live_regs_mask &= ~ (1 << IP_REGNUM);
 	      live_regs_mask |=   (1 << SP_REGNUM);
 	    }
 	  else
-	    gcc_assert (IS_INTERRUPT (func_type));
+	    gcc_assert (IS_INTERRUPT (func_type)
+			|| IS_DARWIN_CXX_TLS (func_type));
 	}
 
       /* On some ARM architectures it is faster to use LDR rather than
@@ -34280,6 +34343,10 @@ static void
 arm_insert_attributes (tree fndecl, tree * attributes)
 {
   const char *mode;
+
+#if TARGET_MACHO
+  darwin_insert_attributes (fndecl, attributes);
+#endif
 
   if (! TARGET_FLIP_THUMB)
     return;

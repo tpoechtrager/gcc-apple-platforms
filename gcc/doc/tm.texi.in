@@ -6947,6 +6947,8 @@ is referenced by a function.
 
 @hook TARGET_ASM_OUTPUT_DWARF_DTPREL
 
+@hook TARGET_ASM_DWARF_FORM_TLS_ADDRESS
+
 @need 2000
 @node VMS Debug
 @subsection Macros for VMS Debug Format
@@ -7309,6 +7311,14 @@ floating-point support; they are not included in this mechanism.
 @hook TARGET_CXX_USE_ATEXIT_FOR_CXA_ATEXIT
 
 @hook TARGET_CXX_ADJUST_CDTOR_CALLABI_FNTYPE
+
+@hook TARGET_CXX_TLS_WRAPPER_ABI
+
+@hook TARGET_CXX_TLS_WRAPPER_VAR
+
+@hook TARGET_CXX_TLS_FNTYPE
+
+@hook TARGET_CXX_THREAD_ATEXIT_NAME
 
 @hook TARGET_CXX_ADJUST_CLASS_AT_DEFINITION
 

@@ -17,7 +17,7 @@ along with GCC; see the file COPYING3.  If not see
 <http://www.gnu.org/licenses/>.  */
 
 /* DEF_DARWIN_PLATFORM (ID, NUMBER, OS, ENVIRONMENT, OPTION, OPT, VAR,
-			DEPLOY_ENV, SDK, MACRO, BUILD_VERSION)
+			DEPLOY_ENV, SDK, MACRO, BUILD_VERSION, TLS_MIN)
 
    ID is the name of the platform in DARWIN_PLATFORM_<ID>, and NUMBER its
    number in LC_BUILD_VERSION.  OS is the name of the operating system as
@@ -32,52 +32,58 @@ along with GCC; see the file COPYING3.  If not see
    platform specific macro for the deployment target, in addition to
    __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__, or NULL.  BUILD_VERSION is the
    assembler directive that names the platform, with a trailing comma and
-   blank, or NULL if the assembler cannot take one for it.  */
+   blank, or NULL if the assembler cannot take one for it.  TLS_MIN is the
+   earliest version of the platform that has thread-local variables for
+   64-bit code, or NULL if every version has them.  Clang rejects
+   thread-local storage below this version.  */
 
 DEF_DARWIN_PLATFORM (IOS, 2, "ios", "", "-mios-version-min",
 		     mios_version_min_, darwin_ios_version_min,
 		     "IPHONEOS_DEPLOYMENT_TARGET", "iphoneos",
 		     "__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__",
-		     "build_version ios, ")
+		     "build_version ios, ", "8.0")
 DEF_DARWIN_PLATFORM (IOS_SIMULATOR, 7, "ios", "simulator",
 		     "-mios-simulator-version-min",
 		     mios_simulator_version_min_,
 		     darwin_ios_simulator_version_min,
 		     NULL, "iphonesimulator",
-		     "__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__", NULL)
+		     "__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__", NULL,
+		     "8.0")
 DEF_DARWIN_PLATFORM (TVOS, 3, "tvos", "", "-mtvos-version-min",
 		     mtvos_version_min_, darwin_tvos_version_min,
 		     "TVOS_DEPLOYMENT_TARGET", "appletvos",
 		     "__ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__",
-		     "build_version tvos, ")
+		     "build_version tvos, ", "8.0")
 DEF_DARWIN_PLATFORM (TVOS_SIMULATOR, 8, "tvos", "simulator",
 		     "-mtvos-simulator-version-min",
 		     mtvos_simulator_version_min_,
 		     darwin_tvos_simulator_version_min,
 		     NULL, "appletvsimulator",
-		     "__ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__", NULL)
+		     "__ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__", NULL,
+		     "8.0")
 DEF_DARWIN_PLATFORM (XROS, 11, "xros", "", "-mxros-version-min",
 		     mxros_version_min_, darwin_xros_version_min,
 		     "XROS_DEPLOYMENT_TARGET", "xros", NULL,
-		     "build_version xros, ")
+		     "build_version xros, ", NULL)
 DEF_DARWIN_PLATFORM (XROS_SIMULATOR, 12, "xros", "simulator",
 		     "-mxros-simulator-version-min",
 		     mxros_simulator_version_min_,
 		     darwin_xros_simulator_version_min,
-		     NULL, "xrsimulator", NULL, NULL)
+		     NULL, "xrsimulator", NULL, NULL, NULL)
 DEF_DARWIN_PLATFORM (WATCHOS, 4, "watchos", "", "-mwatchos-version-min",
 		     mwatchos_version_min_, darwin_watchos_version_min,
 		     "WATCHOS_DEPLOYMENT_TARGET", "watchos",
 		     "__ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__",
-		     "build_version watchos, ")
+		     "build_version watchos, ", "2.0")
 DEF_DARWIN_PLATFORM (WATCHOS_SIMULATOR, 9, "watchos", "simulator",
 		     "-mwatchos-simulator-version-min",
 		     mwatchos_simulator_version_min_,
 		     darwin_watchos_simulator_version_min,
 		     NULL, "watchsimulator",
-		     "__ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__", NULL)
+		     "__ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__", NULL,
+		     "3.0")
 DEF_DARWIN_PLATFORM (MACCATALYST, 6, "ios", "macabi",
 		     "-mios-macabi-version-min", mios_macabi_version_min_,
 		     darwin_ios_macabi_version_min, NULL, NULL,
 		     "__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__",
-		     "build_version macCatalyst, ")
+		     "build_version macCatalyst, ", NULL)

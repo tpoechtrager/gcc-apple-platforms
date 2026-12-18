@@ -116,12 +116,47 @@ const char *darwin_platform_version_min = NULL;
 
 static const struct darwin_platform_desc darwin_platforms[] = {
 #define DEF_DARWIN_PLATFORM(ID, NUMBER, OS, ENVIRONMENT, OPTION, OPT, VAR, \
-			    DEPLOY_ENV, SDK, MACRO, BUILD_VERSION) \
+			    DEPLOY_ENV, SDK, MACRO, BUILD_VERSION, \
+			    TLS_MIN) \
   { DARWIN_PLATFORM_##ID, OS, ENVIRONMENT, OPTION, MACRO, BUILD_VERSION, \
-    &VAR },
+    TLS_MIN, &VAR },
 #include "darwin-platforms.def"
 #undef DEF_DARWIN_PLATFORM
 };
+
+/* How the compiler treats thread-local variables, from
+   darwin_override_options.  */
+enum darwin_tls_mode {
+  DARWIN_TLS_EMULATED,		/* emutls, as asked or because the back end has
+				   no thread-local variables yet.  */
+  DARWIN_TLS_NATIVE,		/* The thread-local variables of Darwin.  */
+  DARWIN_TLS_OLD_TARGET,	/* emutls, with a warning at the first
+				   thread-local variable.  */
+  DARWIN_TLS_UNSUPPORTED	/* -fno-emulated-tls, but the deployment target
+				   is too old.  */
+};
+static enum darwin_tls_mode darwin_tls_mode = DARWIN_TLS_EMULATED;
+
+/* The name of the thread-local variable whose initial value
+   darwin_asm_declare_object_name has just started to output.  The
+   descriptor follows at the end of the declaration.  */
+static const char *darwin_tlv_name;
+
+/* True if DECL is a variable that uses the thread-local variables of
+   Darwin.  */
+
+static bool
+darwin_native_tls_decl_p (const_tree decl)
+{
+  return (darwin_tls_mode == DARWIN_TLS_NATIVE
+	  && VAR_P (decl)
+	  && DECL_THREAD_LOCAL_P (decl));
+}
+
+/* The name of the attribute that marks a thread-local variable that other
+   translation units reach through its wrapper.  It is no valid identifier
+   of a user.  */
+#define DARWIN_TLS_WRAPPED_ATTR "darwin tls wrapped"
 
 /* For older linkers we need to emit special sections (marked 'coalesced') for
    for weak or single-definition items.  */
@@ -709,6 +744,23 @@ machopic_validate_stub_or_non_lazy_ptr (const char *name)
     }
 }
 
+/* Return the memory reference to the pointer to the descriptor of the
+   thread-local variable ORIG, which the pointer section of the object has
+   for the linker.  This is also needed for code that is not PIC.  */
+
+rtx
+machopic_tlv_pointer (rtx orig)
+{
+  rtx ptr_ref = gen_rtx_SYMBOL_REF (Pmode,
+				    machopic_indirection_name (orig, false));
+
+  SYMBOL_REF_DATA (ptr_ref) = SYMBOL_REF_DATA (orig);
+  SYMBOL_REF_FLAGS (ptr_ref) |= MACHO_SYMBOL_FLAG_INDIRECTION;
+  ptr_ref = gen_const_mem (Pmode, ptr_ref);
+  machopic_define_symbol (ptr_ref);
+  return ptr_ref;
+}
+
 /* Transform ORIG, which may be any data source, to the corresponding
    source using indirections.  */
 
@@ -1200,6 +1252,10 @@ machopic_output_stub_indirection (machopic_indirection **slot,
   return 1;
 }
 
+/* True while machopic_finish outputs the pointers to the descriptors of
+   thread-local variables, false while it outputs the other ones.  */
+static bool machopic_output_tls_pointers;
+
 int
 machopic_output_indirection (machopic_indirection **slot, FILE *out_file)
 {
@@ -1209,12 +1265,21 @@ machopic_output_indirection (machopic_indirection **slot, FILE *out_file)
     return 1;
 
   rtx symbol = p->symbol;
+  if ((SYMBOL_REF_TLS_MODEL (symbol) != TLS_MODEL_NONE)
+      != machopic_output_tls_pointers)
+    return 1;
+
   /* The original symbol name.  */
   const char *sym_name = XSTR (symbol, 0);
   /* The nonlazy-stub symbol name.  */
   const char *ptr_name = p->ptr_name;
 
-  switch_to_section (darwin_sections[machopic_nl_symbol_ptr_section]);
+  /* The pointers to the descriptors of thread-local variables are in a
+     section of their own.  */
+  if (SYMBOL_REF_TLS_MODEL (symbol) != TLS_MODEL_NONE)
+    switch_to_section (darwin_sections[tptr_section]);
+  else
+    switch_to_section (darwin_sections[machopic_nl_symbol_ptr_section]);
 
   /* Mach-O symbols are passed around in code through indirect references and
      the original symbol_ref hasn't passed through the generic handling and
@@ -1277,6 +1342,14 @@ machopic_finish (FILE *out_file)
   machopic_indirections->traverse_noresize
     <FILE *, machopic_output_stub_indirection> (out_file);
 
+  /* The assembler numbers the indirect symbols in the order of the
+     directives and assumes that those of a section are contiguous.  So the
+     pointers to the descriptors of thread-local variables go out after the
+     others, and not in between.  */
+  machopic_output_tls_pointers = false;
+  machopic_indirections->traverse_noresize
+    <FILE *, machopic_output_indirection> (out_file);
+  machopic_output_tls_pointers = true;
   machopic_indirections->traverse_noresize
     <FILE *, machopic_output_indirection> (out_file);
 }
@@ -1744,6 +1817,20 @@ machopic_select_section (tree decl,
 	{
 	  return darwin_sections[asan_string_section];
 	}
+    }
+
+  /* Thread-local variables have their own sections, whatever else they
+     are.  */
+  if (darwin_native_tls_decl_p (decl))
+    {
+      enum section_category cat = categorize_decl_for_section (decl, reloc);
+
+      if (cat != SECCAT_TBSS)
+	return darwin_sections[tdata_section];
+
+      /* darwin_output_aligned_bss and darwin_asm_output_aligned_decl_local
+	 output these.  */
+      return TREE_PUBLIC (decl) ? bss_noswitch_section : lcomm_section;
     }
 
   switch (categorize_decl_for_section (decl, reloc))
@@ -2842,6 +2929,15 @@ darwin_asm_declare_object_name (FILE *file,
   if (GET_CODE (XEXP (DECL_RTL (decl), 0)) != SYMBOL_REF)
     xname = IDENTIFIER_POINTER (DECL_NAME (decl));
 
+  /* The initial value of a thread-local variable gets a label of its own.
+     The variable itself is the descriptor that follows it.  */
+  darwin_tlv_name = NULL;
+  if (darwin_native_tls_decl_p (decl))
+    {
+      darwin_tlv_name = nam;
+      xname = ACONCAT ((nam, "$tlv$init", NULL));
+    }
+
   if (local_def)
     {
       (* targetm.encode_section_info) (decl, DECL_RTL (decl), false);
@@ -2890,6 +2986,75 @@ fprintf (file, "# dadon: %s %s (%llu, %u) local %d weak %d"
     }
   else
     ASM_OUTPUT_LABEL (file, xname);
+}
+
+/* Output the descriptor of the thread-local variable NAME.  The code calls
+   through the first word, which is the address of the function that gives
+   the address of the variable for the current thread.  Until dyld binds
+   the descriptor, that is __tlv_bootstrap.  The second word belongs to
+   dyld, and the third one is the initial value of the variable, which
+   darwin_asm_declare_object_name or darwin_emit_tbss has output.  */
+
+static void
+darwin_output_tlv_descriptor (FILE *file, const char *name)
+{
+  const char *op = integer_asm_op (POINTER_SIZE_UNITS, false);
+
+  switch_to_section (darwin_sections[tvars_section]);
+  ASM_OUTPUT_ALIGN (file, floor_log2 (POINTER_SIZE_UNITS));
+  ASM_OUTPUT_LABEL (file, name);
+  fprintf (file, "%s__tlv_bootstrap\n%s0\n%s", op, op, op);
+  assemble_name (file, name);
+  fputs ("$tlv$init\n", file);
+}
+
+/* Implement TARGET_ASM_DECL_END.  */
+
+void
+darwin_asm_decl_end (void)
+{
+  if (darwin_tlv_name)
+    {
+      const char *name = darwin_tlv_name;
+
+      darwin_tlv_name = NULL;
+      darwin_output_tlv_descriptor (asm_out_file, name);
+    }
+}
+
+/* Output a thread-local variable that is zero at the start.  The .tbss
+   directive defines the label of the initial value in the section for
+   these.  ALIGN is in bits.  */
+
+static void
+darwin_emit_tbss (FILE *fp, tree decl, const char *name,
+		  unsigned HOST_WIDE_INT size, unsigned int align)
+{
+  fputs ("\t.tbss\t", fp);
+  assemble_name (fp, name);
+  fprintf (fp, "$tlv$init, " HOST_WIDE_INT_PRINT_UNSIGNED ", %d\n",
+	   size ? size : 1, floor_log2 (align / BITS_PER_UNIT));
+  /* .tbss does not change the section of the assembler.  Force the section
+     directive of the descriptor.  */
+  in_section = NULL;
+  darwin_output_tlv_descriptor (fp, name);
+  (*targetm.encode_section_info) (decl, DECL_RTL (decl), false);
+  machopic_define_symbol (DECL_RTL (decl));
+}
+
+/* Implement ASM_OUTPUT_TLS_COMMON.  Mach-O has no thread-local common
+   symbols, so the variable becomes a definition.  varasm.cc does not make
+   the name of a common symbol global.  */
+
+void
+darwin_asm_tls_common (FILE *, tree decl, const char *name,
+		       unsigned HOST_WIDE_INT size)
+{
+  if (DECL_WEAK (decl))
+    ASM_WEAKEN_DECL (asm_out_file, decl, name, NULL);
+  else if (TREE_PUBLIC (decl))
+    darwin_globalize_label (asm_out_file, name);
+  darwin_emit_tbss (asm_out_file, decl, name, size, DECL_ALIGN (decl));
 }
 
 /* The implementation of ASM_DECLARE_CONSTANT_NAME.  */
@@ -3124,6 +3289,13 @@ fprintf (fp, "# albss: %s (%lld,%d) ro %d cst %d stat %d com %d"
 	pub, weak, one, (unsigned long)DECL_INITIAL (decl));
 #endif
 
+  if (darwin_native_tls_decl_p (decl))
+    {
+      darwin_emit_tbss (fp, decl, name, size,
+			align ? align : DECL_ALIGN (decl));
+      return;
+    }
+
   /* ObjC metadata can get put in BSS because varasm.cc decides it's BSS
      before the target has a chance to comment.  */
   if ((meta = is_objc_metadata (decl)))
@@ -3325,6 +3497,12 @@ fprintf (fp, "# adloc: %s (%lld,%d) ro %d cst %d stat %d one %d pub %d"
 	weak , (unsigned long)DECL_INITIAL (decl));
 #endif
 
+  if (darwin_native_tls_decl_p (decl))
+    {
+      darwin_emit_tbss (fp, decl, name, size, align);
+      return;
+    }
+
   /* ObjC metadata can get put in BSS because varasm.cc decides it's BSS
      before the target has a chance to comment.  */
   if ((meta = is_objc_metadata (decl)))
@@ -3374,6 +3552,10 @@ void
 darwin_assemble_visibility (tree decl, int vis)
 {
   if (vis == VISIBILITY_DEFAULT)
+    ;
+  else if (VAR_P (decl)
+	   && lookup_attribute (DARWIN_TLS_WRAPPED_ATTR, DECL_ATTRIBUTES (decl)))
+    /* The symbol is not external.  */
     ;
   else if (vis == VISIBILITY_HIDDEN || vis == VISIBILITY_INTERNAL)
     {
@@ -3815,6 +3997,153 @@ darwin_kextabi_p (void) {
   return flag_apple_kext;
 }
 
+/* The earliest version of the platform that has thread-local variables for
+   64-bit code, or NULL if every version has them.  */
+
+static const char *
+darwin_tls_min_version (void)
+{
+  const char *min = darwin_platform_info ? darwin_platform_info->tls_min
+					 : "10.7";
+#ifdef DARWIN_TLS_MIN_VERSION
+  min = DARWIN_TLS_MIN_VERSION (darwin_platform_info
+				? darwin_platform_info->os : "macos", min);
+#endif
+  return min;
+}
+
+/* Decide whether thread-local storage uses the thread-local variables of
+   Darwin or emutls, and tell the middle end.  The back end says whether it
+   has the thread-local variables.  Clang rejects them for deployment targets
+   that are too old, where we fall back to emutls.  */
+
+static void
+darwin_choose_tls_mode (void)
+{
+  const char *min = darwin_tls_min_version ();
+  bool os_has_tlv = (!min || !darwin_platform_version_min
+		     || strverscmp (darwin_platform_version_min, min) >= 0);
+
+  if (!DARWIN_NATIVE_TLS_P ())
+    {
+      if (darwin_emulated_tls == 0)
+	error ("%<-fno-emulated-tls%> is not supported for this "
+	       "architecture");
+      darwin_tls_mode = DARWIN_TLS_EMULATED;
+    }
+  else if (darwin_emulated_tls == 1)
+    darwin_tls_mode = DARWIN_TLS_EMULATED;
+  else if (os_has_tlv)
+    darwin_tls_mode = DARWIN_TLS_NATIVE;
+  else if (darwin_emulated_tls == 0)
+    darwin_tls_mode = DARWIN_TLS_UNSUPPORTED;
+  else
+    darwin_tls_mode = DARWIN_TLS_OLD_TARGET;
+
+  targetm.have_tls = darwin_tls_mode == DARWIN_TLS_NATIVE;
+}
+
+/* Implement TARGET_ASM_OUTPUT_DWARF_DTPREL.  The location of a thread-local
+   variable in debug info, DW_OP_const<size>u followed by
+   DW_OP_form_tls_address, has the address of the descriptor of the variable
+   as Clang emits it.  The linker relocates the address and the debugger
+   passes the descriptor to the thunk of dyld.  */
+
+void
+darwin_output_dwarf_dtprel (FILE *file, int size, rtx x)
+{
+  fputs (integer_asm_op (size, false), file);
+  output_addr_const (file, x);
+}
+
+/* Implement TARGET_CXX_TLS_WRAPPER_ABI.  Clang defines the wrapper
+   _ZTW<name> for every C++11 thread_local variable with external linkage
+   and accesses such a variable of another translation unit through it.  It
+   does so with the thread-local variables of Darwin and with -femulated-tls
+   alike: it does not export an init function _ZTH<name>, and with emutls
+   not the control variable of the variable either.  The ABI of Clang
+   applies to both kinds of thread-local storage.  */
+
+bool
+darwin_cxx_tls_wrapper_abi (void)
+{
+  return (darwin_tls_mode == DARWIN_TLS_NATIVE
+	  || darwin_tls_mode == DARWIN_TLS_EMULATED
+	  || darwin_tls_mode == DARWIN_TLS_OLD_TARGET);
+}
+
+/* Implement TARGET_CXX_TLS_WRAPPER_VAR.  Clang does not export such a
+   variable.  */
+
+void
+darwin_cxx_tls_wrapper_var (tree var)
+{
+  if (darwin_native_tls_decl_p (var))
+    DECL_ATTRIBUTES (var)
+      = tree_cons (get_identifier (DARWIN_TLS_WRAPPED_ATTR), NULL_TREE,
+		   DECL_ATTRIBUTES (var));
+}
+
+/* Implement TARGET_CXX_TLS_FNTYPE.  The wrapper and the init functions of
+   Clang have a convention of their own, also with -femulated-tls, which the
+   back end implements.  */
+
+tree
+darwin_cxx_tls_fntype (tree fntype)
+{
+  if (!darwin_cxx_tls_wrapper_abi ())
+    return fntype;
+  tree attrs = tree_cons (get_identifier (DARWIN_CXX_TLS_ATTR), NULL_TREE,
+			  TYPE_ATTRIBUTES (fntype));
+  return build_type_attribute_variant (fntype, attrs);
+}
+
+/* Implement TARGET_CXX_THREAD_ATEXIT_NAME.  The thread-local variables of
+   Darwin register their destructors with _tlv_atexit of libSystem.  */
+
+const char *
+darwin_cxx_thread_atexit_name (void)
+{
+  return darwin_tls_mode == DARWIN_TLS_NATIVE
+	 ? "_tlv_atexit" : "__cxa_thread_atexit";
+}
+
+/* Implement TARGET_ASM_GLOBALIZE_DECL_NAME.  */
+
+void
+darwin_globalize_decl_name (FILE *stream, tree decl)
+{
+  if (VAR_P (decl)
+      && lookup_attribute (DARWIN_TLS_WRAPPED_ATTR, DECL_ATTRIBUTES (decl)))
+    return;
+  default_globalize_decl_name (stream, decl);
+}
+
+/* Implement TARGET_INSERT_ATTRIBUTES.  Diagnose the first thread-local
+   variable of a deployment target that has no thread-local variables.  */
+
+void
+darwin_insert_attributes (tree node, tree *)
+{
+  static bool warned;
+
+  if (!VAR_P (node) || !DECL_THREAD_LOCAL_P (node))
+    return;
+
+  if (darwin_tls_mode == DARWIN_TLS_UNSUPPORTED)
+    error_at (DECL_SOURCE_LOCATION (node),
+	      "thread-local storage is not supported for the current target");
+  else if (darwin_tls_mode == DARWIN_TLS_OLD_TARGET && !warned)
+    /* A variable of a system header, such as those of <mutex>, gets no
+       warning and does not use up the one of the user's variables.  */
+    warned = warning_at (DECL_SOURCE_LOCATION (node), OPT_Wemulated_tls,
+			 "using emulated thread-local storage, as "
+			 "thread-local variables need %s %s or later",
+			 darwin_platform_info
+			 ? darwin_platform_info->os : "macos",
+			 darwin_tls_min_version ());
+}
+
 void
 darwin_override_options (void)
 {
@@ -3866,6 +4195,8 @@ darwin_override_options (void)
 		  darwin_platform_version_min);
       current_os_version = version_from_version_array (vers);
     }
+
+  darwin_choose_tls_mode ();
 
   /* Some codegen needs to account for the capabilities of the target
      linker.  */

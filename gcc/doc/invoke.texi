@@ -1045,7 +1045,7 @@ Objective-C and Objective-C++ Dialects}.
 -dependency-file  -dylib_file  -dylinker  -dylinker_install_name
 -dynamic  -dynamiclib  -exported_symbols_list
 -fapple-kext  -fapplication-extension  -fconstant-cfstrings
--fdefine-target-os-macros
+-fdefine-target-os-macros  -femulated-tls
 -ffix-and-continue
 -filelist  -findirect-data  -flat_namespace  -force_cpusubtype_ALL
 -force_flat_namespace  -framework @var{name}  -gfull  -gused
@@ -1073,7 +1073,7 @@ Objective-C and Objective-C++ Dialects}.
 -umbrella  -undefined  -unexported_symbols_list
 -weak_framework @var{name}  -weak_reference_mismatches
 -whatsloaded  -whyload
--F  -ObjC  -ObjC++  -Wnonportable-cfstrings}
+-F  -ObjC  -ObjC++  -Wemulated-tls  -Wnonportable-cfstrings}
 
 @emph{DEC Alpha Options} (@ref{DEC Alpha Options})
 @gccoptlist{-mno-fp-regs  -msoft-float
@@ -25781,6 +25781,23 @@ for the deployment target.  This is the default.  Use
 @option{-fno-define-target-os-macros} to leave these definitions to
 @code{TargetConditionals.h} in the SDK.
 
+@opindex femulated-tls
+@opindex fno-emulated-tls
+@item -femulated-tls
+@itemx -fno-emulated-tls
+Use emulated thread-local storage instead of the thread-local variables
+of Darwin, the way Clang's @option{-femulated-tls} does.  The default is
+the thread-local variables, which are ABI compatible with Clang, where the
+deployment target has them: macOS 10.7 or later, iOS and tvOS 8 or later
+(iOS 9 or later for 32-bit ARM, and for the i386 iOS Simulator 10 or
+later), watchOS 2 or later, watchOS Simulator 3 or later, and the
+platforms that Clang does not restrict.  For an older deployment target the
+compiler uses emulated thread-local storage and warns at the first
+thread-local variable (@option{-Wemulated-tls}), unless
+@option{-femulated-tls} is given.  With @option{-fno-emulated-tls} the
+thread-local variable is an error there, as in Clang.  The thread-local
+variables of Darwin are available for every architecture of the port.
+
 @opindex gused
 @item -gused
 Emit debugging information for symbols that are used.  For stabs
@@ -26056,6 +26073,13 @@ is Objective-C source code.
 @item -ObjC++
 Equivalent to @samp{-x objective-c++}; specifies that the input is
 is Objective-C++ source code.
+
+@opindex Wemulated-tls
+@opindex Wno-emulated-tls
+@item -Wno-emulated-tls
+Do not warn that thread-local storage is emulated because the deployment
+target has no thread-local variables.  The warning is enabled by default.
+It is not given with @option{-femulated-tls}.
 
 @opindex Wnonportable-cfstrings
 @opindex Wno-nonportable-cfstrings

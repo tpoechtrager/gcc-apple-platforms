@@ -92,7 +92,37 @@ The code of the port was written by an LLM. GCC does not accept such code.
   32-bit Mach-O file, for watchOS. The driver uses `-mabi=ilp32` and rejects
   `-mabi=lp64`. The default CPU is `apple-s4`, and `apple-s6` from
   `-mwatchos-version-min=26.0` on, as with Clang.
-- arm64 and arm64_32 use DWARF exceptions. `__thread` uses emulated TLS.
+- arm64 and arm64_32 use DWARF exceptions.
+- `__thread` and `thread_local` use the thread-local variables of Darwin on
+  every architecture, as Clang does (descriptors in `__thread_vars`).
+  arm64 and arm64_32 access them through `@TLVPPAGE` (the descriptor of
+  arm64_32 and of 32-bit ARM has 32-bit words). 32-bit ARM loads the
+  address of the descriptor with `machopic_load_pcrel` and calls it with
+  `tlv_small`, through a pointer in `__thread_ptr` for a variable of
+  another object. x86_64 and i386 load the pointer `x@TLVP(%rip)` or
+  `x@TLVP-L$pb(%reg)` and call through it.
+- C++ `thread_local` follows Clang's ABI: every variable with external
+  linkage has an exported wrapper `_ZTW<name>`, the variable itself is not
+  exported, other objects call the wrapper, and `_tlv_atexit` registers the
+  destructors. The wrapper and the init functions keep all registers except
+  x0, x9, x15 to x17 on arm64 (PCS `ARM_PCS_DARWIN_CXX_TLS`, selected by a
+  type attribute from `TARGET_CXX_TLS_FNTYPE`), all except r0 on 32-bit ARM
+  (`ARM_FT_DARWIN_CXX_TLS`: the prologue saves r1 to r12 and the VFP
+  registers that calls clobber, and there is no sibling call), and all
+  except rax and rdi on x86_64 (`TYPE_DARWIN_CXX_TLS`). i386 has no special
+  convention in Clang. Comdat variables (inline variables, instances of
+  variable templates and of static data members of class templates) have no
+  exported `_ZTH`, their wrappers call the local `__tls_init`, a template
+  instance always defines its wrapper, and an explicit instantiation
+  declaration calls the wrapper that another object defines.
+- The DWARF location of a native thread-local variable is as Clang's:
+  `DW_OP_const4u/8u <descriptor>`, `DW_OP_form_tls_address`, at every DWARF
+  version (`darwin_output_dwarf_dtprel`, `TARGET_ASM_DWARF_FORM_TLS_ADDRESS`).
+  A variable of emutls has none, as in Clang.
+- Clang has the thread-local variables for iOS from 8.0, from 9.0 on 32-bit
+  ARM and from 10.0 on the i386 iOS Simulator, and for macOS from 10.7.
+  `-femulated-tls` asks for emutls, and a deployment target that is too
+  old gets it with a warning.
 - On every Apple arm64 target, constructors and destructors return `this`,
   `new[]` uses the ARM array cookie, and the Advanced SIMD types are mangled
   like structs (`__simd64_int8_t`), as Clang does. These changes broke the ABI

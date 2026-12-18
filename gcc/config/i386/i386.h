@@ -2857,6 +2857,10 @@ enum call_saved_registers_type
   /* The current function is a function specified with the
      "preserve_none" attribute.  */
   TYPE_PRESERVE_NONE,
+  /* The current function is the wrapper or an init function of a C++
+     thread_local variable on Darwin.  It keeps all general registers
+     except rax and rdi.  */
+  TYPE_DARWIN_CXX_TLS
 };
 
 enum queued_insn_type

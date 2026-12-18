@@ -29,6 +29,14 @@ if ![info exists TEST_ALWAYS_FLAGS] {
 }
 set TEST_ALWAYS_FLAGS "-fdiagnostics-plain-output $TEST_ALWAYS_FLAGS"
 
+# A Darwin deployment target without native thread-local variables emulates
+# them and warns (-Wemulated-tls) at the first one.  That warning would be an
+# excess error of every test that uses __thread; the tests of the warning
+# itself enable it with -Wemulated-tls.
+if { [istarget *-*-darwin*] } {
+    set TEST_ALWAYS_FLAGS "-Wno-emulated-tls $TEST_ALWAYS_FLAGS"
+}
+
 proc prune_gcc_output { text } {
     global srcdir
 
