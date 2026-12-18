@@ -58,6 +58,7 @@ bool isHarmlessCmd(uint32_t c) {
     case LC_SYMTAB:
     case LC_DYSYMTAB:
     case LC_UUID:
+    case LC_VERSION_MIN_MACOSX:
     case LC_VERSION_MIN_IPHONEOS:
     case LC_VERSION_MIN_WATCHOS:
     case LC_FUNCTION_STARTS:
