@@ -114,14 +114,16 @@ fi
 if [ $A64 = 0 ]; then # the C++ runtime is for the 32-bit ARM programs only
   par clang $CL -ffreestanding -c "$B/src/macho-runtime/cxx/cxx.c" -o "$O/obj/cxx.o"
 fi
+par clang $CL -ffreestanding -c "$B/src/macho-runtime/tls/tlv.c" -o "$O/obj/tlv.o"
 if [ $A64 = 1 ]; then
-  par clang $CL -ffreestanding -c "$B/src/macho-runtime/tls/tlv.c" -o "$O/obj/tlv.o"
   par clang $CL -w -ffreestanding -fno-builtin -c "$B/src/macho-runtime/cxx/cxx-libc64.c" -o "$O/obj/cxx-libc64.o"
   if [ $X64 = 1 ]; then
     par clang $CF -c "$B/src/macho-runtime/tls/tlv-x86_64.S" -o "$O/obj/tlv-asm.o"
   else
     par clang $CF -c "$B/src/macho-runtime/tls/tlv-arm64.S" -o "$O/obj/tlv-asm.o"
   fi
+else
+  par clang $CF -c "$B/src/macho-runtime/tls/tlv-arm32.S" -o "$O/obj/tlv-asm.o"
 fi
 par clang $CL -ffreestanding -c "$B/src/macho-runtime/crt/mod-init.c" -o "$O/obj/mod-init.o"
 par clang $CL -ffreestanding -c "$B/src/macho-runtime/dyld/dyld-images.c" -o "$O/obj/dyld-images.o"

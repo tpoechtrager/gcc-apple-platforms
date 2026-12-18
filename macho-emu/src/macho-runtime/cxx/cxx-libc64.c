@@ -21,8 +21,13 @@ void* __dso_handle;
 
 #include "cxa-atexit.h"
 
+extern void _tlv_atexit(void (*)(void*), void*);
+
+/* As libSystem does it: the destructor runs when the thread ends. */
 int __cxa_thread_atexit(void (*f)(void*), void* arg, void* dso) {
-  return __cxa_atexit(f, arg, dso);
+  (void)dso;
+  _tlv_atexit(f, arg);
+  return 0;
 }
 
 extern void* emu_aligned(size_t, size_t);

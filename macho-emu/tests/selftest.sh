@@ -101,6 +101,16 @@ unaligned+align a64-unaligned 0 -- --check-align
 sp+align a64-sp 0 -- --check-align
 '
 fi
+if [ $EMU_ARCH = arm64 ]; then
+  TABLE="$TABLE
+tlv a64-tlv 0"
+fi
+case $EMU_ARCH in armv6 | armv7 | armv7s | armv7k)
+  # The thread-local variables of Darwin on 32-bit ARM: ld64 needs iOS 9 (watchOS 2) for them.
+  TABLE="$TABLE
+tlv a64-tlv 0"
+  if [ $EMU_ARCH = armv7k ]; then TLV_TARGET=armv7k-apple-watchos2.0 TLV_MIN=2.0; else TLV_TARGET=$EMU_ARCH-apple-ios9.0 TLV_MIN=9.0; fi;;
+esac
 if [ $EMU_ARCH = arm64_32 ]; then
   # ILP32 on AArch64: the checks that only apply to 4 byte pointers.
   TABLE="$TABLE
@@ -183,8 +193,9 @@ check() { # id mode
   want=${line#$id $name }; opts=
   if [[ $want == *" -- "* ]]; then opts=${want#* -- }; want=${want%% -- *}; fi
   local cflags=; [ "$name" = unwind ] && cflags=-fexceptions
-  "$CLANG_REF" -O2 $modeflags $cflags -c "$src" -o "$OUT/$id$mode.o" 2> "$OUT/$id$mode.cc.log" \
-    && "$LINK_STATIC" -o "$OUT/$id$mode" "$OUT/$id$mode.o" 2> "$OUT/$id$mode.ld.log"
+  local tenv=(env); [ "$id" = tlv ] && [ -n "$TLV_TARGET" ] && tenv=(env EMU_TARGET=$TLV_TARGET EMU_VERSION_MIN=$TLV_MIN)
+  "${tenv[@]}" "$CLANG_REF" -O2 $modeflags $cflags -c "$src" -o "$OUT/$id$mode.o" 2> "$OUT/$id$mode.cc.log" \
+    && "${tenv[@]}" "$LINK_STATIC" -o "$OUT/$id$mode" "$OUT/$id$mode.o" 2> "$OUT/$id$mode.ld.log"
   if [ ! -x "$OUT/$id$mode" ]; then echo "FAIL $id $mode: does not build"; fail=$((fail+1)); return; fi
   "$EMU_RUN" $NATIVE_OPT $opts "$OUT/$id$mode" arg1 > "$OUT/$id$mode.out" 2> "$OUT/$id$mode.err"
   local rc=$? ok=0 w

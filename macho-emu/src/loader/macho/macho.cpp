@@ -511,10 +511,12 @@ std::vector<SegInfo> machoSegments(const Bytes& d) {
         if (a32) {
           sec.addr = get<uint32_t>(d, sp + 32);
           sec.size = get<uint32_t>(d, sp + 36);
+          sec.align = get<uint32_t>(d, sp + 44);
           sec.type = get<uint32_t>(d, sp + 56) & 0xff;
         } else {
           sec.addr = get<uint64_t>(d, sp + 32);
           sec.size = get<uint64_t>(d, sp + 40);
+          sec.align = get<uint32_t>(d, sp + 52);
           sec.type = get<uint32_t>(d, sp + 64) & 0xff;
         }
 
@@ -582,7 +584,7 @@ SymMap machoSymbols32(const Bytes& d, bool thumb) {
 
 bool tlsRange(const Bytes& d, TlsRange& r) {
   bool have_lo = false, have_vars = false, have_init = false;
-  uint64_t lo = 0, hi = 0, init = 0, vlo = 0, vhi = 0;
+  uint64_t lo = 0, hi = 0, init = 0, vlo = 0, vhi = 0, align = 1;
 
   for (auto& seg : machoSegments(d)) {
     for (auto& s : seg.secs) {
@@ -596,6 +598,10 @@ bool tlsRange(const Bytes& d, TlsRange& r) {
         }
 
         have_lo = true;
+        if (s.align < 32 && ((uint64_t)1 << s.align) > align) {
+          align = (uint64_t)1 << s.align;
+        }
+
         if (s.type == S_THREAD_LOCAL_REGULAR) {
           init += s.size;
           have_init = true;
@@ -613,7 +619,7 @@ bool tlsRange(const Bytes& d, TlsRange& r) {
     return false;
   }
 
-  r = TlsRange{vlo, vhi, lo, init, hi - lo};
+  r = TlsRange{vlo, vhi, lo, init, hi - lo, align};
   return true;
 }
 

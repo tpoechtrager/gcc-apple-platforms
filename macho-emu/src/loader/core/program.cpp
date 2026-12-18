@@ -71,9 +71,15 @@ uint64_t Machine::prepareProgram(const Bytes& d, const CpuModel& model) {
       if (!ai->x86) {
         installProcessStubs(syms);
       }
-    } else if (contains(d, "_fork", 6) || contains(d, "_emu_thread_current", 19)) {
-      // 32-bit static images: the stubs of the ARM32 port; the thread symbols
+    } else if (contains(d, "_fork", 6) || contains(d, "_emu_thread_current", 19) ||
+               contains(d, "_emu_tls_info", 14)) {
+      // 32-bit static images: the stubs of the ARM32 port; the thread symbols; the thread-local
+      // variables
       syms = machoSymbols32(d);
+
+      if (contains(d, "_emu_tls_info", 14)) {
+        setTls(m, d, syms);
+      }
 
       if (contains(d, "_fork", 6)) {
         installProcessStubs(syms);

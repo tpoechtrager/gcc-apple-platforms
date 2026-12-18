@@ -63,6 +63,7 @@ struct Section {
   std::string name;
   uint64_t addr, size;
   int type;
+  int align; // log2
 };
 
 struct SegInfo {
@@ -72,7 +73,7 @@ struct SegInfo {
 };
 
 struct TlsRange {
-  uint64_t vars_lo, vars_hi, lo, init, total;
+  uint64_t vars_lo, vars_hi, lo, init, total, align;
 };
 
 // The bytes of the image of PATH. A fat file gives its x86_64 slice if X86 is set, its arm64 slice

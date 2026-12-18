@@ -84,7 +84,7 @@ bool setTls(Memory& mem, const Bytes& d, const SymMap& syms, int idx, uint64_t s
   auto it = syms.find("_emu_tls_info");
   if (it != syms.end()) {
     int w = get<uint32_t>(d, 0) == MH_MAGIC ? 4 : 8; // runtime words: pointer size
-    uint64_t v[6] = {r.vars_lo + slide, r.vars_hi + slide, r.lo + slide, r.init, r.total, 0};
+    uint64_t v[6] = {r.vars_lo + slide, r.vars_hi + slide, r.lo + slide, r.init, r.total, r.align};
     Bytes b;
     packWords(b, v, 6, w);
     mem.mustWrite(it->second + 6ull * w * idx, b.data(), b.size());

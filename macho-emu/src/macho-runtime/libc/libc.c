@@ -32,6 +32,8 @@ static inline int __isctype(int c, unsigned long f) {
 #endif
 
 extern void __armv7run_exit(int) __attribute__((noreturn));
+/* The destructors of the thread-local variables of the main thread run first (pthread-stubs.c). */
+extern void emu_tlv_run_dtors(void);
 extern void __armv7run_abort(void) __attribute__((noreturn));
 
 /* Header before each block, 16 bytes on all targets.  size is the usable
@@ -431,6 +433,7 @@ int atexit(void (*f)(void)) {
 }
 
 void exit(int status) {
+  emu_tlv_run_dtors();
   while (atexit_n)
     atexit_fn[--atexit_n]();
   _exit(status);

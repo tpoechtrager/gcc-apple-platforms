@@ -148,8 +148,10 @@ int pthread_attr_setguardsize(void* a, size_t s) {
   return 0;
 }
 
-/* The thread-local blocks of the thread (macho-runtime/tls/tlv.c has the real one). */
+/* The thread-local blocks of the thread, and what _tlv_atexit has registered for it
+   (macho-runtime/tls/tlv.c has the real ones). */
 __attribute__((weak)) void emu_tls_free(void) {}
+__attribute__((weak)) void emu_tlv_run_dtors(void) {}
 
 static void thread_main(void* (*fn)(void*), void* arg) {
   extern void pthread_exit(void*) __attribute__((noreturn));
@@ -200,6 +202,7 @@ void pthread_exit(void* r) {
       break;
   }
 
+  emu_tlv_run_dtors();
   emu_tls_free();
   T[id].result = r;
   T[id].state = T[id].detached ? 0 : 2;

@@ -1,27 +1,60 @@
 
-/* Thread-local variables of arm64 programs: one thread, so one block for each image (the program, and
+/* Thread-local variables of arm64, x86_64 and 32-bit ARM programs: one thread, so one block for each image (the program, and
    the C library image when it has some). The loader writes the range of the descriptors
    (__thread_vars) and of the template (__thread_data followed by __thread_bss) of each image into
    emu_tls_info before the program starts: descriptors start, descriptors end, template start, bytes
-   with initial values, bytes in total, block (set here). */
+   with initial values, bytes in total, alignment of the block. */
 #include <stddef.h>
 #include <string.h>
 
-/* One word of the tables the loader writes: 8 bytes, or 4 bytes for arm64_32 (ILP32). */
-#ifdef __ILP32__
+/* One word of the tables the loader writes: 8 bytes, or 4 bytes for arm64_32 (ILP32) and 32-bit ARM. */
+#if defined(__ILP32__) || defined(__arm__)
 typedef unsigned long emu_word;
 #else
 typedef unsigned long long emu_word;
 #endif
 
 extern void* calloc(size_t, size_t);
+extern void* malloc(size_t);
 extern void free(void*);
-extern unsigned long emu_thread_current; /* macho-runtime/libc/pthread-stubs.c */
+extern void* emu_aligned(size_t, size_t); /* macho-runtime/libc/libc.c */
+extern unsigned long emu_thread_current;  /* macho-runtime/libc/pthread-stubs.c */
 
 emu_word emu_tls_info[256][6];
 
 /* The block of each thread (thread 1 is the main thread) and image. */
 static void* blocks[65][256];
+
+/* The functions that _tlv_atexit has registered, of each thread, the last one first. */
+struct tlv_dtor {
+  void (*func)(void*);
+  void* arg;
+  struct tlv_dtor* next;
+};
+static struct tlv_dtor* dtors[65];
+
+/* Like dyld: call FUNC(ARG) when the current thread ends. For the main thread, that is at exit. */
+void _tlv_atexit(void (*func)(void*), void* arg) {
+  struct tlv_dtor* d = malloc(sizeof *d);
+
+  if (!d)
+    return;
+  d->func = func;
+  d->arg = arg;
+  d->next = dtors[emu_thread_current];
+  dtors[emu_thread_current] = d;
+}
+
+/* The current thread ends: call what _tlv_atexit has registered. A function may register more. */
+void emu_tlv_run_dtors(void) {
+  struct tlv_dtor* d;
+
+  while ((d = dtors[emu_thread_current])) {
+    dtors[emu_thread_current] = d->next;
+    d->func(d->arg);
+    free(d);
+  }
+}
 
 /* A thread ends: free its blocks. */
 void emu_tls_free(void) {
@@ -40,7 +73,13 @@ void* emu_tls_get(emu_word* desc) {
       void** b = &blocks[emu_thread_current][i];
 
       if (!*b) {
-        *b = calloc(1, r[4] ? r[4] : 16);
+        size_t size = r[4] ? r[4] : 16;
+
+        /* The variables have the alignment of their sections. */
+        *b = r[5] > 16 ? emu_aligned(r[5], size) : malloc(size);
+        if (!*b)
+          return 0;
+        memset(*b, 0, size);
         if (r[3])
           memcpy(*b, (void*)r[2], r[3]);
       }
