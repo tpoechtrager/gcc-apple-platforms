@@ -192,6 +192,9 @@ fi
 if [ -n "$NATIVE_OPT" ] && [ $EMU_ARCH != x86_64 ]; then
   TABLE=$(echo "$TABLE" | sed -E 's/^((nullwrite|jump0|writetext) [^ ]+) [0-9]+/\1 112/; s/ 116~0/ 112 0/; s/ 116( |$)/ 112\1/')
 fi
+# highfetch needs a processor that ignores the upper half of a branch target, as the ones of arm64_32 do. An aarch64
+# Linux host branches to the full 64-bit address and faults.
+[ -n "$NATIVE_OPT" ] && [ $EMU_ARCH = arm64_32 ] && TABLE=$(echo "$TABLE" | grep -v '^highfetch ')
 # Natively the timer ends the turns of the threads: shorter turns and more work than under Unicorn.
 if [ -n "$NATIVE_OPT" ]; then
   TABLE=$(echo "$TABLE" | sed -E 's/^(thr-preempt thr-preempt 0 -- --timeout 60) .*/\1 --env ROUNDS=20000 --slice-us 100/; s/^(thr-many thr-many 0 -- --timeout 60)$/\1 --env ROUNDS=2000 --slice-us 200/')

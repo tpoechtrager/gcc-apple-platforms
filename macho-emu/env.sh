@@ -27,6 +27,9 @@ else EMU_OS=ios; EMU_LD_MIN=-ios_version_min; SDKP=iPhoneOS; fi
 # (default ios). EMU_LD_MIN is then "-platform_version <ld64 name>" and EMU_LD_SDK the SDK version
 # that follows the minimum version. watchOS is also the platform of armv7k.
 EMU_LD_SDK=; EMU_TSUF=; LDP=; EMU_CPU=
+# arm64_32 defaults to apple-s4 (ARMv8.3, with the LSE atomics such as casal): the C library and the self tests must
+# also run with --native on an ARMv8.0 host.
+[ "$EMU_ARCH" = arm64_32 ] && EMU_CPU=-mcpu=generic
 # x86_64 exists for the simulators, Mac Catalyst and macOS only: its default is ios-sim.
 if [ "$EMU_ARCH" = x86_64 ]; then EMU_PLATFORM=${EMU_PLATFORM:-ios-sim}; else EMU_PLATFORM=${EMU_PLATFORM:-ios}; fi
 case $EMU_ARCH in x86_64) case $EMU_PLATFORM in ios-sim|tvos-sim|watchos-sim|xros-sim|macabi|macos) ;;
