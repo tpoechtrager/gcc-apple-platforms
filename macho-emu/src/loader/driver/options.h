@@ -15,6 +15,7 @@ struct Options {
   int stackMb = 4;
   std::vector<std::string> libDir;
   int slice = 20000; // threads: instructions after which the next thread runs
+  int sliceUs = 1000; // --native: microseconds after which the next thread runs
   bool trace = false;
   std::string traceFile; // --trace=FILE: the log goes to this file instead of stderr
   bool native = false;

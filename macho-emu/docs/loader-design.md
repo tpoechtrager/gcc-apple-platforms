@@ -53,7 +53,11 @@ guest addresses without knowing which backend owns the mapping.
 - `cpu/native/native.cpp` exchanges registers and mapping requests with the Linux helper. Each  
   request contains four words. Map requests also pass a descriptor via `SCM_RIGHTS`. For a  
   private file mapping the protection occupies the low byte of the fourth word and the page  
-  offset occupies the remaining bits.
+  offset occupies the remaining bits. Three more requests save a thread's context into a helper  
+  slot, load it from a slot and set the time slice. The helper saves what the register block lacks  
+  (other registers, flags, FP and SIMD state) from the signal context. Its timer signal reports the  
+  end of a slice like a system call, with the kind of the message after the registers. The loader's  
+  `contextSave` and `contextRestore` copy the register block and name the slot.
 - `cpu/native/memory.cpp` keeps writable pages in shared memfds. Read-only file pages can stay  
   privately mapped in both processes until the loader writes to them or grants write access.  
   `promote` then copies those pages to shared memory so both processes see the change.
@@ -70,7 +74,7 @@ With `--trace`, the dispatcher sends each call through `syscalls/trace.cpp`, whi
 with the guest thread, the call name, its arguments and the result. It has its own table of the
 return conventions, so a new call needs a row there. Without `--trace` the cost is one branch.
 
-`core/scheduler.cpp` saves and restores Unicorn contexts. A thread in the runtime's  
+`core/scheduler.cpp` saves and restores the contexts of the CPU backend. A thread in the runtime's  
 `__emulibc` section can finish a non-reentrant operation before another thread runs. When no  
 thread is runnable, the scheduler advances virtual time to the earliest deadline or reports  
 deadlock if there is none.
@@ -78,4 +82,5 @@ deadlock if there is none.
 On ARM32 the low bit of `R_PC` selects Thumb mode. Write the PC before the CPSR because Unicorn  
 resets Thumb state on a PC write. On ARM a context switch also clears the exclusive monitor.  
 The scheduler runs a short CLREX stub so a store-exclusive cannot succeed using a reservation  
-from before the switch. Native execution has no context switching.
+from before the switch. Native execution needs no stub: the return from the signal clears the  
+monitor. On ARM32 the helper also keeps the Thumb bit in bit 0 of the PC it reports.

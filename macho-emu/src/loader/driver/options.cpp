@@ -4,12 +4,12 @@
 #include <cstring>
 
 static const char* const VALUE_OPTS[] = {"--cpu",      "--timeout", "--max-insns", "--env",
-                                         "--stack-mb", "--lib-dir", "--slice",  "--arch"};
+                                         "--stack-mb", "--lib-dir", "--slice",  "--slice-us", "--arch"};
 
 static const char* USAGE =
     "usage: emu-run [-h] [--arch ARCH] [--cpu CPU] [--timeout TIMEOUT] [--max-insns MAX_INSNS] [--env ENV] "
     "[--check-align]\n"
-    "                   [--stack-mb STACK_MB] [--lib-dir DIR] [--slice N] [--trace[=FILE]] [--unicorn | --native]\n"
+    "                   [--stack-mb STACK_MB] [--lib-dir DIR] [--slice N] [--slice-us US] [--trace[=FILE]] [--unicorn | --native]\n"
     "                   program ...\n";
 
 [[noreturn]] static void usageError(const std::string& msg) {
@@ -125,6 +125,8 @@ Options parseOptions(int argc, char** argv) {
       o.libDir.push_back(val);
     } else if (a == "--slice") {
       o.slice = (int)toInt(a, val);
+    } else if (a == "--slice-us") {
+      o.sliceUs = (int)toInt(a, val);
     } else if (a == "--check-align") {
       o.checkAlign = true;
     } else if (a == "--trace") {

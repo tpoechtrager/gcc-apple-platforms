@@ -128,13 +128,19 @@ void NativeCpu::stop() {
   stopped = true;
 }
 
-bool NativeCpu::run(uint64_t start, uint64_t, uint64_t timeout_us, uint64_t, Fault&) {
+bool NativeCpu::run(uint64_t start, uint64_t, uint64_t timeout_us, uint64_t count, Fault&) {
   // Instruction counts do not exist natively; the time limit does.
   double deadline = timeout_us ? nowS() + timeout_us * 1e-6 : 0;
   stopped = false;
+  started = true;
 
   if (pid == -1) {
     launch();
+  }
+
+  if (count != sliceUs) {
+    sliceUs = count;
+    ops.push_back({SetSlice, count, 0, 0, -1, false});
   }
 
   regs[slots->pc] = start & wmask;
@@ -143,10 +149,16 @@ bool NativeCpu::run(uint64_t start, uint64_t, uint64_t timeout_us, uint64_t, Fau
     sendBlock();
 
     for (;;) {
-      if (!recvBlock(deadline)) {
+      uint64_t kind;
+
+      if (!recvBlock(deadline, kind)) {
         killHelper();
         return true;
       } // time limit: the caller reports it
+
+      if (kind == TrapSliceEnd) {
+        return true; // the scheduler decides which thread goes on
+      }
 
       if (x86) {
         handler->syscallInsn(); // the trapped `syscall` instruction
@@ -155,8 +167,7 @@ bool NativeCpu::run(uint64_t start, uint64_t, uint64_t timeout_us, uint64_t, Fau
       }
 
       if (stopped) {
-        killHelper();
-        return true;
+        return true; // the helper waits for the next block; the destructor ends it
       }
 
       sendBlock();
@@ -165,6 +176,50 @@ bool NativeCpu::run(uint64_t start, uint64_t, uint64_t timeout_us, uint64_t, Fau
     killHelper();
     throw;
   }
+}
+
+Cpu::Context NativeCpu::contextSave() {
+  Ctx* c = new Ctx{regs, 0};
+
+  if (!started) {
+    return c; // the start state: slot 0 of the helper, which it takes before the program starts
+  }
+
+  size_t s = 1;
+
+  while (s < slotUsed.size() && slotUsed[s]) {
+    s++;
+  }
+
+  if (s >= 80) { // NSLOTS in native-runner/helper.c
+    delete c;
+    throw Fail(EXIT_INTERNAL, "too many thread contexts");
+  }
+
+  if (s >= slotUsed.size()) {
+    slotUsed.resize(s + 1);
+  }
+
+  slotUsed[s] = true;
+  c->slot = (int)s;
+  ops.push_back({CtxSave, s, 0, 0, -1, false});
+  return c;
+}
+
+void NativeCpu::contextRestore(Context ctx) {
+  Ctx* c = static_cast<Ctx*>(ctx);
+  regs = c->regs;
+  ops.push_back({CtxRestore, (uint64_t)c->slot, 0, 0, -1, false});
+}
+
+void NativeCpu::contextFree(Context ctx) {
+  Ctx* c = static_cast<Ctx*>(ctx);
+
+  if (c->slot > 0) {
+    slotUsed[c->slot] = false;
+  }
+
+  delete c;
 }
 
 int NativeCpu::slotOf(Reg r) const {
@@ -321,7 +376,7 @@ void NativeCpu::sendBlock() {
   (void)total;
 }
 
-bool NativeCpu::recvBlock(double deadline) {
+bool NativeCpu::recvBlock(double deadline, uint64_t& kind) {
   const size_t rb = (size_t)slots->nregs * slots->wsize;
   std::vector<uint8_t> buf(rb + 8);
 
@@ -354,9 +409,11 @@ bool NativeCpu::recvBlock(double deadline) {
       continue;
     }
 
-    if (n != (ssize_t)rb) {
+    if (n != (ssize_t)rb + 8) {
       helperEnded();
     }
+
+    memcpy(&kind, &buf[rb], 8);
 
     for (int s = 0; s < slots->nregs; s++) {
       if (slots->wsize == 8) {

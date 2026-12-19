@@ -17,7 +17,19 @@ struct Slots { // slots of the register block per role
 
 // Each operation occupies four words in the message read by native-runner/helper.c.
 // MapShared and MapPrivate also consume one descriptor in the ancillary data.
-enum MappingOp : uint64_t { MapShared = 0, Protect = 1, Unmap = 2, MapPrivate = 3 };
+// CtxSave and CtxRestore (address = slot) and SetSlice (address = microseconds) take no descriptor.
+enum MappingOp : uint64_t {
+  MapShared = 0,
+  Protect = 1,
+  Unmap = 2,
+  MapPrivate = 3,
+  CtxSave = 4,
+  CtxRestore = 5,
+  SetSlice = 6
+};
+
+// The kind of a message of the helper after the register block.
+enum TrapKind : uint64_t { TrapSyscall = 0, TrapSliceEnd = 1 };
 
 class NativeCpu : public Cpu {
 public:
@@ -55,7 +67,17 @@ public:
 
   void stop() override;
 
-  bool run(uint64_t start, uint64_t, uint64_t timeout_us, uint64_t, Fault&) override;
+  // COUNT is the time slice in microseconds for the threads (0: no preemption); run() returns
+  // when it ends, like Unicorn when it has executed COUNT instructions.
+  bool run(uint64_t start, uint64_t, uint64_t timeout_us, uint64_t count, Fault&) override;
+
+  // A thread's context: the register block (here) and the rest of the registers, the flags and
+  // the FP and SIMD registers, which the helper keeps in a slot.
+  Context contextSave() override;
+
+  void contextRestore(Context c) override;
+
+  void contextFree(Context c) override;
 
 private:
 #ifdef __linux__
@@ -92,9 +114,17 @@ private:
   int sock = -1;
   pid_t pid = -1;
   bool stopped = false;
+  bool started = false;
+  uint64_t sliceUs = 0;
+  std::vector<bool> slotUsed; // contexts of the helper; slot 0 holds the start state of the program
   int status = 0;
 
   int slotOf(Reg r) const;
+
+  struct Ctx {
+    std::vector<uint64_t> regs;
+    int slot;
+  };
 
   static void flush(uint8_t* p, size_t n) {
 #if defined(__x86_64__)
@@ -124,8 +154,9 @@ private:
   // The pending mapping changes, then the registers: the helper continues the program.
   void sendBlock();
 
-  // False when the deadline passed. Throws Fail when the helper ended.
-  bool recvBlock(double deadline);
+  // False when the deadline passed. Throws Fail when the helper ended. KIND is how the program
+  // stopped.
+  bool recvBlock(double deadline, uint64_t& kind);
 
   [[noreturn]] void helperEnded();
   void killHelper();

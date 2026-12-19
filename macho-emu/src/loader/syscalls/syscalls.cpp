@@ -26,14 +26,6 @@ void Syscalls::dispatchCall() {
   const uint64_t r2 = machine.reg(R_A2);
 
   if (Scheduler::isThreadCall(num)) {
-    // --native has one thread: the host CPU state cannot be saved and restored.
-    if (machine.options().native &&
-        (num == guest::Call::ThreadCreate || num == guest::Call::ThreadBlock ||
-         num == guest::Call::ThreadExit)) {
-      throw Fail(EXIT_BAD_SYSCALL,
-                 "threads are not supported with --native (pthread_create), " + machine.where());
-    }
-
     machine.sched.syscall(num, r0, r1);
     return;
   }

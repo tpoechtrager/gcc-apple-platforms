@@ -164,6 +164,8 @@ thr-tls thr-tls 0 -- --timeout 60
 thr-key-dtor thr-key-dtor 0 -- --timeout 60
 tlv-dtor-order tlv-dtor-order 0 -- --timeout 60
 thr-fp thr-fp 0 -- --timeout 60
+thr-preempt thr-preempt 0 -- --timeout 60 --env ROUNDS=400 --slice 1500
+thr-many thr-many 0 -- --timeout 60
 thr-deadlock thr-deadlock 122 -- --timeout 60
 thr-sleep thr-sleep 0 -- --timeout 60"
 # EMU_HOSTTESTS=1 adds the checks of the host interface (file information, errno values, process creation). They
@@ -183,8 +185,10 @@ fi
 if [ -n "$NATIVE_OPT" ] && [ $EMU_ARCH != x86_64 ]; then
   TABLE=$(echo "$TABLE" | sed -E 's/^((nullwrite|jump0|writetext) [^ ]+) [0-9]+/\1 112/; s/ 116~0/ 112 0/; s/ 116( |$)/ 112\1/')
 fi
-# --native has no threads
-[ -n "$NATIVE_OPT" ] && TABLE=$(echo "$TABLE" | grep -v -e '^thr-' -e '^tlv-dtor-order ')
+# Natively the timer ends the turns of the threads: shorter turns and more work than under Unicorn.
+if [ -n "$NATIVE_OPT" ]; then
+  TABLE=$(echo "$TABLE" | sed -E 's/^(thr-preempt thr-preempt 0 -- --timeout 60) .*/\1 --env ROUNDS=20000 --slice-us 100/; s/^(thr-many thr-many 0 -- --timeout 60)$/\1 --env ROUNDS=2000 --slice-us 200/')
+fi
 fail=0; n=0
 MODES='-marm -mthumb'; [ $EMU_ARCH = armv6 ] && MODES=-marm
 [ $EMU_ARCH = arm64 ] || [ $EMU_ARCH = arm64_32 ] || [ $EMU_ARCH = x86_64 ] && MODES=none

@@ -68,10 +68,15 @@ int Machine::execute(uint64_t entry) {
     uint64_t count = 0;
 
     if (sched.multi()) {
-      count = extend ? 200 : (uint64_t)a.slice;
+      // The native runner reads COUNT as a time slice in microseconds.
+      if (a.native) {
+        count = extend ? std::max(a.sliceUs / 10, 50) : a.sliceUs;
+      } else {
+        count = extend ? 200 : (uint64_t)a.slice;
+      }
     }
 
-    if (a.maxInsns) {
+    if (a.maxInsns && !a.native) {
       if (used >= a.maxInsns) {
         throw limit();
       }

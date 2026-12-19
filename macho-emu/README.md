@@ -50,7 +50,7 @@ programs with your privileges. This applies in both modes.
  │ library; virtual clock, exit      │   │ into SIGSYS, the handler sends    │
  │ 122 on deadlock                   │   │ the registers to the loader       │
  │                                   │   │                                   │
- │                                   │   │ no threads                        │
+ │                                   │   │ threads: timer slice (--slice-us) │
  └─────────────────┬─────────────────┘   └─────────────────┬─────────────────┘
                    │ svc, syscall                          │ SIGSYS
                    └───────────────────┬───────────────────┘
@@ -274,6 +274,7 @@ Put loader options before the executable. Everything after it goes into the prog
 | `--cpu NAME` | Override the [default CPU](#pick-an-sdk). Other models include `a9`, `a53`, `a57`, `a72`, `nehalem`, `skylake` and `qemu64`. |
 | `--check-align` | Check alignment on 32-bit ARM for instructions such as `ldrd`, `stm` and `vldm`. This slows execution considerably. |
 | `--slice N` | Give each runnable thread N instructions per turn (default 20000). |
+| `--slice-us US` | With `--native`, give each runnable thread US microseconds per turn (default 1000). |
 | `--unicorn` | Emulate the CPU with Unicorn (default). |
 | `--native` | Run on the host CPU (Linux only). |
 
@@ -305,6 +306,13 @@ Try a smaller `--slice` to change how threads interleave. The scheduler avoids s
 inside the C library. Tests that depend on two cores executing simultaneously won't reproduce  
 that behaviour here.
 
+With `--native`, the threads also take turns on one CPU. A timer ends each turn instead of an  
+instruction count, so the threads interleave differently than under Unicorn. Use `--slice-us` to  
+set the length of a turn. A thread that blocks or yields gives up the rest of its turn. The helper  
+keeps the registers, the flags and the FP and SIMD registers of each thread that does not run.  
+The other rules of the scheduler apply as under Unicorn: no switch inside the C library, the  
+virtual clock and exit 122.
+
 ### Native mode
 
 `./emu-run-native ./program` is shorthand for `./emu-run --native ./program`.  
@@ -320,8 +328,9 @@ A helper process maps the program into memory shared with the loader. When the p
 a system call, seccomp traps it and the helper passes the registers to the loader. Both modes  
 use the same system call handlers and C library.
 
-Native mode only runs single-threaded programs. It ignores `--max-insns` and `--check-align`.  
-Use `--timeout` to stop a runaway test. The host CPU determines which instructions work.  
+Native mode runs [threads](#threads), up to 64 as under Unicorn. It ignores `--max-insns` and  
+`--check-align`. Use `--timeout` to stop a runaway test. The host CPU determines which  
+instructions work.  
 `SIGILL` gives 111, `SIGSEGV` and `SIGBUS` give 112, and `SIGFPE` and `SIGTRAP` give 121.  
 For a memory fault, rerun under Unicorn to distinguish a bad read from a write or fetch.
 

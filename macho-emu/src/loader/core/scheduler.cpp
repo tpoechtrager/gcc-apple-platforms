@@ -43,11 +43,9 @@ void Scheduler::setup(const SymMap& tsyms, const Bytes& lib_img) {
     }
   }
 
-  if (m.args.native) {
-    return; // one thread: no context switch, no clrex page (the native runner has no contextSave)
-  }
-
-  if (!ai.x86) {
+  // The native runner needs no clrex page: it interrupts the program with a signal, and the
+  // return from it clears the exclusive monitor.
+  if (!ai.x86 && !m.args.native) {
     static const uint8_t clrex_a64[4] = {0x5f, 0x30, 0x03, 0xd5};
     static const uint8_t clrex_arm[4] = {0x1f, 0xf0, 0x7f, 0xf5};
     m.mem().mmapOrDie(CLREX_STUB, 0x4000, MEM_R | MEM_X);
@@ -183,8 +181,8 @@ Scheduler::Thread* Scheduler::pick() {
 void Scheduler::clearMonitor() {
   const ArchInfo& ai = m.arch();
 
-  if (ai.x86) {
-    return; // no exclusive monitor: lock-prefixed instructions are atomic on the one CPU
+  if (ai.x86 || m.args.native) {
+    return; // x86: no exclusive monitor; native: the return from the signal clears it
   }
 
   Cpu& c = m.cpu();
