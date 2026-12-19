@@ -108,7 +108,8 @@ fi
 case $EMU_ARCH in armv6 | armv7 | armv7s | armv7k)
   # The thread-local variables of Darwin on 32-bit ARM: ld64 needs iOS 9 (watchOS 2) for them.
   TABLE="$TABLE
-tlv a64-tlv 0"
+tlv a64-tlv 0
+thr-sjlj thr-sjlj 0 -- --timeout 60"
   if [ $EMU_ARCH = armv7k ]; then TLV_TARGET=armv7k-apple-watchos2.0 TLV_MIN=2.0; else TLV_TARGET=$EMU_ARCH-apple-ios9.0 TLV_MIN=9.0; fi;;
 esac
 if [ $EMU_ARCH = arm64_32 ]; then
@@ -160,6 +161,8 @@ thr-cas thr-cas 0 -- --timeout 60
 thr-excl thr-excl 0 -- --timeout 60
 thr-join thr-join 0 -- --timeout 60
 thr-tls thr-tls 0 -- --timeout 60
+thr-key-dtor thr-key-dtor 0 -- --timeout 60
+tlv-dtor-order tlv-dtor-order 0 -- --timeout 60
 thr-fp thr-fp 0 -- --timeout 60
 thr-deadlock thr-deadlock 122 -- --timeout 60
 thr-sleep thr-sleep 0 -- --timeout 60"
@@ -181,7 +184,7 @@ if [ -n "$NATIVE_OPT" ] && [ $EMU_ARCH != x86_64 ]; then
   TABLE=$(echo "$TABLE" | sed -E 's/^((nullwrite|jump0|writetext) [^ ]+) [0-9]+/\1 112/; s/ 116~0/ 112 0/; s/ 116( |$)/ 112\1/')
 fi
 # --native has no threads
-[ -n "$NATIVE_OPT" ] && TABLE=$(echo "$TABLE" | grep -v '^thr-')
+[ -n "$NATIVE_OPT" ] && TABLE=$(echo "$TABLE" | grep -v -e '^thr-' -e '^tlv-dtor-order ')
 fail=0; n=0
 MODES='-marm -mthumb'; [ $EMU_ARCH = armv6 ] && MODES=-marm
 [ $EMU_ARCH = arm64 ] || [ $EMU_ARCH = arm64_32 ] || [ $EMU_ARCH = x86_64 ] && MODES=none
@@ -192,7 +195,7 @@ check() { # id mode
   name=$(echo "$line" | awk '{print $2}'); src=$B/tests/selftest/$name.c
   want=${line#$id $name }; opts=
   if [[ $want == *" -- "* ]]; then opts=${want#* -- }; want=${want%% -- *}; fi
-  local cflags=; [ "$name" = unwind ] && cflags=-fexceptions
+  local cflags=; [ "$name" = unwind -o "$name" = thr-sjlj ] && cflags=-fexceptions
   local tenv=(env); [ "$id" = tlv ] && [ -n "$TLV_TARGET" ] && tenv=(env EMU_TARGET=$TLV_TARGET EMU_VERSION_MIN=$TLV_MIN)
   "${tenv[@]}" "$CLANG_REF" -O2 $modeflags $cflags -c "$src" -o "$OUT/$id$mode.o" 2> "$OUT/$id$mode.cc.log" \
     && "${tenv[@]}" "$LINK_STATIC" -o "$OUT/$id$mode" "$OUT/$id$mode.o" 2> "$OUT/$id$mode.ld.log"

@@ -39,6 +39,7 @@ struct thr {
   void* result;
   int err;             /* errno of the thread */
   void* keys[MAXKEYS]; /* pthread_getspecific values */
+  void* sjlj;          /* head of the chain of SJLJ frames (see emu_sjlj_slot) */
 };
 static struct thr T[MAXT + 1] = {[1] = {.state = 1}};
 #define CUR (&T[emu_thread_current])
@@ -47,15 +48,34 @@ int* emu_errno_ptr(void) {
   return &CUR->err;
 }
 
+/* The chain of registered SJLJ frames of the current thread. Apple keeps it in a pthread key
+   (__PTK_LIBC_DYLD_Unwind_SjLj_Key); fake/System/pthread_machdep.h maps the access to this address. */
+void** emu_sjlj_slot(void) {
+  return &CUR->sjlj;
+}
+
+/* The thread-local blocks of the thread, and what _tlv_atexit has registered for it
+   (macho-runtime/tls/tlv.c has the real ones). */
+__attribute__((weak)) void emu_tls_free(void) {}
+__attribute__((weak)) void emu_tlv_run_dtors(void) {}
+
 /* --- keys --- */
-static int key_used[MAXKEYS];
-static void (*key_dtor[MAXKEYS])(void*);
+/* Key 0 is reserved for the functions of _tlv_atexit. dyld does the same: it creates a key at process start and
+   runs the list as its destructor, so the list runs in the first round, before the keys that the program (or
+   emutls) creates later. _tlv_atexit sets the value of key 0 for the current thread. */
+#define TLV_KEY 0
+static void tlv_key_dtor(void* v) {
+  (void)v;
+  emu_tlv_run_dtors();
+}
+static int key_used[MAXKEYS] = {[TLV_KEY] = 1};
+static void (*key_dtor[MAXKEYS])(void*) = {[TLV_KEY] = tlv_key_dtor};
 typedef unsigned long key_t_;
 
 int pthread_key_create(key_t_* key, void (*dtor)(void*)) {
   int i;
 
-  for (i = 0; i < MAXKEYS; i++)
+  for (i = TLV_KEY + 1; i < MAXKEYS; i++)
     if (!key_used[i]) {
       key_used[i] = 1;
       key_dtor[i] = dtor;
@@ -69,7 +89,7 @@ int pthread_key_create(key_t_* key, void (*dtor)(void*)) {
 }
 
 int pthread_key_delete(key_t_ key) {
-  if (key >= MAXKEYS || !key_used[key])
+  if (key == TLV_KEY || key >= MAXKEYS || !key_used[key])
     return EINVAL;
   key_used[key] = 0;
   return 0;
@@ -148,11 +168,6 @@ int pthread_attr_setguardsize(void* a, size_t s) {
   return 0;
 }
 
-/* The thread-local blocks of the thread, and what _tlv_atexit has registered for it
-   (macho-runtime/tls/tlv.c has the real ones). */
-__attribute__((weak)) void emu_tls_free(void) {}
-__attribute__((weak)) void emu_tlv_run_dtors(void) {}
-
 static void thread_main(void* (*fn)(void*), void* arg) {
   extern void pthread_exit(void*) __attribute__((noreturn));
   pthread_exit(fn(arg));
@@ -174,6 +189,7 @@ int pthread_create(unsigned long* t, const void* attr, void* (*fn)(void*), void*
   T[id].result = NULL;
   T[id].err = 0;
   memset(T[id].keys, 0, sizeof T[id].keys);
+  T[id].sjlj = NULL;
   e = emu_tnew(block);
 
   if (e) {
@@ -187,22 +203,25 @@ int pthread_create(unsigned long* t, const void* attr, void* (*fn)(void*), void*
 void pthread_exit(void* r) {
   int id = emu_thread_current;
 
-  /* Destructors of the keys: up to 4 rounds, as POSIX says at least. */
+  /* Destructors of the keys: up to 4 rounds, as PTHREAD_DESTRUCTOR_ITERATIONS is 4 on Darwin.
+     As in Apple's libpthread (_pthread_tsd_cleanup_key), the value of every key is set to NULL
+     before its destructor runs, also for a key without a destructor. */
   for (int round = 0; round < 4; round++) {
     int again = 0;
 
     for (int i = 0; i < MAXKEYS; i++)
-      if (key_used[i] && key_dtor[i] && T[id].keys[i]) {
+      if (key_used[i] && T[id].keys[i]) {
         void* v = T[id].keys[i];
         T[id].keys[i] = NULL;
-        key_dtor[i](v);
-        again = 1;
+        if (key_dtor[i]) {
+          key_dtor[i](v);
+          again = 1;
+        }
       }
     if (!again)
       break;
   }
 
-  emu_tlv_run_dtors();
   emu_tls_free();
   T[id].result = r;
   T[id].state = T[id].detached ? 0 : 2;

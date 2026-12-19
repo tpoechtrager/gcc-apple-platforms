@@ -68,6 +68,8 @@ struct sink {
 #define MAXATEXIT 64
 extern struct blk *heap_bins[HEAP_NBINS], *heap_big;
 extern char *heap_cur, *heap_end;
+extern size_t heap_in_use, heap_in_use_max;  /* of the blocks in use, for malloc_zone_statistics */
+extern unsigned heap_blocks;
 extern void (*atexit_fn[MAXATEXIT])(void);
 extern int atexit_n;
 extern unsigned long rand_state;
@@ -280,6 +282,14 @@ void bcopy(const void* s, void* d, size_t n) {
    free memory in the emulator, so freed big blocks go to the heap_big
    list for reuse.  No locks: threads do not switch inside this library.  */
 
+/* What malloc_zone_statistics reports: the usable size of the blocks in use. */
+static void heap_account(size_t size) {
+  heap_blocks++;
+  heap_in_use += size;
+  if (heap_in_use > heap_in_use_max)
+    heap_in_use_max = heap_in_use;
+}
+
 /* Bin index for usable size n; *sz gets the class size.  */
 static int heap_bin(size_t n, size_t* sz) {
   size_t c = 2 * HEAP_SMALL;
@@ -305,6 +315,7 @@ void* malloc(size_t n) {
       if ((b->size & ~(size_t)BLK_FLAGS) >= n) {
         *pb = b->next;
         b->size &= ~(size_t)BLK_FREE;
+        heap_account(b->size & ~(size_t)BLK_FLAGS);
         return b + 1;
       }
     if (n > (size_t)-1 / 2)
@@ -315,6 +326,7 @@ void* malloc(size_t n) {
     if ((intptr_t)b == -1 || !b)
       return 0;
     b->size = sz - sizeof *b;
+    heap_account(b->size);
     return b + 1;
   }
 
@@ -322,6 +334,7 @@ void* malloc(size_t n) {
   if ((b = heap_bins[i])) {
     heap_bins[i] = b->next;
     b->size = sz;
+    heap_account(sz);
     return b + 1;
   }
 
@@ -337,6 +350,7 @@ void* malloc(size_t n) {
   b = (struct blk*)heap_cur;
   heap_cur += sz + sizeof *b;
   b->size = sz;
+  heap_account(sz);
   return b + 1;
 }
 
@@ -374,6 +388,8 @@ void free(void* p) {
     abort(); /* double free */
   sz = b->size;
   b->size |= BLK_FREE;
+  heap_blocks--;
+  heap_in_use -= sz;
 
   if (sz > HEAP_BIG) {
     b->next = heap_big;
@@ -384,6 +400,22 @@ void free(void* p) {
   int i = heap_bin(sz, &c);
   b->next = heap_bins[i];
   heap_bins[i] = b;
+}
+
+/* Layout of malloc_statistics_t of <malloc/malloc.h>; the zone is ignored.  The
+   emulator has no memory beyond the blocks, so size_allocated is the maximum of
+   size_in_use.  */
+struct emu_malloc_statistics {
+  unsigned blocks_in_use;
+  size_t size_in_use, max_size_in_use, size_allocated;
+};
+
+void malloc_zone_statistics(void* zone, struct emu_malloc_statistics* st) {
+  (void)zone;
+  st->blocks_in_use = heap_blocks;
+  st->size_in_use = heap_in_use;
+  st->max_size_in_use = heap_in_use_max;
+  st->size_allocated = heap_in_use_max;
 }
 
 void* calloc(size_t a, size_t b) {
@@ -1744,6 +1776,8 @@ void __libc_init(void* sp) {
 //@@data
 struct blk *heap_bins[HEAP_NBINS], *heap_big;
 char *heap_cur, *heap_end;
+size_t heap_in_use, heap_in_use_max;
+unsigned heap_blocks;
 void (*atexit_fn[MAXATEXIT])(void);
 int atexit_n;
 unsigned long rand_state = 1;

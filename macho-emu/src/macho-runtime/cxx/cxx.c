@@ -3,7 +3,6 @@
    pthread functions, for one thread. */
 #include <stddef.h>
 void* __dso_handle;
-void* __sjlj_chain;
 extern int atexit(void (*)(void));
 extern void* malloc(size_t);
 extern void abort(void);

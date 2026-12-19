@@ -19,6 +19,7 @@ extern void* malloc(size_t);
 extern void free(void*);
 extern void* emu_aligned(size_t, size_t); /* macho-runtime/libc/libc.c */
 extern unsigned long emu_thread_current;  /* macho-runtime/libc/pthread-stubs.c */
+extern int pthread_setspecific(unsigned long, const void*);
 
 emu_word emu_tls_info[256][6];
 
@@ -33,7 +34,8 @@ struct tlv_dtor {
 };
 static struct tlv_dtor* dtors[65];
 
-/* Like dyld: call FUNC(ARG) when the current thread ends. For the main thread, that is at exit. */
+/* Like dyld: call FUNC(ARG) when the current thread ends. For the main thread, that is at exit. A thread
+   runs the functions as the destructor of key 0 (see pthread-stubs.c), so the value of that key must not be NULL. */
 void _tlv_atexit(void (*func)(void*), void* arg) {
   struct tlv_dtor* d = malloc(sizeof *d);
 
@@ -43,6 +45,7 @@ void _tlv_atexit(void (*func)(void*), void* arg) {
   d->arg = arg;
   d->next = dtors[emu_thread_current];
   dtors[emu_thread_current] = d;
+  pthread_setspecific(0, d);
 }
 
 /* The current thread ends: call what _tlv_atexit has registered. A function may register more. */

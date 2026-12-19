@@ -170,11 +170,6 @@ malloc_zone_t* malloc_default_zone(void) {
   return NULL;
 }
 
-void malloc_zone_statistics(malloc_zone_t* zone, malloc_statistics_t* stats) {
-  (void)zone;
-  memset(stats, 0, sizeof *stats);
-}
-
 #if defined(__arm__)
 void* dlopen(const char* path, int flags) {
   (void)path;
