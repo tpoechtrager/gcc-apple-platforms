@@ -57,9 +57,11 @@ private:
   Scheduler sched;
   Syscalls calls;
   uint64_t heapNext = HEAP_BASE;
+  double watchdogAt = 0; // wall clock time (seconds) at which the host timer ends the process
 
   uint64_t prepareProgram(const Bytes& image, const CpuModel& model);
   int execute(uint64_t entry);
+  void armWatchdog();
   ArchKind selectArchitecture(const Bytes& image, const CpuModel& model);
   void setupArch(ArchKind k);
 

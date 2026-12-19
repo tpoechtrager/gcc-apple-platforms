@@ -256,6 +256,11 @@ void Syscalls::dispatchCall() {
 
     case guest::Call::Fork: { // fork: the host child continues with a copy of the emulator state
       pid_t pid = fork();
+
+      if (pid == 0) {
+        machine.armWatchdog();
+      }
+
       machine.setRet(pid < 0 ? -processError(errno) : pid);
       return;
     }

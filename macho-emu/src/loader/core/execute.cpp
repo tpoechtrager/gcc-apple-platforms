@@ -1,9 +1,46 @@
 #include "core/machine.h"
 #include <chrono>
+#include <csignal>
+#include <sys/time.h>
+#include <unistd.h>
 
 static double nowS() {
   using namespace std::chrono;
   return duration<double>(system_clock::now().time_since_epoch()).count();
+}
+
+// --timeout is checked between the runs of the CPU and enforced inside a run by the CPU backend. Neither
+// helps while the loader itself waits in a host call (a read from a pipe or terminal, waitpid), so
+// a host timer ends the process a little later. It only runs the signal-safe part of the report.
+static void onWatchdog(int) {
+  static const char msg[] = "emu-run: time limit reached while the loader waited in a host call\n";
+
+  ssize_t n = write(2, msg, sizeof msg - 1);
+
+  (void)n;
+  _exit(EXIT_TIMEOUT);
+}
+
+// The timer does not survive a fork: a forked guest process arms it again.
+void Machine::armWatchdog() {
+  if (watchdogAt <= 0) {
+    return;
+  }
+
+  struct sigaction sa;
+  sa.sa_handler = onWatchdog;
+  sigemptyset(&sa.sa_mask);
+  sa.sa_flags = 0;
+  sigaction(SIGALRM, &sa, nullptr);
+
+  double left = watchdogAt - nowS();
+  itimerval tv = {{0, 0}, {(time_t)left, (suseconds_t)((left - (time_t)left) * 1e6)}};
+
+  if (left <= 0) {
+    tv.it_value = {0, 1};
+  }
+
+  setitimer(ITIMER_REAL, &tv, nullptr);
 }
 
 int Machine::execute(uint64_t entry) {
@@ -14,6 +51,11 @@ int Machine::execute(uint64_t entry) {
   double t0 = nowS(), wall = a.timeout > 0 ? t0 + a.timeout : 0;
   uint64_t used = 0, start = entry;
   bool extend = false;
+
+  if (wall) {
+    watchdogAt = wall + 1.0; // the normal checks get a second to end the run first
+    armWatchdog();
+  }
 
   auto limit = [&]() {
     return Fail(EXIT_TIMEOUT, fmt("time or instruction limit reached after %.1fs, %s", nowS() - t0,

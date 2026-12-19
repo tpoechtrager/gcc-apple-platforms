@@ -264,7 +264,7 @@ Put loader options before the executable. Everything after it goes into the prog
 
 | Option | Effect |
 |---|---|
-| `--timeout S` | Stop after S seconds of wall time (default 10, 0 disables the timeout). |
+| `--timeout S` | Stop after S seconds of wall time (default 10, 0 disables the timeout). A program that waits in a host call, such as a `read` from a pipe, ends about a second later. |
 | `--max-insns N` | Stop after N instructions. Useful for reproducing a loop at the same instruction. |
 | `--env NAME=value` | Add one variable to the program's initially empty environment. Repeat for more variables. |
 | `--lib-dir DIR` | Search DIR after the paths recorded in the binary. Repeat for more directories. |

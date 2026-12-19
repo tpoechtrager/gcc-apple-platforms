@@ -227,6 +227,23 @@ done
 "$LINK_STATIC" --raw-exit -o "$OUT/print-raw" "$OUT/print${MODES%% *}.o" 2>/dev/null
 "$EMU_RUN" $NATIVE_OPT "$OUT/print-raw" arg1 | grep -q '^atexit$' && { echo "FAIL raw exit ran atexit handlers"; fail=$((fail+1)); }
 n=$((n+1))
+# --timeout ends a run that waits in a host call: hang-read reads stdin, a pipe whose writer stays open for 20
+# seconds.
+hm=${MODES%% *}; [ "$hm" = none ] && hm=
+"$CLANG_REF" -O2 $hm -c "$B/tests/selftest/hang-read.c" -o "$OUT/hang-read.o" 2> "$OUT/hang-read.cc.log" \
+  && "$LINK_STATIC" -o "$OUT/hang-read" "$OUT/hang-read.o" 2> "$OUT/hang-read.ld.log"
+n=$((n+1))
+if [ ! -x "$OUT/hang-read" ]; then echo "FAIL hang-read: does not build"; fail=$((fail+1)); else
+  rm -f "$OUT/hang.fifo"; mkfifo "$OUT/hang.fifo"
+  sleep 20 > "$OUT/hang.fifo" & slp=$!
+  t0=$SECONDS
+  "$EMU_RUN" $NATIVE_OPT --timeout 1 "$OUT/hang-read" < "$OUT/hang.fifo" > /dev/null 2> "$OUT/hang-read.err"; rc=$?
+  t1=$((SECONDS - t0))
+  kill $slp 2>/dev/null; wait $slp 2>/dev/null
+  if [ $rc != 117 ] || [ $t1 -ge 10 ]; then
+    echo "FAIL hang-read: exit $rc after ${t1}s, expected 117 after about 1s: $(tail -1 "$OUT/hang-read.err")"; fail=$((fail+1))
+  fi
+fi
 if [ $EMU_ARCH != armv6 ] && [ $EMU_ARCH != arm64 ] && [ $EMU_ARCH != arm64_32 ] && [ $EMU_ARCH != x86_64 ]; then
 # Thumb entry point, without the runtime.
 raw_link() { "$LD" -arch $EMU_ARCH -static -e start $EMU_LD_MIN $EMU_VER -o "$@" 2>&1 | grep -v "directory not found"; }
