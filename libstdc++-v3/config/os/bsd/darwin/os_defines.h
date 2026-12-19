@@ -51,6 +51,13 @@
 #define _GLIBCXX_USE_NANOSLEEP 1
 #define _GLIBCXX_USE_SCHED_YIELD 1
 
+// Use functions to access the thread-local variables of std::call_once from
+// other modules.  <mutex> would otherwise reference the variables directly,
+// as native thread-local variables or as emulated ones (___emutls_v.*),
+// depending on the options of the user's code, and a library built the
+// other way does not define that symbol.
+#define _GLIBCXX_NO_EXTERN_THREAD_LOCAL 1
+
 // No support for referencing weak symbols without a definition.
 #define _GLIBCXX_USE_WEAK_REF 0
 

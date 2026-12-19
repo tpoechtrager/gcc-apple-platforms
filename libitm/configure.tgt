@@ -154,6 +154,9 @@ case "${target}" in
 	# The OS is supported, but we need dynamic lookup to support undefined
 	# weak symbols at link-time.
 	XLDFLAGS="${XLDFLAGS} -Wl,-undefined,dynamic_lookup"
+	# Too old a deployment target emulates thread-local storage, and
+	# -Wemulated-tls would then fail the -Werror build.
+	XCFLAGS="${XCFLAGS} -Wno-emulated-tls"
 	;;
 
   *)	# Non-POSIX, or embedded system

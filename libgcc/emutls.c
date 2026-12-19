@@ -47,6 +47,11 @@ struct __emutls_object
 struct __emutls_array
 {
   pointer size;
+#ifdef __MACH__
+  /* Nonzero when emutls_destroy has already been called once for the
+     array.  */
+  pointer late;
+#endif
   void **data[];
 };
 
@@ -85,6 +90,25 @@ emutls_destroy (void *ptr)
   struct __emutls_array *arr = ptr;
   pointer size = arr->size;
   pointer i;
+
+#ifdef __MACH__
+  /* The destructors that __cxa_thread_atexit registered for thread_local
+     objects run from the destructor of a key that libsupc++ creates after
+     this one, as it provides __cxa_thread_atexit on Darwin, and the thread
+     library calls the destructors of the keys in the order of the keys.  The
+     destructors use the variables, so free them in the second round of the
+     destructors: setting the value of the key again makes the thread library
+     call this function once more.  The state is in the array and not in the
+     value of a second key: Darwin's libpthread sets the value of every key
+     to NULL before it calls the destructor of the key, also for a key
+     without a destructor.  */
+  if (!arr->late)
+    {
+      arr->late = 1;
+      __gthread_setspecific (emutls_key, ptr);
+      return;
+    }
+#endif
 
   for (i = 0; i < size; ++i)
     {
@@ -177,7 +201,8 @@ __emutls_get_address (struct __emutls_object *obj)
   if (__builtin_expect (arr == NULL, 0))
     {
       pointer size = offset + 32;
-      arr = calloc (size + 1, sizeof (void *));
+      arr = calloc (1, (sizeof (struct __emutls_array)
+			+ size * sizeof (void *)));
       if (arr == NULL)
 	abort ();
       arr->size = size;
@@ -189,7 +214,8 @@ __emutls_get_address (struct __emutls_object *obj)
       pointer size = orig_size * 2;
       if (offset > size)
 	size = offset + 32;
-      arr = realloc (arr, (size + 1) * sizeof (void *));
+      arr = realloc (arr, (sizeof (struct __emutls_array)
+			   + size * sizeof (void *)));
       if (arr == NULL)
 	abort ();
       arr->size = size;
