@@ -127,6 +127,70 @@ $1
 EOF
 IFS=$saved_IFS
 
+# The port's Darwin configurations also serve Clang-style Apple targets.
+# Keep the original name in configure's target_alias for the driver defaults.
+apple_os=
+case $field1-$field2 in
+	aarch64-apple | arm64-apple | aarch64_32-apple | arm64_32-apple \
+	| arm-apple | armv6-apple | armv7-apple | armv7s-apple | armv7k-apple \
+	| x86_64-apple | i386-apple)
+		apple_os=${field3%%[!a-z]*} ;;
+esac
+case $apple_os in
+	macos | macosx | ios | tvos | watchos | xros | visionos)
+		apple_version=${field3#"$apple_os"}
+		case $apple_version in
+			*[!0-9.]* | .* | *. | *..* | *.*.*.*)
+				echo "Invalid version: $1" >&2
+				exit 1 ;;
+		esac
+		case $apple_os-$field4 in
+			*- | ios-simulator | tvos-simulator | ios-macabi \
+			| watchos-simulator | xros-simulator \
+			| visionos-simulator) ;;
+			*) echo "Invalid environment: $1" >&2
+			   exit 1 ;;
+		esac
+		case $1 in
+			*-*-*-*-* | *-)
+				echo Invalid configuration \`"$1"\' >&2
+				exit 1 ;;
+		esac
+		# Accept, but warn about, combinations of architecture,
+		# platform and environment that have no known target.
+		case $field1-$apple_os-$field4 in
+			aarch64-macos- | arm64-macos- | aarch64-macosx- | arm64-macosx- \
+			| aarch64-ios- | arm64-ios- | aarch64-tvos- | arm64-tvos- \
+			| aarch64-xros- | arm64-xros- \
+			| aarch64-visionos- | arm64-visionos- \
+			| aarch64-watchos- | arm64-watchos- \
+			| aarch64-ios-simulator | arm64-ios-simulator \
+			| aarch64-tvos-simulator | arm64-tvos-simulator \
+			| aarch64-watchos-simulator | arm64-watchos-simulator \
+			| aarch64-xros-simulator | arm64-xros-simulator \
+			| aarch64-visionos-simulator | arm64-visionos-simulator \
+			| aarch64-ios-macabi | arm64-ios-macabi \
+			| aarch64_32-watchos- | arm64_32-watchos- \
+			| arm-ios- | armv6-ios- | armv7-ios- | armv7s-ios- \
+			| armv7k-watchos- \
+			| x86_64-macos- | x86_64-macosx- | x86_64-ios- \
+			| x86_64-tvos- | x86_64-watchos- \
+			| x86_64-ios-simulator | x86_64-tvos-simulator \
+			| x86_64-watchos-simulator | x86_64-ios-macabi \
+			| i386-macos- | i386-macosx- | i386-ios- \
+			| i386-ios-simulator) ;;
+			*) echo "$me: warning: '$1' is not a known Apple platform and architecture combination" >&2 ;;
+		esac
+		# Use the modern Darwin runtime configuration except on
+		# i386, which GCC supports only through Darwin 17.
+		case $field1 in
+			i386) field3=darwin17 ;;
+			*) field3=darwin25 ;;
+		esac
+		set -- "$field1-apple-$field3"
+		;;
+esac
+
 # Separate into logical components for further validation
 case $1 in
 	*-*-*-*-*)

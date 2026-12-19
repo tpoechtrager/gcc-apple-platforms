@@ -3569,7 +3569,7 @@ darwin_file_start (void)
   /* This assumes that the version passed has been validated in the driver.  */
   unsigned maj, min, tiny;
   int count = sscanf (version, "%u.%u.%u", &maj, &min, &tiny);
-  if (count < 0)
+  if (count < 1)
     return;
   if (count < 3)
     tiny = 0;

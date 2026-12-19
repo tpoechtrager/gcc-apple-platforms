@@ -4581,6 +4581,64 @@ proc check_effective_target_int16 { } {
     }]
 }
 
+# Return 1 if the target triple is ARCH-*-darwin* or the Clang-style
+# Apple triple ARCH-apple-*, such as aarch64-apple-tvos.  ARCH is a
+# glob pattern.  A cross compiler for iOS, tvOS, watchOS or visionOS
+# can be configured with either form.
+
+proc darwin_istarget { arch } {
+    return [expr { [istarget "$arch-*-darwin*"]
+		   || [istarget "$arch-apple-*"] }]
+}
+
+# The directives of the Darwin tests name the target as *-*-darwin*,
+# and so do the procs of the support libraries.  For a Clang-style triple
+# ARCH-apple-OS, make them see ARCH-apple-darwin until
+# darwin_restore_target_triplet.  Darwin triples stay as they are.
+
+proc darwin_use_darwin_target_triplet { } {
+    global target_triplet saved_darwin_target_triplet
+
+    set saved_darwin_target_triplet $target_triplet
+    if { [istarget "*-apple-*"] && ![istarget "*-*-darwin*"] } {
+	regexp {^[^-]+} $target_triplet arch
+	set target_triplet "$arch-apple-darwin"
+    }
+}
+
+proc darwin_restore_target_triplet { } {
+    global target_triplet saved_darwin_target_triplet
+
+    set target_triplet $saved_darwin_target_triplet
+}
+
+# Return 1 if the compiler targets macOS and not another platform of
+# Darwin, 0 otherwise.  The triple does not tell: a cross compiler for
+# tvOS can be configured with a Darwin triple.
+
+proc check_effective_target_darwin_macos { } {
+    return [check_no_compiler_messages darwin_macos assembly {
+	#if !defined (TARGET_OS_OSX) || !TARGET_OS_OSX
+	#error "not macOS"
+	#endif
+    }]
+}
+
+# Return 1 if the triple that the compiler was configured for has no macOS
+# version, 0 otherwise.  config.sub maps a triple with a macOS version to
+# the Darwin version of the latest macOS, so aarch64-apple-macos12.0 and
+# aarch64-apple-darwin25 have the same canonical triple.  The first one sets
+# the default deployment target to macOS 12.0.
+
+proc check_effective_target_darwin_alias_no_macos_version { } {
+    global target_alias
+
+    if { ![info exists target_alias] } {
+	return 1
+    }
+    return [expr { ![regexp -- {-macosx?[0-9]} $target_alias] }]
+}
+
 # Return 1 if we're generating 64-bit code using default options, 0
 # otherwise.
 
