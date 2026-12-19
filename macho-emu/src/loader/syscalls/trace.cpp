@@ -51,6 +51,7 @@ const CallInfo CALLS[] = {
     {guest::Call::Execv, "Execv", Result::NegErrno, false},
     {guest::Call::Dup2, "Dup2", Result::NegErrno, true},
     {guest::Call::Arc4Random, "Arc4Random", Result::Plain, true},
+    {guest::Call::Pipe, "Pipe", Result::NegErrno, true},
     {guest::Call::ThreadCreate, "ThreadCreate", Result::NegErrno, true},
     {guest::Call::ThreadBlock, "ThreadBlock", Result::Plain, false},
     {guest::Call::ThreadWake, "ThreadWake", Result::Plain, true},
@@ -370,6 +371,10 @@ void Syscalls::dispatchTraced() {
 
     case guest::Call::Dup2:
       args = fd(r0) + ", " + fd(r1);
+      break;
+
+    case guest::Call::Pipe:
+      args = ptr(r0);
       break;
 
     case guest::Call::VmAllocate:

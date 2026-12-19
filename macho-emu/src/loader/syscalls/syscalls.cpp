@@ -217,6 +217,39 @@ void Syscalls::dispatchCall() {
 
       machine.setRet(r1);
       return;
+    case guest::Call::Pipe: { // pipe(int[2]): both ends are host descriptors, closed on exec as for open
+      int fds[2];
+#ifdef __APPLE__ // no pipe2
+      int rc = pipe(fds);
+
+      if (rc == 0) {
+        fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+        fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+      }
+#else
+      int rc = pipe2(fds, O_CLOEXEC);
+#endif
+
+      if (rc < 0) {
+        machine.setRet(-processError(errno));
+        return;
+      }
+
+      int32_t out[2] = {fds[0], fds[1]};
+
+      if (!m.write(r0, out, 8)) {
+        close(fds[0]);
+        close(fds[1]);
+        machine.setRet(-EFAULT);
+        return;
+      }
+
+      files.insert(fds[0]);
+      files.insert(fds[1]);
+      machine.setRet(0);
+      return;
+    }
+
     case guest::Call::Spawn:
       sysSpawn(r0);
       return;

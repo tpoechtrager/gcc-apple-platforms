@@ -180,3 +180,67 @@ int dup2(int from, int to) {
 
   return r;
 }
+
+extern int emu_pipe(int*);
+
+int pipe(int fds[2]) {
+  int r = emu_pipe(fds);
+
+  if (r < 0) {
+    errno = -r;
+    return -1;
+  }
+
+  return 0;
+}
+
+/* PATH search over execve with the current environ (not the original environment: setenv must count).
+   ENOENT and ENOTDIR go on to the next directory, EACCES is remembered. */
+int execvp(const char* file, char* const argv[]) {
+  const char* path;
+  int eacces = 0;
+  char buf[1024];
+
+  if (!*file) {
+    errno = ENOENT;
+    return -1;
+  }
+
+  if (strchr(file, '/'))
+    return execve(file, argv, environ);
+
+  path = getenv("PATH");
+
+  if (!path)
+    path = "/usr/bin:/bin";
+
+  for (;;) {
+    const char* end = strchr(path, ':');
+    size_t dir = end ? (size_t)(end - path) : strlen(path), flen = strlen(file);
+
+    if (dir + flen + 2 <= sizeof(buf)) {
+      if (dir) {
+        memcpy(buf, path, dir);
+        buf[dir] = '/';
+        memcpy(buf + dir + 1, file, flen + 1);
+      } else {
+        memcpy(buf, file, flen + 1); /* an empty entry is the current directory */
+      }
+
+      execve(buf, argv, environ);
+
+      if (errno == EACCES)
+        eacces = 1;
+      else if (errno != ENOENT && errno != ENOTDIR)
+        return -1;
+    }
+
+    if (!end)
+      break;
+
+    path = end + 1;
+  }
+
+  errno = eacces ? EACCES : ENOENT;
+  return -1;
+}

@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <climits>
 #include <cmath>
+#include <cstdio>
 #include <ctime>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -59,9 +60,55 @@ enum class FileOp : uint64_t {
   Truncate = 6,
   Utimensat = 7,
   Rmdir = 8,
+  Mkdir = 9,
+  MemAvailable = 10,
+  Chdir = 11,
 };
 
 } // namespace
+
+// MemAvailable of the host (it counts the page cache that can be freed). Where there is no /proc/meminfo, the
+// pages that sysconf reports as free, or half of the physical memory.
+static int64_t availableMemory() {
+#ifdef __linux__
+  FILE* f = fopen("/proc/meminfo", "r");
+
+  if (f) {
+    char line[128];
+    unsigned long long kb;
+
+    while (fgets(line, sizeof line, f)) {
+      if (sscanf(line, "MemAvailable: %llu kB", &kb) == 1) {
+        fclose(f);
+        return (int64_t)(kb * 1024);
+      }
+    }
+
+    fclose(f);
+  }
+#endif
+  long page = sysconf(_SC_PAGESIZE);
+
+  if (page <= 0) {
+    page = 4096;
+  }
+
+#ifdef _SC_AVPHYS_PAGES
+  long pages = sysconf(_SC_AVPHYS_PAGES);
+
+  if (pages > 0) {
+    return (int64_t)pages * page;
+  }
+#endif
+#ifdef _SC_PHYS_PAGES
+  long phys = sysconf(_SC_PHYS_PAGES);
+
+  if (phys > 0) {
+    return (int64_t)phys / 2 * page;
+  }
+#endif
+  return 1ll << 30;
+}
 
 void Syscalls::sysStat(uint64_t r0, uint64_t r1, uint64_t r2) {
   Memory& m = machine.mem();
@@ -292,7 +339,7 @@ void Syscalls::sysStat(uint64_t r0, uint64_t r1, uint64_t r2) {
   machine.setRet(0);
 }
 
-// pread, pwrite, ftruncate, rename, chmod, fchmod, truncate, utimensat, rmdir
+// pread, pwrite, ftruncate, rename, chmod, fchmod, truncate, utimensat, rmdir, mkdir, memory available, chdir
 void Syscalls::sysFileops(uint64_t r0) {
   Memory& m = machine.mem();
   int64_t b[6];
@@ -392,6 +439,18 @@ void Syscalls::sysFileops(uint64_t r0) {
 
     case FileOp::Rmdir:
       ok = rmdir(m.cstring(buf).c_str()) == 0;
+      break;
+
+    case FileOp::Mkdir:
+      ok = mkdir(m.cstring(buf).c_str(), (mode_t)(off & 07777)) == 0;
+      break;
+
+    case FileOp::Chdir:
+      ok = chdir(m.cstring(buf).c_str()) == 0;
+      break;
+
+    case FileOp::MemAvailable: // bytes of memory that a program can use, for host_statistics64
+      result = availableMemory();
       break;
 
     default:

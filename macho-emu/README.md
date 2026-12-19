@@ -364,6 +364,42 @@ EMU_RUN=emu-run EMU_ARCH=arm64_32 EMU_VERSION_MIN=10.2 \
 In an earlier arm64 run, 8,326 of 8,332 GCC test programs produced the same output here and in  
 the iOS Simulator. The other six printed stack addresses.
 
+## C library notes
+
+The C library in [src/macho-runtime/](src/macho-runtime/) is small. It covers the functions that the  
+tests and the Clang and GCC drivers need, and the ones that the tools of OSXCross (`codesign`,  
+`xc-sdk-gen`, `xcodebuild`) call.  
+
+Real implementations of the functions that are easy to miss:  
+
+- Files: `open` (with the errno values of Darwin), `read`, `write`, `pread`, `pwrite`, `lseek`,  
+  `stat`, `rename`, `unlink`, `mkdir`, `rmdir`, `chdir`, `mkstemp`, `chmod`, `truncate`, `dup2`, `pipe`.  
+- Processes: `fork`, `execve`, `execv`, `execvp`, `posix_spawn`, `posix_spawnp`, `waitpid`.  
+  `execvp` searches `PATH` of the current environment (default `/usr/bin:/bin`).  
+- Environment: `getenv`, `setenv`, `unsetenv` (they change `environ` of the program only).  
+- Mach: `mach_task_self`, `mach_host_self`, `host_page_size` (16 KiB on arm64 and arm64_32,  
+  4 KiB on x86_64 and 32-bit ARM), `host_statistics64` with `HOST_VM_INFO64` (only `free_count`, from  
+  the memory that the host has available), `vm_allocate`, `vm_deallocate`, `vm_remap`.  
+- Numbers: `atof`, `strtod`, `arc4random` (from the host).  
+
+Stubs that fail like a system without the feature (no abort, the errno values of Darwin):  
+
+| Functions                                                      | Result                           |
+|----------------------------------------------------------------|----------------------------------|
+| `socket`                                                       | -1, `EAFNOSUPPORT`               |
+| `connect`, `send`, `recv`, `setsockopt`, `getsockopt`          | -1, `ENOTSOCK`                   |
+| `getaddrinfo`                                                  | `EAI_FAIL`                       |
+| `gai_strerror`, `freeaddrinfo`                                 | a fixed text, nothing            |
+| `getxattr`, `setxattr`, `removexattr`                          | -1, `ENOTSUP`                    |
+| `tcgetattr`, `tcsetattr`                                       | -1, `ENOTTY`                     |
+
+Guest file descriptors are host descriptors. `open` and `pipe` create them with `O_CLOEXEC` on  
+the host. A program that is started with `posix_spawn` or `execve` therefore sees only the  
+descriptors that the caller put on 0, 1 and 2 with `dup2` (or with `posix_spawn` file actions).  
+Descriptors above 2 do not reach it, and `fcntl(F_SETFD)` does not change that.  
+A child that `fork` made and that exits without `exec` works with Unicorn. With `--native`, the  
+child of `fork` ends with SIGSEGV.
+
 ## Known limits
 
 - The C library covers the functions needed by the tests and Clang. Math support is partial,  

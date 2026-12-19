@@ -545,6 +545,10 @@ long strtol(const char* s, char** e, int b) {
   return (long)strtoull(s, e, b);
 }
 
+double atof(const char* s) {
+  return strtod(s, 0);
+}
+
 int atoi(const char* s) {
   return (int)strtol(s, 0, 10);
 }
@@ -620,6 +624,78 @@ char* getenv(const char* name) {
     if (!strncmp(*e, name, n) && (*e)[n] == '=')
       return *e + n + 1;
 
+  return 0;
+}
+
+/* The initial environ is the array on the stack of the program: a change makes a new array (the old one and
+   the replaced strings are not freed, as there is no way to tell where they came from). */
+int setenv(const char* name, const char* value, int overwrite) {
+  char **e, **v;
+  char* s;
+  size_t n, vl, count = 0;
+
+  if (!name || !*name || strchr(name, '=')) {
+    errno = EINVAL;
+    return -1;
+  }
+
+  n = strlen(name);
+  vl = strlen(value);
+
+  for (e = environ; e && *e; e++, count++)
+    if (!strncmp(*e, name, n) && (*e)[n] == '=')
+      break;
+
+  if (e && *e && !overwrite)
+    return 0;
+  s = malloc(n + vl + 2);
+
+  if (!s) {
+    errno = ENOMEM;
+    return -1;
+  }
+
+  memcpy(s, name, n);
+  s[n] = '=';
+  memcpy(s + n + 1, value, vl + 1);
+
+  if (e && *e) {
+    *e = s;
+    return 0;
+  }
+
+  v = malloc((count + 2) * sizeof(char*));
+
+  if (!v) {
+    errno = ENOMEM;
+    return -1;
+  }
+
+  memcpy(v, environ, count * sizeof(char*));
+  v[count] = s;
+  v[count + 1] = 0;
+  environ_p = environ = v;
+  return 0;
+}
+
+int unsetenv(const char* name) {
+  char **e, **o;
+  size_t n;
+
+  if (!name || !*name || strchr(name, '=')) {
+    errno = EINVAL;
+    return -1;
+  }
+
+  n = strlen(name);
+
+  /* The array may be the one of the stack: shift the pointers in place. */
+  for (e = o = environ; e && *e; e++)
+    if (strncmp(*e, name, n) || (*e)[n] != '=')
+      *o++ = *e;
+
+  if (o)
+    *o = 0;
   return 0;
 }
 

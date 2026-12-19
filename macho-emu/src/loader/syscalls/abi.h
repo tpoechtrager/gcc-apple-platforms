@@ -30,6 +30,7 @@ enum Call : uint64_t {
   Execv = 0x100c,
   Dup2 = 0x100d,
   Arc4Random = 0x100e,
+  Pipe = 0x100f,
   ThreadCreate = 0x1010,
   ThreadBlock = 0x1011,
   ThreadWake = 0x1012,

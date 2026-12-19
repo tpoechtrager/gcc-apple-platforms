@@ -36,6 +36,7 @@
   SYS       _emu_execve, 0x100a
   SYS       _emu_dup2, 0x100d
   SYS       _arc4random, 0x100e
+  SYS       _emu_pipe, 0x100f
   SYS       _emu_tnew, 0x1010
   SYS       _emu_tblock, 0x1011
   SYS       _emu_twake, 0x1012

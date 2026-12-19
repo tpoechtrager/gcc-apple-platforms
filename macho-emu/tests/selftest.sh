@@ -154,6 +154,10 @@ fi
 # Threads (the loader switches between the guest threads, see README).
 TABLE="$TABLE
 arc4random arc4random 0
+mkstemp mkstemp 0
+chdir chdir 0
+mach-host mach-host 0
+stubs stubs 0
 thr-mutex thr-mutex 0 -- --timeout 60
 thr-cond thr-cond 0 -- --timeout 60
 thr-barrier thr-barrier 0 -- --timeout 60
@@ -175,6 +179,8 @@ if [ "${EMU_HOSTTESTS:-0}" = 1 ] && [ -z "$NATIVE_OPT" ]; then
 hostio hostio 0
 process process 0 -- --env INHERITED=guest
 fork-exit fork-exit 0 -- --timeout 20
+pipe pipe 0 -- --timeout 60
+exec-env exec-env 0 -- --timeout 60 --env INHERITED=guest"
 fi
 if [ $EMU_ARCH = x86_64 ]; then   # no ldxr: lock cmpxchg
   TABLE=$(echo "$TABLE" | grep -v '^thr-excl ')

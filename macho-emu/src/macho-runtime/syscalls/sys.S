@@ -31,6 +31,7 @@
   SYSL      _emu_execve, 0x100a
   SYSL      _emu_dup2, 0x100d
   SYSL      _arc4random, 0x100e
+  SYSL      _emu_pipe, 0x100f
   SYSL      _emu_tnew, 0x1010
   SYSL      _emu_tblock, 0x1011
   SYSL      _emu_twake, 0x1012

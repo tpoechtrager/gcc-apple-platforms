@@ -14,6 +14,7 @@ enum Error {
   TooManyLinks = 62,
   NameTooLong = 63,
   NotSupported = 45,
+  NotEmpty = 66,
   Overflow = 84
 };
 
@@ -29,6 +30,8 @@ inline int fileError(int error) {
       return darwin::TooManyLinks;
     case EOVERFLOW:
       return darwin::Overflow;
+    case ENOTEMPTY:
+      return darwin::NotEmpty;
   }
 #endif
   return error;
