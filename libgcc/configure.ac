@@ -529,6 +529,53 @@ EOF
   ;;
 esac
 
+# Check if libSystem exports the registration functions of the unwinder, which
+# the legacy libgcc_s.1.dylib (t-darwin-libgccs1) re-exports.  The SDKs of
+# macOS 15 and later do not have most of them, and linking libgcc_s.1.dylib
+# then fails.  This is after config.host so we can drop the make fragment.
+# Link with -nodefaultlibs since the startup files of libgcc are not present
+# while building libgcc.
+case ${host} in
+*-*-darwin*)
+  case " ${tmake_file} " in
+  *" t-darwin-ehs "*)
+    # libgcc_s.1.dylib re-exports its own libgcc_ehs, not libSystem.
+    ;;
+  *" t-darwin-libgccs1 "*)
+    cat > conftest.c <<EOF
+extern void __register_frame (void);
+extern void __register_frame_table (void);
+extern void __register_frame_info (void);
+extern void __register_frame_info_bases (void);
+extern void __register_frame_info_table (void);
+extern void __register_frame_info_table_bases (void);
+extern void __deregister_frame (void);
+extern void __deregister_frame_info (void);
+extern void __deregister_frame_info_bases (void);
+void (*unwinder_syms[]) (void) = {
+  __register_frame,
+  __register_frame_table,
+  __register_frame_info,
+  __register_frame_info_bases,
+  __register_frame_info_table,
+  __register_frame_info_table_bases,
+  __deregister_frame,
+  __deregister_frame_info,
+  __deregister_frame_info_bases
+};
+EOF
+    if AC_TRY_COMMAND([${CC-cc} -dynamiclib -nodefaultlibs -o conftest.dylib conftest.c -lSystem 1>&AS_MESSAGE_LOG_FD]); then
+      :
+    else
+      AC_MSG_NOTICE([libSystem lacks the unwinder symbols of libgcc_s.1.dylib, not building it])
+      tmake_file=`echo " ${tmake_file} " | sed -e 's/ t-darwin-libgccs1 / /'`
+    fi
+    rm -f conftest.c conftest.dylib
+    ;;
+  esac
+  ;;
+esac
+
 # Check if Solaris linker support v2 linker mapfile syntax.
 # Link with -nostartfiles -nodefaultlibs since neither are present while
 # building libgcc.

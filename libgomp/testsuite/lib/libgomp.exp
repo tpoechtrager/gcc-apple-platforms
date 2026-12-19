@@ -237,6 +237,15 @@ proc libgomp_init { args } {
     # Disable caret, color, URL diagnostics
     lappend ALWAYS_CFLAGS "additional_flags=-fdiagnostics-plain-output"
 
+    # A Darwin deployment target without native thread-local variables
+    # emulates them and warns (-Wemulated-tls) at the first one.  The warning
+    # makes the probe of the effective target tls_runtime fail, and the tests
+    # that need it are unsupported.  prune.exp adds the option only to
+    # TEST_ALWAYS_FLAGS, which the probes of libgomp do not use.
+    if { [istarget *-*-darwin*] } {
+	lappend ALWAYS_CFLAGS "additional_flags=-Wno-emulated-tls"
+    }
+
     # Help GCC to find offload compilers' 'mkoffload'.
     global offload_additional_options
     if { $offload_additional_options != "" } {

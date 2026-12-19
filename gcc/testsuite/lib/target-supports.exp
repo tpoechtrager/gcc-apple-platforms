@@ -4158,6 +4158,21 @@ proc check_effective_target_darwin_macos { } {
     }]
 }
 
+# Return 1 if the triple that the compiler was configured for has no macOS
+# version, 0 otherwise.  config.sub maps a triple with a macOS version to
+# the Darwin version of the latest macOS, so aarch64-apple-macos12.0 and
+# aarch64-apple-darwin25 have the same canonical triple.  The first one sets
+# the default deployment target to macOS 12.0.
+
+proc check_effective_target_darwin_alias_no_macos_version { } {
+    global target_alias
+
+    if { ![info exists target_alias] } {
+	return 1
+    }
+    return [expr { ![regexp -- {-macosx?[0-9]} $target_alias] }]
+}
+
 # Return 1 if we're generating 64-bit code using default options, 0
 # otherwise.
 

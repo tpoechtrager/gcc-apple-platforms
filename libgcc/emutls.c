@@ -47,6 +47,11 @@ struct __emutls_object
 struct __emutls_array
 {
   pointer size;
+#ifdef __MACH__
+  /* Nonzero when emutls_destroy has already been called once for the
+     array.  */
+  pointer late;
+#endif
   void **data[];
 };
 
@@ -77,11 +82,6 @@ static __gthread_mutex_t emutls_mutex = __GTHREAD_MUTEX_INIT;
 static __gthread_mutex_t emutls_mutex;
 #endif
 static __gthread_key_t emutls_key;
-#ifdef __MACH__
-/* A thread has a value for this key when emutls_destroy has already been
-   called once for it.  */
-static __gthread_key_t emutls_late_key;
-#endif
 static pointer emutls_size;
 
 static void
@@ -98,10 +98,13 @@ emutls_destroy (void *ptr)
      library calls the destructors of the keys in the order of the keys.  The
      destructors use the variables, so free them in the second round of the
      destructors: setting the value of the key again makes the thread library
-     call this function once more.  */
-  if (__gthread_getspecific (emutls_late_key) == NULL)
+     call this function once more.  The state is in the array and not in the
+     value of a second key: Darwin's libpthread sets the value of every key
+     to NULL before it calls the destructor of the key, also for a key
+     without a destructor.  */
+  if (!arr->late)
     {
-      __gthread_setspecific (emutls_late_key, (void *) 1);
+      arr->late = 1;
       __gthread_setspecific (emutls_key, ptr);
       return;
     }
@@ -124,10 +127,6 @@ emutls_init (void)
 #endif
   if (__gthread_key_create (&emutls_key, emutls_destroy) != 0)
     abort ();
-#ifdef __MACH__
-  if (__gthread_key_create (&emutls_late_key, NULL) != 0)
-    abort ();
-#endif
 }
 #endif
 
@@ -202,7 +201,8 @@ __emutls_get_address (struct __emutls_object *obj)
   if (__builtin_expect (arr == NULL, 0))
     {
       pointer size = offset + 32;
-      arr = calloc (size + 1, sizeof (void *));
+      arr = calloc (1, (sizeof (struct __emutls_array)
+			+ size * sizeof (void *)));
       if (arr == NULL)
 	abort ();
       arr->size = size;
@@ -214,7 +214,8 @@ __emutls_get_address (struct __emutls_object *obj)
       pointer size = orig_size * 2;
       if (offset > size)
 	size = offset + 32;
-      arr = realloc (arr, (size + 1) * sizeof (void *));
+      arr = realloc (arr, (sizeof (struct __emutls_array)
+			   + size * sizeof (void *)));
       if (arr == NULL)
 	abort ();
       arr->size = size;

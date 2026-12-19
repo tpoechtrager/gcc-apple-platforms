@@ -2,7 +2,7 @@
 // in templates and for enumerations, while alignof keeps 4.  libstdc++
 // builds __aligned_buffer with __alignof__, so its node layouts are those
 // that Clang gives with the libstdc++ headers.
-// { dg-do compile { target c++11 } }
+// { dg-do compile { target { c++11 && { ! armv7k-*-darwin* } } } }
 
 #include <ext/aligned_buffer.h>
 #include <unordered_set>

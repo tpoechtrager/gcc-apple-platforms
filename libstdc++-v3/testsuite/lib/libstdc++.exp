@@ -322,14 +322,6 @@ proc libstdc++_init { testfile } {
     append cxxflags " "
     append cxxflags [getenv CXXFLAGS]
 
-    # With a deployment target that is too old for the thread-local variables
-    # of Darwin, GCC warns about emulated TLS where <mutex> declares its
-    # thread-local variables.  The headers of the build tree are not system
-    # headers, so the warning would make most of the tests fail.
-    if { [istarget *-*-darwin*] } {
-	append cxxflags " -Wno-emulated-tls"
-    }
-
     if ![regexp ".*-O" $cxxflags] {
 	append cxxflags " -g -O2"
     }

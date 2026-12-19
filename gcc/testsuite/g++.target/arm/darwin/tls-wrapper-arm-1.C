@@ -15,6 +15,8 @@ f ()
   return i;
 }
 
-// The wrapper calls the descriptor with ip and returns with pop of ip and pc.
+// The wrapper calls the descriptor with ip, and the call may change r9 and
+// ip, so the wrapper saves them and returns with pop of r9, ip and pc.
 // { dg-final { scan-assembler {\n__ZTW1i:\n} } }
-// { dg-final { scan-assembler {pop\t\{ip, pc\}\n} } }
+// { dg-final { scan-assembler {push\t\{r9, ip, lr\}\n} } }
+// { dg-final { scan-assembler {pop\t\{r9, ip, pc\}\n} } }

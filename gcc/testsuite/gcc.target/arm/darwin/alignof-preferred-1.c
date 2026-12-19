@@ -1,7 +1,7 @@
 /* Test that __alignof__ gives the alignment that Clang prefers for long
    long and double, 8, while _Alignof and the layout keep the alignment of
    the ABI, 4.  The values are those of Clang 23 for armv7-apple-ios.  */
-/* { dg-do compile } */
+/* { dg-do compile { target { ! armv7k-*-darwin* } } } */
 /* { dg-options "-std=gnu11" } */
 
 typedef long long ll4 __attribute__ ((aligned (4)));

@@ -8,7 +8,8 @@
 // changed.  It returns what the wrapper returned.
 // { dg-do run { target { ! armv6*-*-darwin* } } }
 // { dg-options "-O2 -mthumb" }
-// { dg-additional-options "-march=armv7-a -mfpu=neon -mfloat-abi=softfp -mios-version-min=9.0" { target { ! armv7k-*-darwin* } } }
+// { dg-additional-options "-mfpu=neon -mfloat-abi=softfp -mios-version-min=9.0" { target { ! armv7k-*-darwin* } } }
+// { dg-additional-options "-march=armv7-a" { target armv7-*-darwin* } }
 // { dg-additional-options "-mwatchos-version-min=2.0" { target armv7k-*-darwin* } }
 
 struct S { int x; S (); ~S (); };

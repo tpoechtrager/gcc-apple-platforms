@@ -301,8 +301,8 @@ Differences from Clang:
 60 programs in C and C++ (`__thread`, `thread_local` with constructors and destructors, threads, extern, comdat and extern template variables), built with GCC, with Clang and mixed in all four combinations, at `-O0` and `-O2`:
 
 - **macOS and the simulator** (GitHub runners): 60 of 60 on macOS arm64, natively and with emulated TLS on both sides, on macOS x86_64 (Rosetta) and in the arm64 iOS Simulator. GCC's TLS execution tests (`gcc.dg/tls`, `g++.dg/tls` and the aarch64 Darwin tests), compiled for macOS arm64: 324 of 324.
-- **macOS 10.14**: 60 of 60 for x86_64 and i386 (macOS 10.7).
-- **iPhone 4S** (iOS 9.3.5): 56 of 60. The 4 failures are the destructors of `thread_local` variables of the main thread, which iOS 9 does not run at exit, with GCC and with Clang.
+- **macOS 10.14**: 60 of 60 for x86_64 and i386 (macOS 10.7). GCC's TLS execution tests (`gcc.dg/tls`, `g++.dg/tls`) pass without failures for x86_64 and i386 (macOS 10.7) and for i386 with emulated TLS (macOS 10.6).
+- **iPhone 4S** (iOS 9.3.5): 56 of 60. The 4 failures are the destructors of `thread_local` variables of the main thread, which iOS 9 does not run at exit, with GCC and with Clang. With emulated TLS on both sides 58 of 60, and 18 of 18 for iOS 8.0 (GCC only, emulated TLS). Clang 23, built by GCC with native and with emulated TLS, passes its tests on the phone in both builds.
 - **Emulator**: 60 of 60 for macOS arm64 and x86_64, the arm64 and x86_64 iOS Simulator and iOS armv7. GCC's TLS tests (`gcc.dg/tls`, `g++.dg/tls`) and the mixed programs also pass for armv7s, armv7k and arm64_32.
 - **armv6**: native TLS needs iOS 9, which armv6 never got, so armv6 uses emulated TLS by default; with `-mios-version-min=9.0` the programs run only in the emulator. On the iPod 2G (iOS 4.2.1), 9 of 9 test programs and 16 of 18 mixed programs (GCC only) pass. The 2 failures are the destructors of the main thread: the test links its own `__cxa_thread_atexit`, which does not run them at exit.
 - **Alignment**: dyld aligns the thread-local block of a thread to 16 bytes. A variable with a larger alignment does not get it at run time, with Clang too.
@@ -594,6 +594,7 @@ When a dylib or bundle links libstdc++ statically, its copy is hidden (`-load_hi
 ### Other changes on Darwin
 
 - Functions are no longer split into hot and cold parts by default (`-freorder-blocks-and-partition`), as in Clang. On x86_64 the cold part made ld64 warn about direct access to weak symbols.
+- x86_64 targets up to Darwin 22 build the legacy `libgcc_s.1.dylib` only when libSystem of the SDK still exports the unwinder registration functions (`__register_frame_info` and others). The SDKs of macOS 15 and later do not, and the build failed with them.
 
 
 </blockquote>
@@ -747,7 +748,7 @@ To be clear about this: I could not have done this without AI, nor without @iain
 
 - Native Darwin TLS (`__thread`, `thread_local`) is ABI-compatible with Clang, including `_ZTW` wrappers, their calling convention and destructor registration via `_tlv_atexit`.
   - Minimum deployment targets: macOS 10.7, iOS 8 (9 on 32-bit ARM, 10 on the i386 Simulator), tvOS 8 and watchOS 2.
-  - Emulated TLS: GCC falls back to emulation with a warning (`-Wemulated-tls`) on older targets. Clang rejects TLS there even with `-femulated-tls`. GCC supports this flag on all targets. Emulated variables cannot be shared with Clang's native TLS and have no DWARF location.
+  - Emulated TLS: GCC falls back to emulation with a warning (`-Wemulated-tls`) on older targets. Clang rejects TLS there even with `-femulated-tls`. GCC supports this flag on all targets. Emulated variables cannot be shared with Clang's native TLS and have no DWARF location. Code built with `-femulated-tls` links against a libstdc++ with native TLS and the reverse, also when it uses `std::call_once`.
   - DWARF: Native TLS uses the same location expression as Clang (`DW_OP_const8u` or `DW_OP_const4u` with the descriptor address, followed by `DW_OP_form_tls_address`). Verified with `llvm-dwarfdump` and `dsymutil`, without debugger testing.
 - `__attribute__ ((alias ("f")))`, which makes a second name for the function `f`, works on arm64 only together with `weak`, and not at all on 32-bit ARM.
 - Profiling with `-pg` (gprof) does not work.

@@ -98,9 +98,10 @@ The code of the port was written by an LLM. GCC does not accept such code.
   arm64 and arm64_32 access them through `@TLVPPAGE` (the descriptor of
   arm64_32 and of 32-bit ARM has 32-bit words). 32-bit ARM loads the
   address of the descriptor with `machopic_load_pcrel` and calls it with
-  `tlv_small`, through a pointer in `__thread_ptr` for a variable of
-  another object. x86_64 and i386 load the pointer `x@TLVP(%rip)` or
-  `x@TLVP-L$pb(%reg)` and call through it.
+  `tlv_small` (which clobbers r9: dyld's `tlv_get_addr` may change it),
+  through a pointer in `__thread_ptr` for a variable of another object.
+  x86_64 and i386 load the pointer `x@TLVP(%rip)` or `x@TLVP-L$pb(%reg)` and
+  call through it.
 - C++ `thread_local` follows Clang's ABI: every variable with external
   linkage has an exported wrapper `_ZTW<name>`, the variable itself is not
   exported, other objects call the wrapper, and `_tlv_atexit` registers the
@@ -123,6 +124,10 @@ The code of the port was written by an LLM. GCC does not accept such code.
   ARM and from 10.0 on the i386 iOS Simulator, and for macOS from 10.7.
   `-femulated-tls` asks for emutls, and a deployment target that is too
   old gets it with a warning.
+- libstdc++ defines `_GLIBCXX_NO_EXTERN_THREAD_LOCAL` on Darwin, so `<mutex>`
+  calls `__get_once_callable` and `__get_once_call` instead of accessing its
+  thread-local variables inline. Code of either TLS kind then links against a
+  libstdc++ of the other.
 - On every Apple arm64 target, constructors and destructors return `this`,
   `new[]` uses the ARM array cookie, and the Advanced SIMD types are mangled
   like structs (`__simd64_int8_t`), as Clang does. These changes broke the ABI
@@ -137,6 +142,10 @@ The code of the port was written by an LLM. GCC does not accept such code.
   `gcc/config/darwin-platforms.def` lists them.
 - `-mcompact-unwind` is off by default: the driver passes `-no_compact_unwind`
   to ld64, as upstream GCC does (PR41260). Do not change the default.
+- x86_64 up to Darwin 22 builds the legacy `libgcc_s.1.dylib`
+  (`t-darwin-libgccs1`) only if a configure test in libgcc links the unwinder
+  registration functions from libSystem. The SDKs of macOS 15 and later do
+  not export them.
 
 ## Tests
 

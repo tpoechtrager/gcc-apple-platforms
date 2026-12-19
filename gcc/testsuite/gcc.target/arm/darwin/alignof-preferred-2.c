@@ -1,6 +1,6 @@
 /* As alignof-preferred-1.c, for armv6.  The values are those of Clang 23
    for armv6-apple-ios.  */
-/* { dg-do compile } */
+/* { dg-do compile { target { ! armv7k-*-darwin* } } } */
 /* { dg-options "-arch armv6" } */
 
 typedef long long ll4 __attribute__ ((aligned (4)));

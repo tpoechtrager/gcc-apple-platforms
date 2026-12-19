@@ -65,12 +65,15 @@
 ;; returns the address of the variable in R0.  Like the function of dyld,
 ;; the call keeps all registers except R0, R9, R12 and LR, and the flags.
 ;; It is no call insn, so the register allocator does not look at the
-;; registers that a call changes.  The code loads the function into IP.
+;; registers that a call changes: the insn clobbers them itself.  R9 is
+;; allocatable on Darwin, and dyld's function may change it, as Clang's
+;; CSR_iOS_TLSCall allows.  The code loads the function into IP.
 (define_insn "tlv_small"
   [(set (reg:SI R0_REGNUM)
 	(unspec:SI [(reg:SI R0_REGNUM)] UNSPEC_TLV))
    (clobber (reg:SI IP_REGNUM))
    (clobber (reg:SI LR_REGNUM))
+   (clobber (reg:SI 9))
    (clobber (reg:CC CC_REGNUM))]
   "TARGET_MACHO && TARGET_32BIT"
   "ldr\\t%|ip, [r0]\;blx\\t%|ip"

@@ -4,7 +4,9 @@
    descriptor of a variable that another object defines, and an access that
    loads the descriptor address and calls through its first word.  */
 /* { dg-do compile { target { ! armv7k-*-darwin* } } } */
-/* { dg-options "-O2 -march=armv7-a -mthumb -mios-version-min=9.0" } */
+/* The tuning of armv7s (Swift) can put an instruction between the movt and
+   the add, so it is fixed.  */
+/* { dg-options "-O2 -march=armv7-a -mtune=cortex-a8 -mthumb -mios-version-min=9.0" } */
 
 __thread int a = 5;
 __thread int z;
