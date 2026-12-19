@@ -173,7 +173,8 @@ thr-sleep thr-sleep 0 -- --timeout 60"
 if [ "${EMU_HOSTTESTS:-0}" = 1 ] && [ -z "$NATIVE_OPT" ]; then
   TABLE="$TABLE
 hostio hostio 0
-process process 0 -- --env INHERITED=guest"
+process process 0 -- --env INHERITED=guest
+fork-exit fork-exit 0 -- --timeout 20
 fi
 if [ $EMU_ARCH = x86_64 ]; then   # no ldxr: lock cmpxchg
   TABLE=$(echo "$TABLE" | grep -v '^thr-excl ')

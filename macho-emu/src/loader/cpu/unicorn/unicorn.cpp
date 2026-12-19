@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <unistd.h>
 #include <map>
 #include <memory>
 #include <unicorn/unicorn.h>
@@ -224,30 +225,44 @@ public:
 
     // The time limit: one thread that sleeps until the deadline (Unicorn's own timer thread wakes
     // up all the time).
-    std::mutex mu;
-    std::condition_variable cv;
-    bool done = false;
+    struct Timer {
+      std::mutex mu;
+      std::condition_variable cv;
+      bool done = false;
+    };
+
+    // A guest fork() in the middle of the run leaves the timer thread, and its wait on the condition
+    // variable, in the parent. The child can neither join the thread nor destroy the variable (that waits
+    // for the missing waiter), so it detaches the thread and leaks the Timer.
+    Timer* t = timeout_us ? new Timer : nullptr;
+    const pid_t owner = getpid();
     std::thread timer;
 
-    if (timeout_us) {
-      timer = std::thread([&] {
-        std::unique_lock<std::mutex> lk(mu);
+    if (t) {
+      timer = std::thread([t, timeout_us, uc = uc] {
+        std::unique_lock<std::mutex> lk(t->mu);
 
-        if (!cv.wait_for(lk, std::chrono::microseconds(timeout_us), [&] { return done; })) {
+        if (!t->cv.wait_for(lk, std::chrono::microseconds(timeout_us), [t] { return t->done; })) {
           uc_emu_stop(uc);
         }
       });
     }
 
     uc_err e = uc_emu_start(uc, start, until, 0, count);
-    if (timer.joinable()) {
-      {
-        std::lock_guard<std::mutex> lk(mu);
-        done = true;
-      }
 
-      cv.notify_one();
-      timer.join();
+    if (t) {
+      if (getpid() == owner) {
+        {
+          std::lock_guard<std::mutex> lk(t->mu);
+          t->done = true;
+        }
+
+        t->cv.notify_one();
+        timer.join();
+        delete t;
+      } else {
+        timer.detach();
+      }
     }
 
     if (pending) {
