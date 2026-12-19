@@ -3,7 +3,9 @@
 @ vm functions of Mach (see macho-runtime/libc/mach.c).
   .syntax   unified
   .arm
-  .text
+@ In the section of the C library: the scheduler must not switch threads inside a stub (see
+@ include/emulibc.h).
+  .section  __TEXT,__emulibc,regular,pure_instructions
   .p2align  2
   .macro    SYS name, num
   .globl    \name

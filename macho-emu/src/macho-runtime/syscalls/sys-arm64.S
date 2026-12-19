@@ -1,7 +1,8 @@
 // System call stubs for arm64. The number goes into x16, svc #0x80 traps to the loader (the
 // numbers are those of macho-runtime/syscalls/sys.S), the result is in x0. The loader implements exit 1, read 3, write
 // 4, mmap 197, 0x1000 for abort and 0x1001 to 0x1003 for the vm functions of Mach (see macho-runtime/libc/mach.c).
-  .text
+// In the section of the C library: the scheduler must not switch threads inside a stub (see include/emulibc.h).
+  .section  __TEXT,__emulibc,regular,pure_instructions
   .p2align  2
   .macro    SYS name, num
   .globl    \name

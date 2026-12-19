@@ -237,6 +237,13 @@ done
 # Raw exit: atexit handlers do not run when main returns with crt1-raw.o.
 "$LINK_STATIC" --raw-exit -o "$OUT/print-raw" "$OUT/print${MODES%% *}.o" 2>/dev/null
 "$EMU_RUN" $NATIVE_OPT "$OUT/print-raw" arg1 | grep -q '^atexit$' && { echo "FAIL raw exit ran atexit handlers"; fail=$((fail+1)); }
+# The system call stubs are part of the C library: pthread_cond_wait releases the mutex and then calls emu_tblock,
+# and a switch in between (inside the stub) loses a wakeup. The scheduler only keeps __emulibc free of switches.
+if [ "${EMU_PREBUILT:-0}" != 1 ]; then
+  n=$((n+1))
+  outside=$("$CLANG_DIR/llvm-nm" -m "$OUT/thr-cond${MODES%% *}" 2>&1 | grep -E ' _emu_t(block|wake|yield)$' | grep -v '(__TEXT,__emulibc)')
+  [ -n "$outside" ] && { echo "FAIL system call stubs outside __emulibc: $(echo $outside)"; fail=$((fail+1)); }
+fi
 n=$((n+1))
 # --timeout ends a run that waits in a host call: hang-read reads stdin, a pipe whose writer stays open for 20
 # seconds.
