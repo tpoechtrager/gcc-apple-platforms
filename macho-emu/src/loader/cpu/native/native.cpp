@@ -5,6 +5,7 @@
 // that is running.
 #ifndef __APPLE__
 #include <errno.h>
+#include <sched.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -402,6 +403,22 @@ void NativeCpu::sendBlock(Chan& ch) {
   } while (i < pending.size());
 }
 
+// Polls of a channel before the loader sleeps in poll(). On an x86_64 PC a wake-up costs about 57 us and the
+// polls save it. On the aarch64 phone (Dimensity 9000) they only cost: compiling hello.cpp took 1.33 s without and
+// 1.53 s with 200 polls, so only x86_64 polls. None with one CPU either, where the helper cannot run during them.
+static int spinTries() {
+  static const int tries = [] {
+#if defined(__x86_64__)
+    cpu_set_t set;
+
+    return sched_getaffinity(0, sizeof set, &set) == 0 && CPU_COUNT(&set) > 1 ? 200 : 0;
+#else
+    return 0;
+#endif
+  }();
+  return tries;
+}
+
 NativeCpu::RecvResult NativeCpu::recvBlock(Chan& ch, double deadline, uint64_t& kind) {
   const size_t rb = (size_t)slots->nregs * slots->wsize;
   std::vector<uint8_t> buf(rb + 8);
@@ -419,18 +436,34 @@ NativeCpu::RecvResult NativeCpu::recvBlock(Chan& ch, double deadline, uint64_t& 
       ms = (int)(left * 1000) + 1;
     }
 
-    pollfd p = {ch.sock, POLLIN, 0};
-    int pr = poll(&p, 1, ms);
+    // The program usually sends its next system call within a few microseconds. Waking a sleeping process
+    // takes several times that.
+    ssize_t n = -1;
+    bool again = true;
 
-    if (pr < 0 && errno == EINTR) {
-      continue;
+    for (int i = 0; i < spinTries() && again; i++) {
+      n = ::recv(ch.sock, buf.data(), buf.size(), MSG_DONTWAIT);
+      // 0 is the end of the channel, unless the helper has sent its last message and closed the socket while this
+      // call looked at the queue (the kernel reports the close but not the message). poll() and a recv without
+      // MSG_DONTWAIT below see both.
+      again = (n < 0 && errno == EAGAIN) || n == 0;
     }
 
-    if (pr == 0) {
-      continue; // re-check the deadline
+    if (again) {
+      pollfd p = {ch.sock, POLLIN, 0};
+      int pr = poll(&p, 1, ms);
+
+      if (pr < 0 && errno == EINTR) {
+        continue;
+      }
+
+      if (pr == 0) {
+        continue; // re-check the deadline
+      }
+
+      n = pr < 0 ? -1 : ::recv(ch.sock, buf.data(), buf.size(), 0);
     }
 
-    ssize_t n = pr < 0 ? -1 : ::recv(ch.sock, buf.data(), buf.size(), 0);
     if (n < 0 && errno == EINTR) {
       continue;
     }

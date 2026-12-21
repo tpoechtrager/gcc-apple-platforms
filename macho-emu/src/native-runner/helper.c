@@ -223,6 +223,7 @@ static volatile u32 applied; /* real threads: the sequence number of the last op
 static u64 slice_us;  /* the time slice, 0: no preemption */
 static int capturing; /* the helper takes the start state of the program (slot 0) */
 static int spawn_lock;
+static int spin_tries; /* polls of the channel before the helper sleeps in recvmsg; 0 with one CPU */
 static void ctx_save(void* uc, u64 slot);
 static void ctx_restore(void* uc, u64 slot);
 static void timer_disarm(void);
@@ -308,7 +309,16 @@ static int getmsg(struct hthr* t) {
   int spawn_failed = 0;
   struct iovec iov = {buf, sizeof t->buf};
   struct msghdr mh = {0, 0, &iov, 1, ctl, sizeof t->ctl, 0};
-  long n = sc(NR_recvmsg, t->sock, (long)&mh, 0, 0, 0, 0);
+  long n = -11; /* EAGAIN */
+
+  /* The loader usually answers within a few microseconds. Waking a sleeping process takes several times that. */
+  for (int i = 0; i < spin_tries && n == -11; i++) {
+    n = sc(NR_recvmsg, t->sock, (long)&mh, 0x40 /* MSG_DONTWAIT */, 0, 0, 0);
+    if (!n) /* the close of the socket may be reported before the last message, see recvBlock in the loader */
+      n = -11;
+  }
+  if (n == -11)
+    n = sc(NR_recvmsg, t->sock, (long)&mh, 0, 0, 0, 0);
 
   if (n < (long)(24 + sizeof t->out.r))
     die(120);
@@ -823,6 +833,18 @@ void helper_main(void) {
       sc(NR_sigaction, SIGALRM, (long)&al, 0, 8, 0, 0))
     die(124);
   sc(NR_prctl, 1, 9, 0, 0, 0, 0); /* PR_SET_PDEATHSIG, SIGKILL: no helper without its loader */
+  {
+    unsigned char set[128];
+    long k = sc(NR_sched_getaffinity, 0, sizeof set, (long)set, 0, 0, 0), cpus = 0;
+
+    for (long i = 0; i < k; i++)
+      for (int b = 0; b < 8; b++)
+        cpus += set[i] >> b & 1;
+#if defined(__x86_64__) /* see spinTries in loader/cpu/native/native.cpp */
+    spin_tries = cpus > 1 ? 200 : 0;
+#endif
+    (void)cpus;
+  }
   while (!getmsg(t))
     ;
   /* Take the start state of the program (FP registers and so on) the way a signal sees it. */
