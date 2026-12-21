@@ -1,5 +1,5 @@
 
-// Selected LLVM Support services. Process calls live in clang-process.c.
+// Selected LLVM Support services. Process calls live in process.c.
 #include <sys/resource.h>
 #include <sys/utsname.h>
 #include <sys/time.h>

@@ -17,7 +17,7 @@ extern long long strtoll(const char*, char**, int);
 extern int __maskrune(int, unsigned long);
 extern int __tolower(int), __toupper(int);
 
-#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
+#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and unsupported.c */
 void* __dso_handle;
 
 #include "cxa-atexit.h"
@@ -32,7 +32,7 @@ int __cxa_thread_atexit(void (*f)(void*), void* arg, void* dso) {
   return 0;
 }
 
-#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
+#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and unsupported.c */
 extern void* emu_aligned(size_t, size_t);
 
 void* aligned_alloc(size_t align, size_t size) {
@@ -638,7 +638,7 @@ char* nl_langinfo(int item) {
 }
 #endif
 
-#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
+#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and unsupported.c */
 /* libc++ of a newer SDK looks up a symbol of the C++ library with dlopen to find the empty string of libstdc++. No library to open. */
 void* dlopen(const char* p, int f) {
   (void)p;
