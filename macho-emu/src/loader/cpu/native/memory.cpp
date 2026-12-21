@@ -168,6 +168,29 @@ bool NativeCpu::mapFile(uint64_t addr, uint64_t size, int prot, const Bytes& d, 
   return true;
 }
 
+bool NativeCpu::discard(uint64_t addr, uint64_t size) {
+  if (!covered(addr, size)) {
+    return false;
+  }
+
+  promote(addr, size); // a page that is still the file of the program is copied first, then freed like the others
+
+  // The mapping of this process and the one of the helper share the pages of one memfd: freeing them here
+  // makes both read zeros.
+  for (uint64_t a = addr, end = addr + size; a < end;) {
+    Region* r = find(a);
+    uint64_t k = std::min(end, r->end) - a;
+
+    if (madvise(r->local + (a - r->start), k, MADV_REMOVE) != 0) {
+      memset(r->local + (a - r->start), 0, k);
+    }
+
+    a += k;
+  }
+
+  return true;
+}
+
 uint8_t* NativeCpu::hostPtr(uint64_t addr, size_t n, bool write) {
   Region* r = find(addr);
 

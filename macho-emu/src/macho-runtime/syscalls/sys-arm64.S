@@ -48,6 +48,7 @@
   SYS       _emu_clock, 0x1016
   SYS       _emu_host_info, 0x1017
   SYS       _emu_munmap, 73
+  SYS       _emu_madvise, 75
 
 // int setjmp(jmp_buf): x19-x28, fp, lr, sp, d8-d15 (168 bytes of the 192 of jmp_buf).
   .globl    _setjmp, __setjmp, _sigsetjmp

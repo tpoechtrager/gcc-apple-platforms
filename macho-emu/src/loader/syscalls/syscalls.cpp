@@ -352,6 +352,6 @@ void Syscalls::dispatchCall() {
     }
 
     default:
-      return memoryCall(num, r0, r1);
+      return memoryCall(num, r0, r1, r2);
   }
 }

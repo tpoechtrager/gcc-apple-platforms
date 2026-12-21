@@ -91,3 +91,19 @@ bool Memory::mapFile(uint64_t addr, uint64_t size, int prot, const Bytes& d, uin
 
   return !filesize || write(addr, d.data() + off, filesize);
 }
+
+bool Memory::discard(uint64_t addr, uint64_t size) {
+  static const uint8_t zeros[65536] = {};
+
+  for (uint64_t done = 0; done < size;) {
+    size_t n = (size_t)std::min<uint64_t>(sizeof zeros, size - done);
+
+    if (!write(addr + done, zeros, n)) {
+      return false;
+    }
+
+    done += n;
+  }
+
+  return true;
+}

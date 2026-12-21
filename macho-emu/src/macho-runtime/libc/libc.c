@@ -34,6 +34,8 @@ static inline int __isctype(int c, unsigned long f) {
 extern void __armv7run_exit(int) __attribute__((noreturn));
 /* The destructors of the thread-local variables of the main thread run first (pthread-stubs.c). */
 extern void emu_tlv_run_dtors(void);
+/* Threads started by pthread_create that have not ended (pthread-stubs.c). */
+extern volatile unsigned emu_threads;
 extern void __armv7run_abort(void) __attribute__((noreturn));
 
 /* Header before each block, 16 bytes on all targets.  size is the usable
@@ -45,11 +47,21 @@ struct blk {
 
 #define BLK_FREE 1
 #define BLK_ALIGNED 2 /* emu_aligned result, next is the real block */
+#define BLK_PURGED 4  /* free block above HEAP_CARVE whose pages madvise has released */
 #define BLK_FLAGS 15
 #define HEAP_SMALL 1024  /* 16 byte classes up to here */
-#define HEAP_BIG 0x20000 /* power of two classes up to here, then mmap */
-#define HEAP_NBINS (HEAP_SMALL / 16 + 7)
+#define HEAP_CARVE 0x20000 /* power of two classes up to here are cut from chunks */
+#define HEAP_BIG 0x40000000 /* power of two classes up to here, then mmap */
+#define HEAP_NBINS (HEAP_SMALL / 16 + 20)
 #define HEAP_CHUNK 0x100000
+#define HEAP_CACHE_MAX 0x40000000 /* free bytes that blocks above HEAP_CARVE may keep mapped */
+#ifndef HEAP_DIRTY_MAX
+#define HEAP_DIRTY_MAX 0x4000000 /* of these, bytes that may keep their pages */
+#endif
+#ifndef HEAP_DIRTY_THREAD
+#define HEAP_DIRTY_THREAD 0x2000000 /* and further bytes per running thread of pthread_create */
+#endif
+#define HEAP_PURGE_ALIGN 0x4000 /* the largest page size of a guest */
 
 struct sink {
   char* buf;        /* NULL: write to fd */
@@ -66,10 +78,11 @@ struct sink {
 #define F_ZERO 16
 
 #define MAXATEXIT 64
-extern struct blk* heap_bins[HEAP_NBINS];
+extern struct blk *heap_bins[HEAP_NBINS], *heap_tails[HEAP_NBINS]; /* tails: the last block of a bin above HEAP_CARVE */
 extern char *heap_cur, *heap_end;
 extern size_t heap_in_use, heap_in_use_max;  /* of the blocks in use, for malloc_zone_statistics */
 extern unsigned heap_blocks;
+extern size_t heap_cached, heap_dirty; /* bytes of free blocks above HEAP_CARVE, and of those with pages */
 extern void (*atexit_fn[MAXATEXIT])(void);
 extern int atexit_n;
 extern unsigned long rand_state;
@@ -281,9 +294,13 @@ void bcopy(const void* s, void* d, size_t n) {
 /* ---- malloc ---- */
 
 /* Size classes with one free list each, no coalescing.  Small blocks are
-   cut from 1 MiB chunks.  Big blocks get their own mmap and are given back
-   with munmap when they are freed.  heap_lock protects the lists and the
-   counters.  */
+   cut from 1 MiB chunks.  Blocks above HEAP_CARVE get their own mmap and stay
+   mapped on their free list for reuse (up to HEAP_CACHE_MAX bytes): a fresh
+   mapping costs a page fault per page and a memfd in the loader.  Free blocks
+   keep their pages up to HEAP_DIRTY_MAX bytes in total, plus HEAP_DIRTY_THREAD
+   per running thread; further ones give them back with madvise (BLK_PURGED)
+   and stay mapped.  Blocks above HEAP_BIG are mapped and unmapped for each
+   call.  heap_lock protects the lists and the counters.  */
 
 /* What malloc_zone_statistics reports: the usable size of the blocks in use. */
 static void heap_account(size_t size) {
@@ -329,6 +346,23 @@ static void* heap_alloc(size_t n) {
   i = heap_bin(n, &sz);
   if ((b = heap_bins[i])) {
     heap_bins[i] = b->next;
+    if (sz > HEAP_CARVE) {
+      if (!b->next)
+        heap_tails[i] = 0;
+      heap_cached -= sz;
+      if (!(b->size & BLK_PURGED))
+        heap_dirty -= sz;
+    }
+    b->size = sz;
+    heap_account(sz);
+    return b + 1;
+  }
+
+  if (sz > HEAP_CARVE) {
+    b = mmap(0, sz + sizeof *b, 3, 0x1002, -1, 0);
+
+    if ((intptr_t)b == -1 || !b)
+      return 0;
     b->size = sz;
     heap_account(sz);
     return b + 1;
@@ -395,13 +429,43 @@ void free(void* p) {
   heap_blocks--;
   heap_in_use -= sz;
 
-  if (sz > HEAP_BIG) {
+  if (sz > HEAP_BIG || (sz > HEAP_CARVE && heap_cached + sz > HEAP_CACHE_MAX)) {
     emu_unlock(&heap_lock);
     munmap(b, sz + sizeof *b);
     return;
   }
 
+  if (sz > HEAP_CARVE) {
+    heap_cached += sz;
+    if (heap_dirty + sz > HEAP_DIRTY_MAX + (size_t)emu_threads * HEAP_DIRTY_THREAD) {
+      /* The pages from the first boundary after the header to the last one before the end. */
+      uintptr_t lo = ((uintptr_t)b + sizeof *b + HEAP_PURGE_ALIGN - 1) & ~(uintptr_t)(HEAP_PURGE_ALIGN - 1);
+      uintptr_t hi = ((uintptr_t)b + sizeof *b + sz) & ~(uintptr_t)(HEAP_PURGE_ALIGN - 1);
+
+      /* The block is on no list until it is purged.  With --native, madvise
+         is a call of the loader (about 1 ms for 1 to 16 MB); under the lock
+         it made the other threads wait.  */
+      emu_unlock(&heap_lock);
+      if (hi > lo)
+        madvise((void*)lo, hi - lo, 4 /* MADV_DONTNEED of Darwin */);
+      emu_lock(&heap_lock);
+      b->size |= BLK_PURGED;
+      /* At the end, so that malloc takes the blocks that have pages first. */
+      int i = heap_bin(sz, &c);
+      b->next = 0;
+      if (heap_tails[i])
+        heap_tails[i]->next = b;
+      else
+        heap_bins[i] = b;
+      heap_tails[i] = b;
+      emu_unlock(&heap_lock);
+      return;
+    }
+    heap_dirty += sz;
+  }
   int i = heap_bin(sz, &c);
+  if (sz > HEAP_CARVE && !heap_bins[i])
+    heap_tails[i] = b;
   b->next = heap_bins[i];
   heap_bins[i] = b;
   emu_unlock(&heap_lock);
@@ -1932,9 +1996,9 @@ void __libc_init(void* sp) {
 
 //@@data
 volatile int heap_lock, atexit_lock, env_lock, stdio_lock;
-struct blk* heap_bins[HEAP_NBINS];
+struct blk *heap_bins[HEAP_NBINS], *heap_tails[HEAP_NBINS];
 char *heap_cur, *heap_end;
-size_t heap_in_use, heap_in_use_max;
+size_t heap_in_use, heap_in_use_max, heap_cached, heap_dirty;
 unsigned heap_blocks;
 void (*atexit_fn[MAXATEXIT])(void);
 int atexit_n;

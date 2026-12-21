@@ -37,6 +37,7 @@ const CallInfo CALLS[] = {
     {guest::Call::GetPpid, "GetPpid", Result::Plain, true},
     {guest::Call::Mmap, "Mmap", Result::Address, true},
     {guest::Call::Munmap, "Munmap", Result::Minus1, true},
+    {guest::Call::Madvise, "Madvise", Result::Minus1, true},
     {guest::Call::MmapLow, "MmapLow", Result::Address, true},
     {guest::Call::Seek, "Seek", Result::Minus1, true},
     {guest::Call::Abort, "Abort", Result::Plain, false},
@@ -247,6 +248,10 @@ void Syscalls::dispatchTraced() {
     case guest::Call::Mmap:
     case guest::Call::MmapLow:
       args = ptr(r0) + ", " + size(r1);
+      break;
+
+    case guest::Call::Madvise:
+      args = ptr(r0) + ", " + size(r1) + ", " + std::to_string(r2);
       break;
 
     case guest::Call::Munmap:

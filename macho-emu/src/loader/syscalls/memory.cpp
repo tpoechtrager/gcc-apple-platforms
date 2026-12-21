@@ -3,7 +3,7 @@
 // Mach VM calls return kern_return_t directly, unlike mmap.
 enum KernelResult { Success = 0, NoSpace = 3, InvalidArgument = 4 };
 
-void Syscalls::memoryCall(uint64_t num, uint64_t r0, uint64_t r1) {
+void Syscalls::memoryCall(uint64_t num, uint64_t r0, uint64_t r1, uint64_t r2) {
   Memory& m = machine.mem();
   uint64_t page = machine.arch().page;
   int ws = machine.arch().ws;
@@ -48,6 +48,26 @@ void Syscalls::memoryCall(uint64_t num, uint64_t r0, uint64_t r1) {
       if (mapsReady) {
         lowMap.release(r0, r0 + size, page, unmap);
         highMap.release(r0, r0 + size, page, unmap);
+      }
+
+      machine.setRet(0);
+      return;
+    }
+
+    case guest::Call::Madvise: { // madvise(addr, len, advice): the pages of anonymous memory that the program does not
+                                 // need are freed; the other advice is ignored
+      enum { DarwinDontneed = 4, DarwinFree = 5, DarwinFreeReusable = 7 }; // the numbers of Darwin
+      uint64_t size = roundup(r1, page);
+
+      if (r0 % page || size < r1 || r0 + size < r0) {
+        machine.setRet(-1);
+        return;
+      }
+
+      if (size && (r2 == DarwinDontneed || r2 == DarwinFree || r2 == DarwinFreeReusable) &&
+          !m.discard(r0, size)) {
+        machine.setRet(-1);
+        return;
       }
 
       machine.setRet(0);

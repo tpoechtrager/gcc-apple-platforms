@@ -12,6 +12,7 @@
 extern int emu_info(uintptr_t, void*, unsigned);
 extern void* emu_map(void*, size_t, int, int, int, off_t);
 extern int emu_munmap(void*, size_t);
+extern int emu_madvise(void*, size_t, int);
 
 static int check(int e) {
   if (!e)
@@ -122,6 +123,16 @@ void* mmap(void* addr, size_t len, int prot, int flags, int fd, off_t offset) {
 
 int munmap(void* p, size_t n) {
   if (emu_munmap(p, n)) {
+    errno = EINVAL;
+    return -1;
+  }
+
+  return 0;
+}
+
+/* MADV_DONTNEED, MADV_FREE and MADV_FREE_REUSABLE free the pages: the range reads zeros afterwards. */
+int madvise(void* p, size_t n, int advice) {
+  if (emu_madvise(p, n, advice)) {
     errno = EINVAL;
     return -1;
   }

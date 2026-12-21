@@ -15,6 +15,7 @@ enum Call : uint64_t {
   GetPid = 20,
   GetPpid = 39,
   Munmap = 73,
+  Madvise = 75,
   Mmap = 197,
   Seek = 199,
   Abort = 0x1000,

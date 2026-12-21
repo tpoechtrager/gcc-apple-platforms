@@ -63,6 +63,7 @@ public:
                uint64_t filesize, bool guest_writes) override;
 
   uint8_t* hostPtr(uint64_t addr, size_t n, bool write) override;
+  bool discard(uint64_t addr, uint64_t size) override;
 
   bool read(uint64_t addr, void* buf, size_t n) override;
 

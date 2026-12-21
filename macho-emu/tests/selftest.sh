@@ -194,6 +194,7 @@ thr-exit-main thr-exit 0 -- --timeout 60 --env MODE=main
 thr-exit-mainexit thr-exit 7 -- --timeout 60 --env MODE=mainexit
 thr-malloc thr-malloc 0 -- --timeout 120
 bigheap bigheap 0 -- --timeout 300
+madvise madvise 0
 thr-atomic thr-atomic 0 -- --timeout 120
 thr-tlsmany thr-tlsmany 0 -- --timeout 120
 thr-live thr-live 0 -- --timeout 300 --env N=@LIVE@ @LIMIT@

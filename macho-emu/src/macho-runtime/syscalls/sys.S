@@ -43,6 +43,7 @@
   SYSL      _emu_clock, 0x1016
   SYSL      _emu_host_info, 0x1017
   SYSL      _emu_munmap, 73
+  SYSL      _emu_madvise, 75
   SYS       _close, 6
   SYS       _unlink, 10
   SYS       _getpid, 20

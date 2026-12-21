@@ -32,7 +32,7 @@ private:
 
   void dispatchCall();
   void dispatchTraced();
-  void memoryCall(uint64_t num, uint64_t r0, uint64_t r1);
+  void memoryCall(uint64_t num, uint64_t r0, uint64_t r1, uint64_t r2);
   std::vector<std::string> pointerVector(uint64_t addr);
   std::vector<std::string> processEnv(uint64_t addr);
   int startProcess(bool exec, std::string path, std::vector<std::string> argv,
