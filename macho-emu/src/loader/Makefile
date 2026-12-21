@@ -1,14 +1,17 @@
-# emu-run: the C++ loader of macho-emu. It uses an installed Unicorn 2.1 or newer (pkg-config unicorn);
-# otherwise Unicorn 2.1.4 is built from source (static, ARM, AArch64 and x86 only) into tmp/ of macho-emu.
+# emu-run: the C++ loader of macho-emu. With an installed Unicorn 2.1 or newer (pkg-config unicorn), it takes the
+# headers from it and loads libunicorn with dlopen when Unicorn mode starts (--native never loads it).
+# Otherwise Unicorn 2.1.4 is built from source (static, ARM, AArch64 and x86 only) into tmp/ of macho-emu and linked.
 # The objects and the program go into build/loader/ (both ignored by git).
 #   make            build Unicorn (once, if there is none of the system) and emu-run
 #   make UNICORN_SYSTEM=0   build Unicorn 2.1.4 even if the system has one
+#   make UNICORN_DLOPEN=0   link the system libunicorn directly (it must then be installed to run --native too)
 #   (macOS: Unicorn mode only; cmake must be in PATH, see README)
 #   make UNICORN=0  build without Unicorn (only a native runner)
 CXX ?= g++
 CXXFLAGS ?= -std=c++14 -O2 -Wall
 UNICORN ?= 1
 UNICORN_SYSTEM ?= 1
+UNICORN_DLOPEN ?= 1
 EMU := ../..
 TMP := $(EMU)/tmp
 OUT := $(EMU)/build/loader
@@ -26,7 +29,16 @@ UC_SYS := $(if $(filter 1,$(UNICORN_SYSTEM)),$(shell pkg-config --atleast-versio
 ifneq ($(UC_SYS),)
 $(info emu-run: Unicorn $(UC_SYS) of the system)
 CPPFLAGS += -DHAVE_UNICORN=1 $(shell pkg-config --cflags unicorn)
+ifeq ($(UNICORN_DLOPEN),1)
+CPPFLAGS += -DUNICORN_DLOPEN=1
+# dlopen is in libc on macOS, FreeBSD, OpenBSD and glibc 2.34 or newer; older glibc needs libdl.
+LIBS := -lpthread -lm
+ifeq ($(HOST_OS),Linux)
+LIBS += -ldl
+endif
+else
 LIBS := $(shell pkg-config --libs unicorn) -lpthread -lm
+endif
 DEPLIB :=
 else
 CPPFLAGS += -DHAVE_UNICORN=1 -I$(UC_SRC)/include
@@ -42,7 +54,7 @@ endif
 OBJS := $(SRCS:%.cpp=$(OUT)/obj/%.o)
 
 # Everything is built again when the choice of Unicorn changes (other headers, other library).
-UC_CHOICE := $(if $(filter 1,$(UNICORN)),$(if $(UC_SYS),system-$(UC_SYS),2.1.4),none)
+UC_CHOICE := $(if $(filter 1,$(UNICORN)),$(if $(UC_SYS),system-$(UC_SYS)-dlopen$(UNICORN_DLOPEN),2.1.4),none)
 UC_STAMP := $(OUT)/unicorn-choice
 $(shell mkdir -p $(OUT); [ "$$(cat $(UC_STAMP) 2>/dev/null)" = "$(UC_CHOICE)" ] || echo "$(UC_CHOICE)" > $(UC_STAMP))
 

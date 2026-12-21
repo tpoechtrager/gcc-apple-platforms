@@ -1,7 +1,7 @@
 # The C++ loader
 
-Run `make loader` from the directory containing `emu-run`. The loader uses C++14 and links  
-Unicorn statically. The paths below are relative to [src/loader/](src/loader/).
+Run `make loader` from the directory containing `emu-run`. The loader uses C++14. It links  
+Unicorn statically (own build) or loads the system library at the first use (see the README). The paths below are relative to [src/loader/](src/loader/).
 
 ## From the command line to the first instruction
 
@@ -64,7 +64,9 @@ must lie below 4 GB asks for it with `emu_map_low` (the stacks of the threads: t
 
 - `cpu/unicorn/unicorn.cpp` maps host memory with `uc_mem_map_ptr`. A hook that catches a  
   `Fail` stops emulation and saves the exception for `run` to rethrow. ARM instruction decoding  
-  for `--check-align` lives in `cpu/unicorn/alignment.cpp`.
+  for `--check-align` lives in `cpu/unicorn/alignment.cpp`. `cpu/unicorn/unicorn-api.cpp` holds the table  
+  of the Unicorn functions that `unicorn.cpp` calls (`ucf->mem_map_ptr` and so on). It is filled  
+  with `dlsym` the first time Unicorn is needed, or from the linked symbols in a static build.
 - `cpu/native/native.cpp` exchanges registers and mapping requests with the Linux helper. Each  
   request contains four words. Map requests also pass a descriptor via `SCM_RIGHTS`. For a  
   private file mapping the protection occupies the low byte of the fourth word and the page  

@@ -1,4 +1,5 @@
 #include "alignment.h"
+#include "unicorn-api.h"
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -12,6 +13,8 @@
 #include "cpu/cpu.h"
 
 namespace {
+
+const UcApi* ucf; // set by makeUnicornCpu before the first use
 
 // Fault table of Unicorn errors.
 bool faultFor(uc_err e, Fault& f) {
@@ -42,7 +45,7 @@ bool faultFor(uc_err e, Fault& f) {
   }
 
   f.code = EXIT_INTERNAL;
-  f.text = std::string("emulator error: ") + uc_strerror(e);
+  f.text = std::string("emulator error: ") + ucf->strerror(e);
   return false;
 }
 
@@ -54,20 +57,20 @@ public:
     switch (a) {
       case ARCH_ARM64:
       case ARCH_ARM64_32:
-        e = uc_open(UC_ARCH_ARM64, UC_MODE_ARM, &uc);
+        e = ucf->open(UC_ARCH_ARM64, UC_MODE_ARM, &uc);
         break;
 
       case ARCH_ARM32:
-        e = uc_open(UC_ARCH_ARM, UC_MODE_ARM, &uc);
+        e = ucf->open(UC_ARCH_ARM, UC_MODE_ARM, &uc);
         break;
 
       default:
-        e = uc_open(UC_ARCH_X86, UC_MODE_64, &uc);
+        e = ucf->open(UC_ARCH_X86, UC_MODE_64, &uc);
         break;
     }
 
     if (e != UC_ERR_OK) {
-      throw Fail(EXIT_INTERNAL, std::string("internal error: ") + uc_strerror(e));
+      throw Fail(EXIT_INTERNAL, std::string("internal error: ") + ucf->strerror(e));
     }
 
     setModel(o.model);
@@ -75,7 +78,7 @@ public:
   }
 
   ~UnicornCpu() {
-    uc_close(uc);
+    ucf->close(uc);
   }
 
   struct Block {
@@ -87,15 +90,15 @@ public:
 
   // ---- Memory ----
   bool map(uint64_t addr, uint64_t size, int prot) override {
-    return uc_mem_map(uc, addr, size, up(prot)) == UC_ERR_OK;
+    return ucf->mem_map(uc, addr, size, up(prot)) == UC_ERR_OK;
   }
 
   bool protect(uint64_t addr, uint64_t size, int prot) override {
-    return uc_mem_protect(uc, addr, size, up(prot)) == UC_ERR_OK;
+    return ucf->mem_protect(uc, addr, size, up(prot)) == UC_ERR_OK;
   }
 
   bool unmap(uint64_t addr, uint64_t size) override {
-    bool ok = uc_mem_unmap(uc, addr, size) == UC_ERR_OK;
+    bool ok = ucf->mem_unmap(uc, addr, size) == UC_ERR_OK;
 
     if (ok) { // host blocks that overlap: free a block that is unmapped as a whole, forget the
               // others
@@ -123,7 +126,7 @@ public:
       return Memory::mapFile(addr, size, prot, d, off, filesize, guest_writes);
     }
 
-    if (uc_mem_map_ptr(uc, addr, size, up(prot), p) != UC_ERR_OK) {
+    if (ucf->mem_map_ptr(uc, addr, size, up(prot), p) != UC_ERR_OK) {
       munmap(p, size);
       return false;
     }
@@ -146,22 +149,22 @@ public:
   }
 
   bool read(uint64_t addr, void* buf, size_t n) override {
-    return uc_mem_read(uc, addr, buf, n) == UC_ERR_OK;
+    return ucf->mem_read(uc, addr, buf, n) == UC_ERR_OK;
   }
 
   bool write(uint64_t addr, const void* buf, size_t n) override {
-    return uc_mem_write(uc, addr, buf, n) == UC_ERR_OK;
+    return ucf->mem_write(uc, addr, buf, n) == UC_ERR_OK;
   }
 
   // ---- registers ----
   // R_PC of ARM32 carries the Thumb bit (bit 0) like the start address of uc_emu_start.
   uint64_t reg(Reg r) override {
     uint64_t v = 0;
-    uc_reg_read(uc, ucReg(r), &v);
+    ucf->reg_read(uc, ucReg(r), &v);
 
     if (r == R_PC && arch == ARCH_ARM32) {
       uint32_t cpsr = 0;
-      uc_reg_read(uc, UC_ARM_REG_CPSR, &cpsr);
+      ucf->reg_read(uc, UC_ARM_REG_CPSR, &cpsr);
       v |= cpsr >> 5 & 1;
     }
 
@@ -173,15 +176,15 @@ public:
       // Writing the PC register resets the Thumb state in Unicorn, so write the PC first and the
       // CPSR after it.
       uint64_t pc = v & ~1ull;
-      uc_reg_write(uc, ucReg(r), &pc);
+      ucf->reg_write(uc, ucReg(r), &pc);
       uint32_t cpsr = 0;
-      uc_reg_read(uc, UC_ARM_REG_CPSR, &cpsr);
+      ucf->reg_read(uc, UC_ARM_REG_CPSR, &cpsr);
       cpsr = (cpsr & ~0x0600fc20u) | (uint32_t)(v & 1) << 5; // ARM or Thumb state, no IT block
-      uc_reg_write(uc, UC_ARM_REG_CPSR, &cpsr);
+      ucf->reg_write(uc, UC_ARM_REG_CPSR, &cpsr);
       return;
     }
 
-    uc_reg_write(uc, ucReg(r), &v);
+    ucf->reg_write(uc, ucReg(r), &v);
   }
 
   void initState() override {
@@ -190,23 +193,23 @@ public:
         break;
       case ARCH_ARM32: {
         uint32_t v = 0;
-        uc_reg_read(uc, UC_ARM_REG_C1_C0_2, &v);
+        ucf->reg_read(uc, UC_ARM_REG_C1_C0_2, &v);
         v |= 0xf << 20;
-        uc_reg_write(uc, UC_ARM_REG_C1_C0_2, &v);
+        ucf->reg_write(uc, UC_ARM_REG_C1_C0_2, &v);
         v = 0x40000000;
-        uc_reg_write(uc, UC_ARM_REG_FPEXC, &v);
+        ucf->reg_write(uc, UC_ARM_REG_FPEXC, &v);
         break;
       }
 
       default: {
         uint64_t v = 3 << 20; // FP and SIMD: CPACR_EL1 FPEN, full access
-        uc_reg_write(uc, UC_ARM64_REG_CPACR_EL1, &v);
+        ucf->reg_write(uc, UC_ARM64_REG_CPACR_EL1, &v);
       }
     }
   }
 
   void stop() override {
-    uc_emu_stop(uc);
+    ucf->emu_stop(uc);
   }
 
   bool takeRestart(uint64_t& pc) override {
@@ -243,12 +246,12 @@ public:
         std::unique_lock<std::mutex> lk(t->mu);
 
         if (!t->cv.wait_for(lk, std::chrono::microseconds(timeout_us), [t] { return t->done; })) {
-          uc_emu_stop(uc);
+          ucf->emu_stop(uc);
         }
       });
     }
 
-    uc_err e = uc_emu_start(uc, start, until, 0, count);
+    uc_err e = ucf->emu_start(uc, start, until, 0, count);
 
     if (t) {
       if (getpid() == owner) {
@@ -281,7 +284,7 @@ public:
   Context contextSave() override {
     uc_context* c = nullptr;
 
-    if (uc_context_alloc(uc, &c) != UC_ERR_OK || uc_context_save(uc, c) != UC_ERR_OK) {
+    if (ucf->context_alloc(uc, &c) != UC_ERR_OK || ucf->context_save(uc, c) != UC_ERR_OK) {
       throw Fail(EXIT_INTERNAL, "internal error: contextSave");
     }
 
@@ -289,11 +292,11 @@ public:
   }
 
   void contextRestore(Context c) override {
-    uc_context_restore(uc, (uc_context*)c);
+    ucf->context_restore(uc, (uc_context*)c);
   }
 
   void contextFree(Context c) override {
-    uc_context_free((uc_context*)c);
+    ucf->context_free((uc_context*)c);
   }
 
 private:
@@ -443,7 +446,7 @@ private:
       throw Fail(EXIT_BAD_IMAGE, "--cpu " + m + " is not a processor of this architecture");
     }
 
-    uc_ctl_set_cpu_model(uc, model);
+    ucf->ctl(uc, UC_CTL_WRITE(UC_CTL_CPU_MODEL, 1), model);
   }
 
   static void onIntr(uc_engine* u, uint32_t intno, void* user) {
@@ -453,7 +456,7 @@ private:
       c->handler->interrupt((int)intno);
     } catch (Fail& e) {
       c->pending.reset(new Fail(e));
-      uc_emu_stop(u);
+      ucf->emu_stop(u);
     }
   }
 
@@ -467,7 +470,7 @@ private:
     uint64_t pc = c->reg(R_PC);
     uint32_t insn;
 
-    if (uc_mem_read(u, pc, &insn, 4) != UC_ERR_OK) {
+    if (ucf->mem_read(u, pc, &insn, 4) != UC_ERR_OK) {
       return;
     }
 
@@ -477,7 +480,7 @@ private:
           new Fail(EXIT_ALIGN_FAULT, fmt("unaligned access to 0x%llx, pc=0x%llx lr=0x%llx",
                                          (unsigned long long)address, (unsigned long long)pc,
                                          (unsigned long long)c->reg(R_LR))));
-      uc_emu_stop(u);
+      ucf->emu_stop(u);
     }
   }
 
@@ -489,7 +492,7 @@ private:
       c->handler->syscallInsn();
     } catch (Fail& e) {
       c->pending.reset(new Fail(e));
-      uc_emu_stop(u);
+      ucf->emu_stop(u);
     }
   }
 
@@ -504,7 +507,7 @@ private:
     if ((address >> 32) && low) {
       uint32_t t;
 
-      if (uc_mem_read(u, low, &t, 4) != UC_ERR_OK) {
+      if (ucf->mem_read(u, low, &t, 4) != UC_ERR_OK) {
         return false;
       }
 
@@ -522,26 +525,26 @@ private:
     }
 
     uint32_t pc, cpsr;
-    uc_reg_read(u, UC_ARM_REG_PC, &pc);
-    uc_reg_read(u, UC_ARM_REG_CPSR, &cpsr);
+    ucf->reg_read(u, UC_ARM_REG_PC, &pc);
+    ucf->reg_read(u, UC_ARM_REG_CPSR, &cpsr);
     uint8_t b[4];
 
-    if (uc_mem_read(u, pc, b, 4) != UC_ERR_OK) {
+    if (ucf->mem_read(u, pc, b, 4) != UC_ERR_OK) {
       return;
     }
 
     int hint, rn = 0;
     int need = needsAlignment32(b, cpsr & 0x20, hint, rn);
     uint32_t lr;
-    uc_reg_read(u, UC_ARM_REG_LR, &lr);
+    ucf->reg_read(u, UC_ARM_REG_LR, &lr);
 
     if (hint) {
       uint32_t base;
 
       if (rn < 13) {
-        uc_reg_read(u, UC_ARM_REG_R0 + rn, &base);
+        ucf->reg_read(u, UC_ARM_REG_R0 + rn, &base);
       } else if (rn == 13) {
-        uc_reg_read(u, UC_ARM_REG_SP, &base);
+        ucf->reg_read(u, UC_ARM_REG_SP, &base);
       } else if (rn == 14) {
         base = lr;
       } else {
@@ -553,7 +556,7 @@ private:
             EXIT_ALIGN_FAULT,
             fmt("alignment hint of %d bytes, base register r%d = 0x%08x, pc=0x%08x lr=0x%08x", hint,
                 rn, base, pc, lr)));
-        uc_emu_stop(u);
+        ucf->emu_stop(u);
       }
 
       return;
@@ -563,26 +566,26 @@ private:
       c->pending.reset(
           new Fail(EXIT_ALIGN_FAULT, fmt("unaligned access to 0x%08x, pc=0x%08x lr=0x%08x",
                                          (unsigned)address, pc, lr)));
-      uc_emu_stop(u);
+      ucf->emu_stop(u);
     }
   }
 
   void addHooks() {
     uc_hook h;
-    uc_hook_add(uc, &h, UC_HOOK_INTR, (void*)onIntr, this, 1, 0);
+    ucf->hook_add(uc, &h, UC_HOOK_INTR, (void*)onIntr, this, 1, 0);
 
     if (arch == ARCH_X86_64) {
-      uc_hook_add(uc, &h, UC_HOOK_INSN, (void*)onSyscall, this, 1, 0, UC_X86_INS_SYSCALL);
+      ucf->hook_add(uc, &h, UC_HOOK_INSN, (void*)onSyscall, this, 1, 0, UC_X86_INS_SYSCALL);
     }
 
     if (arch == ARCH_ARM64_32) {
-      uc_hook_add(uc, &h, UC_HOOK_MEM_FETCH_UNMAPPED, (void*)onFetchHigh, this, 1, 0);
+      ucf->hook_add(uc, &h, UC_HOOK_MEM_FETCH_UNMAPPED, (void*)onFetchHigh, this, 1, 0);
     }
 
     if (opts.checkAlign && (arch == ARCH_ARM64 || arch == ARCH_ARM64_32)) {
-      uc_hook_add(uc, &h, UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, (void*)onMem64, this, 1, 0);
+      ucf->hook_add(uc, &h, UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, (void*)onMem64, this, 1, 0);
     } else if (opts.checkAlign && arch == ARCH_ARM32) {
-      uc_hook_add(uc, &h, UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, (void*)onMem32, this, 1, 0);
+      ucf->hook_add(uc, &h, UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, (void*)onMem32, this, 1, 0);
     }
   }
 };
@@ -590,5 +593,6 @@ private:
 } // namespace
 
 std::unique_ptr<Cpu> makeUnicornCpu(ArchKind arch, const CpuOptions& o, CpuHandler* h) {
+  ucf = loadUnicorn();
   return std::unique_ptr<Cpu>(new UnicornCpu(arch, o, h));
 }

@@ -110,8 +110,13 @@ architecture, as in OSXCross with the `stable` or `latest` flavor. lld does not 
 `LD64=<path>` to use a particular ld64.
 
 If `pkg-config` finds Unicorn 2.1 or newer (for example `pacman -S unicorn` or  
-`brew install unicorn`), the loader links it and does not build its own. Otherwise it builds  
-Unicorn 2.1.4 statically. `make UNICORN_SYSTEM=0 loader` builds 2.1.4 even with a system Unicorn.
+`brew install unicorn`), the loader takes its headers and does not build its own. It loads  
+`libunicorn.so.2` (`libunicorn.2.dylib` on macOS) with `dlopen` when it first needs Unicorn.  
+`--native` never loads it, so a host without Unicorn can run native programs. If the library is  
+missing, the loader prints an error. Set `EMU_UNICORN_LIB=<path>` to load a library from another  
+location. `make UNICORN_DLOPEN=0 loader` links the system library at build time instead.  
+Without a system Unicorn, the build compiles Unicorn 2.1.4 and links it statically.  
+`make UNICORN_SYSTEM=0 loader` builds 2.1.4 even with a system Unicorn.
 
 ```sh
 make -j"$(getconf _NPROCESSORS_ONLN)" loader
@@ -561,7 +566,7 @@ For a loader error, start with [Mach-O parsing](src/loader/macho/macho.cpp),
 Copyright (C) 2026 Thomas Pöchtrager
 
 - macho-emu is under the GNU General Public License, version 2 or later ([COPYING](COPYING)).  
-  The `emu-run` executable links Unicorn (GPLv2).
+  The `emu-run` executable links Unicorn (GPLv2) or loads it at run time.
 - The runtime in [src/macho-runtime/](src/macho-runtime/), which programs link, is under the  
   MIT license ([LICENSE](src/macho-runtime/LICENSE)).
 
