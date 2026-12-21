@@ -13,7 +13,7 @@ static const char* const VALUE_OPTS[] = {"--cpu",      "--timeout", "--max-insns
                                          "--stack-mb", "--lib-dir", "--slice",  "--slice-us", "--arch"};
 
 static const char* USAGE =
-    "usage: emu-run [-h] [--arch ARCH] [--cpu CPU] [--timeout TIMEOUT] [--max-insns MAX_INSNS] [--env ENV] "
+    "usage: emu-run [-h] [--arch ARCH] [--cpu CPU] [--timeout TIMEOUT] [--max-insns MAX_INSNS] [--env ENV] [--host-env] "
     "[--check-align]\n"
     "                   [--stack-mb STACK_MB] [--lib-dir DIR] [--slice N] [--slice-us US] [--trace[=FILE]] [--fixed-clock] [--unicorn | --native [--green-threads]]\n"
     "                   program ...\n";
@@ -93,6 +93,7 @@ static Options parseBinfmtOptions(int argc, char** argv) {
 Options parseOptions(int argc, char** argv) {
   Options o;
   bool unicorn = false;
+  bool hostEnv = false;
   int i = 1;
   const char* name = strrchr(argv[0], '/');
 
@@ -106,6 +107,7 @@ Options parseOptions(int argc, char** argv) {
     usageError("emu-run-native: not supported on macOS (the native mode needs a Linux host)");
 #endif
     o.native = true;
+    hostEnv = true;
   }
 
   const char* fixed = getenv("EMU_FIXED_CLOCK");
@@ -179,6 +181,12 @@ Options parseOptions(int argc, char** argv) {
       o.maxInsns = (uint64_t)toInt(a, val);
     } else if (a == "--env") {
       o.env.push_back(val);
+    } else if (a == "--host-env") {
+      if (has_val) {
+        usageError("argument --host-env: expected no value");
+      }
+
+      hostEnv = true;
     } else if (a == "--stack-mb") {
       o.stackMb = (int)toInt(a, val);
     } else if (a == "--lib-dir") {
@@ -237,6 +245,27 @@ Options parseOptions(int argc, char** argv) {
 
   for (; i < argc; i++) {
     o.args.push_back(argv[i]);
+  }
+
+  if (hostEnv) {
+    // A variable that --env sets replaces the one of the process.
+    std::vector<std::string> merged;
+
+    for (char** e = environ; *e; e++) {
+      std::string name(*e, strcspn(*e, "="));
+      bool replaced = false;
+
+      for (const std::string& v : o.env) {
+        replaced = replaced || (v.size() > name.size() && v.compare(0, name.size(), name) == 0 && v[name.size()] == '=');
+      }
+
+      if (!replaced) {
+        merged.push_back(*e);
+      }
+    }
+
+    merged.insert(merged.end(), o.env.begin(), o.env.end());
+    o.env = merged;
   }
 
   if (o.cpu.empty()) {

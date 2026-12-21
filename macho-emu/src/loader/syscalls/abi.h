@@ -42,6 +42,7 @@ enum Call : uint64_t {
   MmapLow = 0x1015,
   Clock = 0x1016,
   HostInfo = 0x1017,
+  TerminalInfo = 0x1018,
 };
 
 } // namespace guest

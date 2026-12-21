@@ -277,6 +277,10 @@ void Syscalls::dispatchCall() {
       sysHostInfo(r0);
       return;
 
+    case guest::Call::TerminalInfo:
+      sysTerminalInfo(r0);
+      return;
+
     case guest::Call::Wait: { // wait4(pid, status, options), no rusage
       int32_t pid = (int32_t)(r0 & 0xffffffff);
 

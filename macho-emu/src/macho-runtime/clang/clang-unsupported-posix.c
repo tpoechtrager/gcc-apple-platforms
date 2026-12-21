@@ -112,22 +112,6 @@ int removexattr(const char* path, const char* name, int options) {
   return -1;
 }
 
-/* Every descriptor is not a terminal. */
-int tcgetattr(int fd, struct termios* t) {
-  (void)fd;
-  (void)t;
-  errno = ENOTTY;
-  return -1;
-}
-
-int tcsetattr(int fd, int actions, const struct termios* t) {
-  (void)fd;
-  (void)actions;
-  (void)t;
-  errno = ENOTTY;
-  return -1;
-}
-
 /* More socket calls, as Xcode's clang imports them (the connection to a remote cache or a build service). */
 #include <net/if.h>
 #include <sys/uio.h>

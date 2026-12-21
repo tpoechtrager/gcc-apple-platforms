@@ -575,13 +575,6 @@ int pthread_mach_thread_np(void* t) {
 
 extern void *__stdinp, *__stdoutp, *__stderrp;
 
-#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
-int isatty(int fd) {
-  (void)fd;
-  return 0;
-}
-
-#endif
 extern int emu_clock_ns(int id, uint64_t* ns);
 
 /* With --fixed-clock: a clock that advances by a microsecond for every reading. */
@@ -701,14 +694,8 @@ int libiconv_close(void* c) {
   return 0;
 }
 
-/* Files and terminals do not exist for libstdc++'s stream code. */
+/* Files do not exist for libstdc++'s stream code. */
 int __mb_cur_max = 1;
-
-int ioctl(int f, unsigned long r, ...) {
-  (void)f;
-  (void)r;
-  return -1;
-}
 
 int poll(void* p, unsigned n, int t) {
   (void)p;

@@ -163,9 +163,4 @@ void* dlsym(void* handle, const char* name) {
   return NULL;
 }
 
-int isatty(int fd) {
-  (void)fd;
-  return 0;
-}
-
 #endif

@@ -358,7 +358,24 @@ for id in $(echo "$TABLE" | awk 'NF {print $1}'); do
 done
 if [ -z "$EMU_ONLY" ] || [[ thr-parallel =~ $EMU_ONLY ]]; then parallel_check; fi
 if [ -n "$EMU_ONLY" ] && [[ thr-cxx =~ $EMU_ONLY ]]; then cxx_threads_check; fi
-[ -n "$EMU_ONLY" ] && { echo "selftest: $n checks, $fail failed"; [ $fail = 0 ]; exit; }
+[ -n "$EMU_ONLY" ] && { # isatty and TIOCGWINSZ (tcgetattr always fails): no terminal for a pipe, and, when script (util-linux) exists, a terminal of the
+# size that stty sets in a pseudo-terminal.
+tm=${MODES%% *}; [ "$tm" = none ] && tm=
+"$CLANG_REF" -O2 $tm -c "$B/tests/selftest/terminal.c" -o "$OUT/terminal.o" 2> "$OUT/terminal.cc.log" \
+  && "$LINK_STATIC" -o "$OUT/terminal" "$OUT/terminal.o" 2> "$OUT/terminal.ld.log"
+n=$((n+1))
+if [ ! -x "$OUT/terminal" ]; then echo "FAIL terminal: does not build"; fail=$((fail+1))
+else
+  echo | "$EMU_RUN" $NATIVE_OPT "$OUT/terminal" none 2>&1 | cat > "$OUT/terminal.out"; rc=${PIPESTATUS[1]}
+  [ $rc = 0 ] || { echo "FAIL terminal: none: check $rc failed"; fail=$((fail+1)); }
+  if command -v script > /dev/null && script -q -E never -c true /dev/null > /dev/null 2>&1; then
+    n=$((n+1))
+    script -q -e -E never -c "stty rows 31 cols 97; $EMU_RUN $NATIVE_OPT $OUT/terminal tty 31 97" /dev/null > "$OUT/terminal.tty.out" 2>&1
+    rc=$?
+    [ $rc = 0 ] || { echo "FAIL terminal: tty: check $rc failed (see $OUT/terminal.tty.out)"; fail=$((fail+1)); }
+  fi
+fi
+echo "selftest: $n checks, $fail failed"; [ $fail = 0 ]; exit; }
 # Raw exit: atexit handlers do not run when main returns with crt1-raw.o.
 "$LINK_STATIC" --raw-exit -o "$OUT/print-raw" "$OUT/print${MODES%% *}.o" 2>/dev/null
 "$EMU_RUN" $NATIVE_OPT "$OUT/print-raw" arg1 | grep -q '^atexit$' && { echo "FAIL raw exit ran atexit handlers"; fail=$((fail+1)); }
@@ -572,6 +589,23 @@ else
   done
   if [ $rc != 7 ]; then echo "FAIL trace: exit $rc, expected 7: $(tail -1 "$OUT/trace.err")"; fail=$((fail+1))
   elif [ -n "$missing" ]; then echo "FAIL trace: no line (in this order) matches $missing, see $OUT/trace.log"; fail=$((fail+1)); fi
+fi
+# isatty and TIOCGWINSZ (tcgetattr always fails): no terminal for a pipe, and, when script (util-linux) exists, a terminal of the
+# size that stty sets in a pseudo-terminal.
+tm=${MODES%% *}; [ "$tm" = none ] && tm=
+"$CLANG_REF" -O2 $tm -c "$B/tests/selftest/terminal.c" -o "$OUT/terminal.o" 2> "$OUT/terminal.cc.log" \
+  && "$LINK_STATIC" -o "$OUT/terminal" "$OUT/terminal.o" 2> "$OUT/terminal.ld.log"
+n=$((n+1))
+if [ ! -x "$OUT/terminal" ]; then echo "FAIL terminal: does not build"; fail=$((fail+1))
+else
+  echo | "$EMU_RUN" $NATIVE_OPT "$OUT/terminal" none 2>&1 | cat > "$OUT/terminal.out"; rc=${PIPESTATUS[1]}
+  [ $rc = 0 ] || { echo "FAIL terminal: none: check $rc failed"; fail=$((fail+1)); }
+  if command -v script > /dev/null && script -q -E never -c true /dev/null > /dev/null 2>&1; then
+    n=$((n+1))
+    script -q -e -E never -c "stty rows 31 cols 97; $EMU_RUN $NATIVE_OPT $OUT/terminal tty 31 97" /dev/null > "$OUT/terminal.tty.out" 2>&1
+    rc=$?
+    [ $rc = 0 ] || { echo "FAIL terminal: tty: check $rc failed (see $OUT/terminal.tty.out)"; fail=$((fail+1)); }
+  fi
 fi
 echo "selftest: $n checks, $fail failed"
 [ $fail = 0 ]

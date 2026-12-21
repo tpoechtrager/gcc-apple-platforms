@@ -326,9 +326,21 @@ The host starts the program with the guest's arguments, environment, working dir
 file descriptors. This includes pipes and the effects of `dup2`, `close` and `open` file actions.  
 For child processes, `waitpid` and `wait4` report the exit status or terminating signal.
 
-The guest starts with an empty environment unless you pass `--env`. If `PATH` is missing,  
+`emu-run` starts the guest with an empty environment unless you pass `--env` or `--host-env`.  
+`emu-run-native` and `emu-binfmt` pass the environment of the calling process. If `PATH` is missing,  
 `getenv("PATH")` returns `/usr/local/bin:/usr/bin:/bin`. This lets programs such as Clang  
 find host tools by name. See [spawn-host.c](tests/selftest/spawn-host.c) for the tests.
+
+### Terminals
+
+`isatty` and `ioctl(fd, TIOCGWINSZ)` ask the loader whether the host descriptor is a terminal. This  
+works for standard input, output and error and for files the program opened, in Unicorn and native  
+mode. On a terminal, `TIOCGWINSZ` returns the host window size (24 by 80 if the host reports none); on  
+anything else both fail with `ENOTTY`. `tcgetattr`, `tcsetattr` and `ioctl(fd, TIOCGETA)` always fail  
+with `ENOTTY`, so a program cannot switch off echo or enter raw mode. `tcgetattr` fails too because  
+programs that read a password often check only it and would otherwise show the password.  
+Programs that choose escape sequences by `isatty(2)` and `TERM` need the environment of the host:  
+use `emu-run --host-env` or `emu-run-native`.
 
 ### Xcode's clang and ld
 
@@ -353,6 +365,7 @@ Put loader options before the executable. Everything after it goes into the prog
 | `--timeout S` | Stop after S seconds of wall time (default 10, 0 disables the timeout). A program that waits in a host call, such as a `read` from a pipe, ends about a second later. |
 | `--max-insns N` | Stop after N instructions. Useful for reproducing a loop at the same instruction. |
 | `--env NAME=value` | Add one variable to the program's initially empty environment. Repeat for more variables. |
+| `--host-env` | Pass the environment of the calling process. A variable set with `--env` replaces the one of the process. `emu-run-native` and `emu-binfmt` do this without the option. The selftests use `emu-run --native` and keep the empty environment. |
 | `--lib-dir DIR` | Search DIR after the paths recorded in the binary. Repeat for more directories. |
 | `--trace[=FILE]` | Log every system call (thread, name, arguments, result), process launches and the frame chain on `abort()` to stderr, or to FILE. |
 | `--stack-mb N` | Set the main thread's stack size in MiB (default 4). |
@@ -424,7 +437,7 @@ that the loader may run on (the affinity of the process, as `nproc` counts them)
 
 ### Native mode
 
-`./emu-run-native ./program` is shorthand for `./emu-run --native ./program`.  
+`./emu-run-native ./program` is shorthand for `./emu-run --native --host-env ./program`.  
 `./emu-run ./program` and `./emu-run --unicorn ./program` both use Unicorn.  
 The two mode flags are mutually exclusive.
 
