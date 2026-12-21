@@ -9,18 +9,48 @@ void Syscalls::memoryCall(uint64_t num, uint64_t r0, uint64_t r1) {
   int ws = machine.arch().ws;
 
   switch (num) {
-    case guest::Call::Mmap: { // mmap(addr, len, prot, flags, fd, off): anonymous only
-      uint64_t size = roundup(r1, page);
+    case guest::Call::Mmap:    // mmap(addr, len, prot, flags, fd, off): anonymous only
+    case guest::Call::MmapLow: { // the same below 4 GB (64-bit guests: thread stacks)
+      if (!mapsReady) {
+        lowMap.init(HEAP_BASE, HEAP_LIMIT);
+        highMap.init(HEAP64_BASE, HEAP64_LIMIT);
+        mapsReady = true;
+      }
 
-      if (size == 0 || machine.heapNext + size > HEAP_LIMIT) {
+      uint64_t size = roundup(r1, page), addr;
+      AddrRanges& r = machine.arch().wide && num == guest::Call::Mmap ? highMap : lowMap;
+
+      if (size == 0 || size < r1 || !r.alloc(size, page, &addr)) {
         machine.setRet(-1);
         return;
       }
 
-      uint64_t addr = machine.heapNext;
-      m.mmapOrDie(addr, size, MEM_R | MEM_W);
-      machine.heapNext += size + page; // unmapped guard page after each block
+      if (!m.map(addr, size, MEM_R | MEM_W)) { // the host has no memory for it
+        r.cancel(addr, size, page);
+        machine.setRet(-1);
+        return;
+      }
+
       machine.setRet(addr);
+      return;
+    }
+
+    case guest::Call::Munmap: { // munmap(addr, len): what is not mapped is skipped
+      uint64_t size = roundup(r1, page);
+
+      if (r0 % page || size == 0 || r0 + size < r0) {
+        machine.setRet(-1);
+        return;
+      }
+
+      auto unmap = [&](uint64_t a, uint64_t n) { m.unmap(a, n); };
+
+      if (mapsReady) {
+        lowMap.release(r0, r0 + size, page, unmap);
+        highMap.release(r0, r0 + size, page, unmap);
+      }
+
+      machine.setRet(0);
       return;
     }
 

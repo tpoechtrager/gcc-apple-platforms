@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include "syscalls/ranges.h"
 
 class Machine;
 
@@ -15,6 +16,8 @@ public:
 private:
   Machine& machine;
   std::set<uint64_t> vmPages; // page numbers of vm_allocate and vm_remap
+  AddrRanges lowMap, highMap; // mmap below 4 GB, and for 64-bit guests above it (memory.cpp)
+  bool mapsReady = false;
   std::set<int> files;        // host descriptors the program opened
 
   enum class Action : uint32_t { Dup2 = 1, Open = 2, Close = 3 };

@@ -11,6 +11,7 @@
 
 extern int emu_info(uintptr_t, void*, unsigned);
 extern void* emu_map(void*, size_t, int, int, int, off_t);
+extern int emu_munmap(void*, size_t);
 
 static int check(int e) {
   if (!e)
@@ -117,6 +118,15 @@ void* mmap(void* addr, size_t len, int prot, int flags, int fd, off_t offset) {
   }
 
   return mem;
+}
+
+int munmap(void* p, size_t n) {
+  if (emu_munmap(p, n)) {
+    errno = EINVAL;
+    return -1;
+  }
+
+  return 0;
 }
 
 #include <stdarg.h>

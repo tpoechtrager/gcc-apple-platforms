@@ -10,12 +10,22 @@ const uint64_t PAGE = 0x1000;
 const uint64_t PAGE64 = 0x4000; // arm64 page size of Darwin: mmap, vm_allocate, getpagesize
 const uint64_t STACK_TOP = 0x70000000;
 extern uint64_t g_stack_size; // default 4 MB, --stack-mb changes it
+// mmap of every guest below 4 GB. 64-bit guests use it only for what must lie below 4 GB (the stacks of
+// the threads, see emu_map_low); their other mappings come from HEAP64_BASE to HEAP64_LIMIT.
 const uint64_t HEAP_BASE = 0x20000000;
 const uint64_t HEAP_LIMIT = 0x60000000;
+// Above the dylibs of a 64-bit program (from 0x300000000) and below the area of the native helper
+// (0x4000000000). Untouched pages cost no memory.
+const uint64_t HEAP64_BASE = 0x1000000000ull;
+const uint64_t HEAP64_LIMIT = 0x3f00000000ull;
 const uint64_t VM_BASE = 0x60000000; // vm_allocate and vm_remap, up to the stack
 const uint64_t VM_LIMIT = 0x68000000;
 const uint64_t CLREX_STUB =
     0x7fff0000; // a page with one clrex instruction (threads: clear the exclusive monitor)
+
+inline bool inHeap(uint64_t a) {
+  return (HEAP_BASE <= a && a < HEAP_LIMIT) || (HEAP64_BASE <= a && a < HEAP64_LIMIT);
+}
 
 enum ArchKind { ARCH_ARM32, ARCH_ARM64, ARCH_ARM64_32, ARCH_X86_64 };
 

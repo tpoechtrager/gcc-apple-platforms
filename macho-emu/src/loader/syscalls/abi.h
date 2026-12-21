@@ -14,6 +14,7 @@ enum Call : uint64_t {
   Unlink = 10,
   GetPid = 20,
   GetPpid = 39,
+  Munmap = 73,
   Mmap = 197,
   Seek = 199,
   Abort = 0x1000,
@@ -37,6 +38,7 @@ enum Call : uint64_t {
   FutexWake = 0x1012,
   ThreadYield = 0x1013,
   ThreadExit = 0x1014,
+  MmapLow = 0x1015,
 };
 
 } // namespace guest

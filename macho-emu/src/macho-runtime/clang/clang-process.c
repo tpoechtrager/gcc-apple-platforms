@@ -97,11 +97,46 @@ int posix_spawn_file_actions_addopen(void** p, int fd, const char* path, int fla
   return result;
 }
 
+#define SPAWN_CLOEXEC_DEFAULT 0x4000
+
+int posix_spawnattr_init(void** p) {
+  short* flags = calloc(1, sizeof(*flags));
+
+  if (!flags)
+    return ENOMEM;
+  *p = flags;
+  return 0;
+}
+
+int posix_spawnattr_destroy(void** p) {
+  if (!p || !*p)
+    return EINVAL;
+  free(*p);
+  *p = NULL;
+  return 0;
+}
+
+int posix_spawnattr_setflags(void** p, short flags) {
+  if (!p || !*p)
+    return EINVAL;
+  *(short*)*p = flags;
+  return 0;
+}
+
+int posix_spawnattr_getflags(void* const* p, short* flags) {
+  if (!p || !*p)
+    return EINVAL;
+  *flags = *(short*)*p;
+  return 0;
+}
+
+// The x86_64 clang of the Command Line Tools 26.3 sets POSIX_SPAWN_CLOEXEC_DEFAULT. It is accepted but not
+// applied: the child inherits the descriptors without close-on-exec, as with Linux's posix_spawn.
 static int spawn(int* pid, const char* path, void* const* file_actions, void* const* attr,
                  char* const argv[], char* const envp[], int flags) {
   if (!path || !argv)
     return EINVAL;
-  if (attr && *attr)
+  if (attr && *attr && (*(short*)*attr & ~SPAWN_CLOEXEC_DEFAULT))
     return ENOTSUP;
   struct actions* a = file_actions ? *file_actions : NULL;
   struct request r = {PTR(path), PTR(argv),        PTR(envp),      PTR(a ? a->items : NULL),

@@ -5,6 +5,7 @@
 #include <sys/time.h>
 #include <errno.h>
 #include <string.h>
+#include <stdio.h>
 
 extern int emu_info(uintptr_t, void*, unsigned);
 
@@ -98,6 +99,25 @@ struct tm* localtime_r(const time_t* stamp, struct tm* t) {
 
 struct tm* localtime(const time_t* stamp) {
   return gmtime(stamp);
+}
+
+char* asctime_r(const struct tm* t, char* buf) {
+  static const char day[7][4] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+  static const char mon[12][4] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+  if ((unsigned)t->tm_wday > 6 || (unsigned)t->tm_mon > 11) {
+    errno = EOVERFLOW;
+    return NULL;
+  }
+  snprintf(buf, 26, "%.3s %.3s%3d %.2d:%.2d:%.2d %d\n", day[t->tm_wday], mon[t->tm_mon], t->tm_mday,
+           t->tm_hour, t->tm_min, t->tm_sec, 1900 + t->tm_year);
+  return buf;
+}
+
+char* asctime(const struct tm* t) {
+  static char buf[26];
+  return asctime_r(t, buf);
 }
 
 int gettimeofday(struct timeval* tv, void* zone) {

@@ -107,6 +107,10 @@ par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-u
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-unsupported-posix.c" -o "$O/obj/clang-unsupported-posix.o"
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-extra.c" -o "$O/obj/clang-extra.o"
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/libc/posix-misc.c" -o "$O/obj/posix-misc.o"
+# libdispatch, digests and the other libSystem services of Xcode's ld
+par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/libc/dispatch.c" -o "$O/obj/dispatch.o"
+par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/libc/corecrypto.c" -o "$O/obj/corecrypto.o"
+par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/libc/libsystem-os.c" -o "$O/obj/libsystem-os.o"
 if [ "$EMU_ARCH" = armv6 ]; then
   par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/armv6-clang.c" -o "$O/obj/armv6-clang.o"
 fi
@@ -126,6 +130,9 @@ if [ $A64 = 1 ]; then
   fi
 else
   par clang $CF -c "$B/src/macho-runtime/tls/tlv-arm32.S" -o "$O/obj/tlv-asm.o"
+fi
+if [ $X64 = 1 ]; then # arm64 and arm64_32 have ___chkstk_darwin in sys-arm64.S
+  par clang $CF -c "$B/src/macho-runtime/libc/chkstk-x86_64.S" -o "$O/obj/chkstk.o"
 fi
 par clang $CL -ffreestanding -c "$B/src/macho-runtime/crt/mod-init.c" -o "$O/obj/mod-init.o"
 par clang $CL -ffreestanding -c "$B/src/macho-runtime/dyld/dyld-images.c" -o "$O/obj/dyld-images.o"
@@ -301,9 +308,35 @@ dylib_link() {
     exit 1
   }
 }
+# dylib_link_as <file name> <install name> <objects>: the same with another install name (frameworks).
+dylib_link_as() {
+  local n=$1 inst=$2
+  shift 2
+  SDKROOT=$SDK run "$LD" -arch "$EMU_ARCH" -dylib -install_name "$inst" -current_version 1 -compatibility_version 1 \
+    $EMU_LD_MIN "$EMU_VER" $EMU_LD_SDK -syslibroot "$SDK" "$@" -lSystem -o "$O/$n" 2>&1 | grep -v "directory not found for option '-F" || true
+  [ -f "$O/$n" ] || {
+    echo "build.sh: cannot link $n" >&2
+    exit 1
+  }
+}
 mkdir -p "$O/usrlib"
 run clang $CF -ffreestanding -fvisibility=hidden -c "$B/src/macho-runtime/usrlib/resolv.c" -o "$O/usrlib/resolv.o"
 dylib_link libresolv.9.dylib "$O/usrlib/resolv.o"
+# The libraries that Xcode's ld imports besides libSystem (usrlib/objc.c): stand-ins that do nothing. Xcode's ld
+# is an arm64 macOS program, but the same names serve the programs of every 64-bit variant (arm64, arm64_32, x86_64,
+# all platforms). 32-bit ARM gets libobjc only: the other three libraries are the ones that ld imports, and there are
+# no 32-bit ARM programs of Xcode's tools; libobjc exists on iOS and watchOS with the same install name.
+U=$B/src/macho-runtime/usrlib
+run clang $CF -ffreestanding -fvisibility=hidden -c "$U/objc.c" -o "$O/usrlib/objc.o"
+dylib_link libobjc.A.dylib "$O/usrlib/objc.o"
+if [ $A64 = 1 ]; then
+  run clang $CF -ffreestanding -fvisibility=hidden -DFOUNDATION_CLASSES='X(NSJSONSerialization) X(NSString) X(NSNumber)' -c "$U/foundation.c" -o "$O/usrlib/foundation.o"
+  dylib_link_as Foundation /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation "$O/usrlib/foundation.o"
+  run clang $CF -ffreestanding -fvisibility=hidden -DFOUNDATION_CLASSES='X(NSArray) X(NSDictionary) X(NSInputStream)' -c "$U/foundation.c" -o "$O/usrlib/corefoundation.o"
+  dylib_link_as CoreFoundation /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation "$O/usrlib/corefoundation.o"
+  run clang $CF -ffreestanding -fvisibility=hidden -c "$U/coreanalytics.c" -o "$O/usrlib/coreanalytics.o"
+  dylib_link_as CoreAnalytics /System/Library/PrivateFrameworks/CoreAnalytics.framework/Versions/A/CoreAnalytics "$O/usrlib/coreanalytics.o"
+fi
 [ "${ZLIB:-0}" = 1 ] && . "$B/src/macho-runtime/usrlib/build-zlib.sh"
 [ "${LIBCXX:-0}" = 1 ] && . "$B/src/macho-runtime/libcxx/build-libcxx.sh"
 echo "Done: $O"

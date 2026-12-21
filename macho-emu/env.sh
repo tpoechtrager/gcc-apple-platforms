@@ -75,7 +75,7 @@ mkdir -p "$TMPDIR"
 # ld64: LD64=<path>; else ld64 of cctools-port in TMPDIR/cctools once it is built; else the ld of xcrun
 # (OSXCross with the stable or latest flavor) if it is ld64 with TAPI support and EMU_ARCH; else
 # src/macho-runtime/build.sh builds ld64 into TMPDIR/cctools on its first run (ld64_build). lld (ld64.lld,
-# the llvm flavor of OSXCross) cannot link static programs or 32-bit ARM, and Apple's ld-prime is untested.
+# the llvm flavor of OSXCross) cannot link static programs or 32-bit ARM, and Apple's ld-prime (Xcode's ld) is not used here.
 ld64_usable() { # path; sets LD64_WHY when it is not usable
   local v
   v=$("$1" -v 2>&1)

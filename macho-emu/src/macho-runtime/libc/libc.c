@@ -66,7 +66,7 @@ struct sink {
 #define F_ZERO 16
 
 #define MAXATEXIT 64
-extern struct blk *heap_bins[HEAP_NBINS], *heap_big;
+extern struct blk* heap_bins[HEAP_NBINS];
 extern char *heap_cur, *heap_end;
 extern size_t heap_in_use, heap_in_use_max;  /* of the blocks in use, for malloc_zone_statistics */
 extern unsigned heap_blocks;
@@ -281,9 +281,9 @@ void bcopy(const void* s, void* d, size_t n) {
 /* ---- malloc ---- */
 
 /* Size classes with one free list each, no coalescing.  Small blocks are
-   cut from 1 MiB chunks.  Big blocks get their own mmap.  munmap does not
-   free memory in the emulator, so freed big blocks go to the heap_big
-   list for reuse.  heap_lock protects the lists and the counters.  */
+   cut from 1 MiB chunks.  Big blocks get their own mmap and are given back
+   with munmap when they are freed.  heap_lock protects the lists and the
+   counters.  */
 
 /* What malloc_zone_statistics reports: the usable size of the blocks in use. */
 static void heap_account(size_t size) {
@@ -309,18 +309,11 @@ static int heap_bin(size_t n, size_t* sz) {
 }
 
 static void* heap_alloc(size_t n) {
-  struct blk *b, **pb;
+  struct blk* b;
   size_t sz;
   int i;
 
   if (n > HEAP_BIG) {
-    for (pb = &heap_big; (b = *pb); pb = &b->next)
-      if ((b->size & ~(size_t)BLK_FLAGS) >= n) {
-        *pb = b->next;
-        b->size &= ~(size_t)BLK_FREE;
-        heap_account(b->size & ~(size_t)BLK_FLAGS);
-        return b + 1;
-      }
     if (n > (size_t)-1 / 2)
       return 0;
     sz = (n + sizeof *b + 0xfff) & ~(size_t)0xfff;
@@ -403,9 +396,8 @@ void free(void* p) {
   heap_in_use -= sz;
 
   if (sz > HEAP_BIG) {
-    b->next = heap_big;
-    heap_big = b;
     emu_unlock(&heap_lock);
+    munmap(b, sz + sizeof *b);
     return;
   }
 
@@ -443,6 +435,27 @@ void* calloc(size_t a, size_t b) {
   if (p)
     memset(p, 0, n);
   return p;
+}
+
+/* The usable size of a block of malloc, and the size that a request of n bytes gets. */
+size_t malloc_size(const void* p) {
+  if (!p)
+    return 0;
+
+  const struct blk* b = (const struct blk*)p - 1;
+
+  if (b->size & BLK_ALIGNED)
+    b = b->next;
+  return b->size & ~(size_t)BLK_FLAGS;
+}
+
+size_t malloc_good_size(size_t n) {
+  size_t sz;
+
+  if (n > HEAP_BIG)
+    return ((n + sizeof(struct blk) + 0xfff) & ~(size_t)0xfff) - sizeof(struct blk);
+  heap_bin(n, &sz);
+  return sz;
 }
 
 void* realloc(void* p, size_t n) {
@@ -1907,7 +1920,7 @@ void __libc_init(void* sp) {
 
 //@@data
 volatile int heap_lock, atexit_lock, env_lock, stdio_lock;
-struct blk *heap_bins[HEAP_NBINS], *heap_big;
+struct blk* heap_bins[HEAP_NBINS];
 char *heap_cur, *heap_end;
 size_t heap_in_use, heap_in_use_max;
 unsigned heap_blocks;

@@ -26,6 +26,22 @@ static std::string runtimeVariant(const Bytes& image, const ArchInfo& arch) {
   }
 }
 
+// The comm page that xnu maps into every x86_64 process (osfmk/i386/cpu_capabilities.h). Apple's tools read the CPU
+// capabilities from it (the ld of the Command Line Tools tests the translation bit before it replaces the output).
+// Only the signature, the version and the capabilities are filled in; bit 62 (running under Rosetta) stays clear.
+static void mapCommPage(Memory& m) {
+  const uint64_t base = 0x7fffffe00000ull;
+  const uint64_t caps = 0x1 | 0x2 | 0x4 | 0x8 | 0x20 | 0x80 | 0x100 | 0x200 | 0x400 | 0x800 | (1ull << 16);
+  uint8_t page[0x40] = {};
+
+  memcpy(page, "commpage 64-bit", 15);
+  memcpy(page + 0x10, &caps, sizeof(caps));
+  page[0x1e] = 14;
+  memcpy(page + 0x20, &caps, 4);
+  m.mmapOrDie(base, 0x2000, MEM_R);
+  m.mustWrite(base, page, sizeof(page));
+}
+
 uint64_t Machine::prepareProgram(const Bytes& d, const CpuModel& model) {
   const Options& a = args;
   Memory& m = mem();
@@ -88,6 +104,10 @@ uint64_t Machine::prepareProgram(const Bytes& d, const CpuModel& model) {
   std::vector<std::string> envp = a.env;
   std::vector<std::string> argv = {a.program};
   argv.insert(argv.end(), a.args.begin(), a.args.end());
+
+  if (ai->x86) {
+    mapCommPage(m);
+  }
 
   uint64_t sp = buildStack(argv, envp);
   cpu_->setReg(R_SP, sp);

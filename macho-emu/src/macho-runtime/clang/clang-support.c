@@ -56,13 +56,6 @@ int sigprocmask(int how, const sigset_t* s, sigset_t* old) {
   return 0;
 }
 
-// Mappings live until the process exits, like the rest of the emulator heap.
-int munmap(void* p, size_t n) {
-  (void)p;
-  (void)n;
-  return 0;
-}
-
 extern int emu_info(uintptr_t, void*, unsigned);
 
 int _NSGetExecutablePath(char* buf, uint32_t* size) {

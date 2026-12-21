@@ -1,7 +1,7 @@
 # The C++ loader
 
 Run `make loader` from the directory containing `emu-run`. The loader uses C++14 and links  
-Unicorn statically. The paths below are relative to [src/loader/](../src/loader/).
+Unicorn statically. The paths below are relative to [src/loader/](src/loader/).
 
 ## From the command line to the first instruction
 
@@ -36,9 +36,11 @@ symbol, follow the import from `macho/binding.cpp` through `DynLoader::lookup` t
 `macho/image.cpp`. Positive ordinals select a dependency by load order. Flat and weak lookups  
 can search all images. The loader binds lazy imports at startup.
 
-`DynLoader::candidates` also tries `<runtime directory>/<file name>` for a dylib below `/usr/lib`.  
-`build.sh` puts `libresolv.9.dylib` there, and `libc++.1.dylib`, `libc++abi.dylib` and  
-`libz.1.dylib` with `LIBCXX=1` and `ZLIB=1`. When none is found, `loadDeps` names the directory and  
+`DynLoader::candidates` also tries `<runtime directory>/<file name>` for a dylib below `/usr/lib` or  
+`/System/Library`. `build.sh` puts `libresolv.9.dylib` there, and `libc++.1.dylib`, `libc++abi.dylib` and  
+`libz.1.dylib` with `LIBCXX=1` and `ZLIB=1`. It also builds `libobjc.A.dylib` and, for the 64-bit architectures, `Foundation`,  
+`CoreFoundation` and `CoreAnalytics`, the stand-ins that Xcode's ld imports (`usrlib/objc.c`,  
+`foundation.c`, `coreanalytics.c`). When none is found, `loadDeps` names the directory and  
 the build option. `LC_CODE_SIGNATURE` is ignored in every image. Xcode's clang is such a dynamic  
 program (chained fixups, `LC_RPATH`, TLV descriptors).  
 
@@ -52,6 +54,13 @@ The runtime tables have 256 slots. The loader warns if it cannot publish every e
 `cpu/cpu.h` names registers by role. For example, `R_NUM` identifies the system call number in  
 x16, r12 or rax. Both backends implement `Memory` so the loader and system calls can access  
 guest addresses without knowing which backend owns the mapping.
+
+`mmap` and `munmap` (`syscalls/memory.cpp`) use a first-fit allocator over a range of addresses, which merges
+free neighbours (`syscalls/ranges.h`). 64-bit guests get 64 GB to 252 GB (`HEAP64_BASE`, above the dylibs and
+below the helper area of the native runner), 32-bit guests 0x20000000 to 0x60000000. Each block is followed
+by an unmapped guard page. `munmap` unmaps the pages, which the native runner frees on the host. Everything that
+must lie below 4 GB asks for it with `emu_map_low` (the stacks of the threads: the table `owner` of
+`emu_tself` covers only the first 4 GB); in a 32-bit guest it is the same call as `mmap`.
 
 - `cpu/unicorn/unicorn.cpp` maps host memory with `uc_mem_map_ptr`. A hook that catches a  
   `Fail` stops emulation and saves the exception for `run` to rethrow. ARM instruction decoding  

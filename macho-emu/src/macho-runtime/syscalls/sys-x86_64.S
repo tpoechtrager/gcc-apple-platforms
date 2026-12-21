@@ -47,6 +47,8 @@
   SYS       _emu_fwake_raw, 0x1012
   SYS       _emu_tyield, 0x1013
   SYS       _emu_texit, 0x1014
+  SYS       _emu_map_low, 0x1015
+  SYS       _emu_munmap, 73
 
 // int setjmp(jmp_buf): rbx, rbp, r12-r15, rsp and the return address (64 bytes of the 148 of jmp_buf).
   .globl    _setjmp, __setjmp, _sigsetjmp

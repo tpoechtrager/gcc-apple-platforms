@@ -1,6 +1,6 @@
-# Xcode's clang
+# Xcode's clang and ld
 
-macho-emu runs the `clang` of Xcode. You can run it in two ways:
+macho-emu runs `clang` and `ld` from Xcode and the Command Line Tools. You can run them in two ways:
 
 - **Native (Linux only):** The host CPU runs the program directly, without emulation. The binary  
   must contain a slice for the host's architecture:
@@ -10,16 +10,17 @@ macho-emu runs the `clang` of Xcode. You can run it in two ways:
 - **Unicorn:** Unicorn emulates the CPU. It runs any slice on Linux and macOS hosts, but is much  
   slower.
 
-The Xcode license agreement governs where you may use the tools. Check the agreement before  
-running them on other hardware.
+The Xcode and Command Line Tools license agreements govern where you may use the tools. Check the  
+agreements before running the tools on other hardware.
 
 ## Which slice runs where
 
 | Tools | Slices |
 |---|---|
 | Xcode 27.3 | arm64 |
+| Command Line Tools 26.3 | x86_64 and arm64 |
 
-Only Xcode 27.3 was tested. Xcode versions that still run on Intel Macs  
+Only the two versions in the table were tested. Xcode versions that still run on Intel Macs  
 should have universal tools as well.
 
 `emu-run-native` selects the slice that matches the host's architecture. With Unicorn, choose a  
@@ -40,16 +41,33 @@ TC=/path/to/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr
 SDK=sdks/MacOSX27.3.sdk
 ```
 
-Keep the directory layout under `$TC` intact. `clang` needs `lib/clang/<version>`.
+For the Command Line Tools, set `TC` to `/path/to/CommandLineTools/usr` and link against the macOS  
+26.5 SDK. The libtapi in the Command Line Tools cannot read the `.tbd` files in the 27.3 SDKs  
+("unknown architecture arm64e.x1").
 
-Use `emu-run-native` to run clang natively. `emu-run` uses Unicorn and stops the program after  
+Keep the directory layout under `$TC` intact. `clang` needs `lib/clang/<version>`. `ld` loads  
+`lib/libtapi.dylib`, `lib/libcodedirectory.dylib` and `lib/libLTO.dylib` relative to its own  
+location.
+
+Use `emu-run-native` to run the tools natively. `emu-run` uses Unicorn and stops the program after  
 10 seconds. For real work, add `--timeout 0`.
 
-## Compile
+## Compile and link
 
 ```sh
 ./emu-run-native "$TC/bin/clang" -target arm64-apple-macos14 -isysroot "$SDK" -c hello.c -o hello.o
-./emu-run-native "$TC/bin/clang++" -target arm64-apple-macos14 -isysroot "$SDK" -O2 -c hello.cpp -o hellopp.o
+./emu-run-native "$TC/bin/clang" -target arm64-apple-macos14 -isysroot "$SDK" hello.c -o hello
+./emu-run-native "$TC/bin/clang++" -target arm64-apple-macos14 -isysroot "$SDK" -O2 hello.cpp -o hellopp
+./emu-run-native "$TC/bin/ld" -arch arm64 -platform_version macos 14.0 27.3 \
+  -syslibroot "$SDK" -lSystem hello.o -o hello
 ```
 
-Native mode and Unicorn produce identical object files.
+The two versions after `-platform_version` are the minimum version and the SDK version, in that  
+order. If you omit `-c`, the driver calls `ld` for you. `-flto` and `-flto=thin` work.
+
+`ld` signs arm64 macOS programs ad hoc, as it does on a Mac. For iOS and x86_64 macOS, `ld` signs  
+programs only if you pass `-adhoc_codesign`. For an iOS device, sign the program with `codesign`  
+afterwards.
+
+For both arm64 and x86_64 targets, the object files and programs were byte-for-byte identical to  
+those produced by the same tools on a Mac. Native mode and Unicorn also produced identical files.

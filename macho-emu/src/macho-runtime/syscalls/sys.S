@@ -39,6 +39,8 @@
   SYSL      _emu_fwake_raw, 0x1012
   SYSL      _emu_tyield, 0x1013
   SYSL      _emu_texit, 0x1014
+  SYSL      _emu_map_low, 0x1015
+  SYSL      _emu_munmap, 73
   SYS       _close, 6
   SYS       _unlink, 10
   SYS       _getpid, 20

@@ -17,6 +17,10 @@ int posix_spawn_file_actions_init(posix_spawn_file_actions_t*);
 int posix_spawn_file_actions_destroy(posix_spawn_file_actions_t*);
 int posix_spawn_file_actions_adddup2(posix_spawn_file_actions_t*, int, int);
 int posix_spawn_file_actions_addclose(posix_spawn_file_actions_t*, int);
+int posix_spawnattr_init(void**);
+int posix_spawnattr_destroy(void**);
+int posix_spawnattr_setflags(void**, short);
+int posix_spawnattr_getflags(void* const*, short*);
 
 static int n;
 #define CHECK(c)    \
@@ -67,6 +71,18 @@ int main(void) {
   char* sh7[] = {"sh", "-c", "exit 7", 0};
   CHECK(run(0, "/bin/sh", sh7, envp, out, sizeof out) == 7);
 
+  // The attributes: POSIX_SPAWN_CLOEXEC_DEFAULT (0x4000, set by the clang of the Command Line Tools) is accepted,
+  // another flag is refused (ENOTSUP).
+  void* attr;
+  short flags = 0;
+  int pid, status;
+  CHECK(posix_spawnattr_init(&attr) == 0 && posix_spawnattr_getflags(&attr, &flags) == 0 && flags == 0);
+  CHECK(posix_spawnattr_setflags(&attr, 0x4000) == 0 && posix_spawnattr_getflags(&attr, &flags) == 0 && flags == 0x4000);
+  CHECK(posix_spawn(&pid, "/bin/sh", 0, &attr, sh7, envp) == 0 && waitpid(pid, &status, 0) == pid);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 7);
+  CHECK(posix_spawnattr_setflags(&attr, 0x1) == 0 && posix_spawn(&pid, "/bin/sh", 0, &attr, sh7, envp) == ENOTSUP);
+  CHECK(posix_spawnattr_destroy(&attr) == 0 && attr == 0);
+
   // The guest environment, found through PATH of the guest (env prints what it was given).
   char* envv[] = {"env", 0};
   CHECK(run(1, "env", envv, envp, out, sizeof out) == 0);
@@ -103,7 +119,6 @@ int main(void) {
 
   // A signal ends the child: the status reports it.
   char* kill9[] = {"sh", "-c", "kill -9 $$", 0};
-  int pid, status;
   CHECK(posix_spawn(&pid, "/bin/sh", 0, 0, kill9, envp) == 0);
   CHECK(waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) && WTERMSIG(status) == 9);
   return 0;

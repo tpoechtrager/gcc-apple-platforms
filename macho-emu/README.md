@@ -8,8 +8,9 @@ an x86_64 PC, compile it again with Clang and compare the results. You don't nee
 compatible CPU, you can also [run the same binary natively](#native-mode).
 
 macho-emu has its own Mach-O loader and a small C library. The runtime implements enough of  
-libSystem to run Apple's compiler, `clang`, from Xcode. On Linux, the host CPU runs it  
-natively, without emulation, if the binary has a slice for the host's architecture:
+libSystem to run Apple's compiler and linker, `clang` and `ld` (ld-prime), from Xcode and the  
+Command Line Tools. On Linux, the host CPU runs them natively, without emulation, if the binary has  
+a slice for the host's architecture:
 
 - An x86_64 PC runs the x86_64 slice.
 - An arm64 host, such as a board, a server or an Android phone with a Linux chroot, runs the arm64  
@@ -33,8 +34,11 @@ programs with your privileges. This applies in both modes.
  ┌──────────────────────────── emu-run: loading ─────────────────────────────┐
  │ 1. pick the slice of a universal binary (--arch, --cpu or the host)       │
  │ 2. map the segments of the program                                        │
- │ 3. dyld-linked: map libsystem (build/macho-runtime/<variant>/) and the    │
- │    dylibs (@rpath, @loader_path, --lib-dir), each in the program's slice  │
+ │ 3. dyld-linked: map libsystem and the dylibs of /usr/lib and              │
+ │    /System/Library that the runtime has (libc++, libz, libresolv,         │
+ │    stand-ins), all from build/macho-runtime/<variant>/, and the program's │
+ │    own dylibs (@rpath, @loader_path, --lib-dir), each in the program's    │
+ │    slice                                                                  │
  │ 4. rebase and bind (opcodes or chained fixups), lazy imports up front;    │
  │    an unresolved import stops here with exit 118                          │
  │ 5. publish images, initializers, TLS and unwind info to the runtime       │
@@ -44,32 +48,38 @@ programs with your privileges. This applies in both modes.
                    │ default                               │ --native
                    ▼                                       ▼
  ┌───────────── Unicorn ─────────────┐   ┌───────────── native ──────────────┐
- │ CPU emulation, any host           │   │ Linux only, the host's own        │
- │ (Linux or macOS), any guest       │   │ architecture: x86_64 on x86_64;   │
- │ architecture above                │   │ arm64, arm64_32 and 32-bit ARM    │
- │                                   │   │ on aarch64                        │
+ │ Emulates the CPU. Runs on any     │   │ Linux only, on the host's own     │
+ │ host (Linux or macOS) and runs    │   │ architecture: x86_64 on x86_64;   │
+ │ every guest architecture above.   │   │ arm64, arm64_32 and 32-bit ARM on │
+ │                                   │   │ aarch64.                          │
  │ CPU models: 1176, a8, a15, a7,    │   │                                   │
- │ max, haswell, ...; --check-align  │   │ a helper process (helper32,       │
- │                                   │   │ helper64, helper-x86_64) maps     │
- │ threads: up to 64 take turns,     │   │ the program from shared memfds    │
- │ N instructions each (--slice);    │   │ and runs it on the host CPU;      │
- │ never preempted inside the C      │   │ seccomp turns each system call    │
- │ library; virtual clock, exit      │   │ into SIGSYS, the handler sends    │
- │ 122 on deadlock                   │   │ the registers to the loader       │
- │                                   │   │                                   │
- │                                   │   │ threads: one host thread each,    │
- │                                   │   │ at the same time (default), or    │
- │                                   │   │ --green-threads: timer slices     │
+ │ max, haswell and others.          │   │ A helper process (helper32,       │
+ │ --check-align checks alignment.   │   │ helper64, helper-x86_64) maps the │
+ │                                   │   │ program from shared memfds and    │
+ │ Threads take turns on one CPU:    │   │ runs it on the host CPU. seccomp  │
+ │ each runs N instructions          │   │ turns each system call into       │
+ │ (--slice), then the next one. A   │   │ SIGSYS, and the handler sends the │
+ │ switch never happens inside the C │   │ registers to the loader.          │
+ │ library. Time is a virtual clock. │   │                                   │
+ │ If all threads wait, the program  │   │ By default every guest thread     │
+ │ ends with exit 122.               │   │ runs on its own host thread, so   │
+ │                                   │   │ all threads run in parallel on    │
+ │                                   │   │ several CPUs. With                │
+ │                                   │   │ --green-threads they take turns   │
+ │                                   │   │ on one CPU instead, switched by a │
+ │                                   │   │ timer.                            │
  └─────────────────┬─────────────────┘   └─────────────────┬─────────────────┘
                    │ svc, syscall                          │ SIGSYS
                    └───────────────────┬───────────────────┘
                                        ▼ Darwin system calls and Mach traps
  ┌────────────────────────── emu-run: system calls ──────────────────────────┐
- │ files: open, read, stat in the Darwin layout, Darwin errno values         │
- │ processes: posix_spawn and exec; a Mach-O program runs through emu-run    │
- │   again, a host program starts directly                                   │
- │ memory: anonymous mmap, Mach vm_allocate; time; threads                   │
- │ an unsupported call stops the program with exit 120                       │
+ │ Files: open, read, stat and the rest, with Darwin's struct layouts and    │
+ │ errno values.                                                             │
+ │ Processes: posix_spawn and exec. A Mach-O program runs through emu-run    │
+ │ again; a host program starts directly.                                    │
+ │ Memory: anonymous mmap and munmap (64-bit programs get up to 188 GB),     │
+ │ Mach vm_allocate. Also time and threads.                                  │
+ │ An unsupported call stops the program with exit 120.                      │
  └─────────────────────────────────────┬─────────────────────────────────────┘
                                        ▼
                               Linux or macOS host
@@ -201,7 +211,7 @@ settings don't carry over to the next test.
 
 ## Build and test the emulator
 
-On Linux, `make` builds the C++ loader, the native helpers and every runtime with a matching SDK.  
+`make` builds the C++ loader, the native helpers and every runtime whose SDK is in `sdks/` (on macOS only the loader).  
 The helpers need `clang` and `ld.lld` in `PATH`. You can override them with `CC=<path>` and `LD=<path>`.
 
 | Command | What it builds |
@@ -263,40 +273,62 @@ from the runtime directory by its file name. `build.sh` builds these:
 | `libresolv.9.dylib` | always | `res_9_ninit` (fails), `res_9_getservers` and `res_9_ndestroy` (do nothing). |
 | `libc++.1.dylib`, `libc++abi.dylib` | `LIBCXX=1`, every variant | libc++ and libc++abi of the llvm-project version of your Clang, configured like the SDK's. `libc++.1.dylib` re-exports `libc++abi.dylib`. Exceptions: DWARF (arm64, arm64_32, armv7k, x86_64) or SjLj (armv6, armv7, armv7s). |
 | `libz.1.dylib` | `ZLIB=1`, every variant | zlib 1.3.1, from `zlib/` of the GCC tree or the pinned tarball of zlib.net. |
+| `libobjc.A.dylib`, `Foundation`, `CoreFoundation`, `CoreAnalytics` | always; 32-bit ARM only `libobjc.A.dylib` | Stand-ins for the libraries that [Xcode's ld](XCODE-TOOLS.md) imports. They are found by their file name, also below `/System/Library/`. |
 
 `LIBCXX=1` fetches `libcxx`, `libcxxabi` and `libc` of llvm-project into `tmp/` on the first build.  
 Without the option a program that needs `/usr/lib/libc++.1.dylib` fails with status 118 and a  
 message that names the option. [libcxx.cpp](tests/selftest/libcxx.cpp) and  
 [zlib.c](tests/selftest/zlib.c) run in `selftest.sh` when the runtime has the dylibs.  
 
-Notes on the 32-bit ARM variants: armv6 is built with the C headers of the newest iPhoneOS SDK that has  
-armv7, because the 4.2 SDK is too old for them. Its dylibs use a flat namespace, so that the functions that  
-the 4.2 libSystem stub lacks are found by name in the runtime's libsystem. The self test links programs of  
-armv6 and armv7 against the headers of llvm-project and the dylibs of the runtime directory (the SDKs have  
-no usable libc++). Programs for armv7k need `-femit-dwarf-unwind=dwarf-only`: its libunwind reads no  
-compact unwind, and ld64 drops the DWARF entries of functions that have it.  
+### C++ libraries and ARM exceptions
 
-For C++, link GCC's libstdc++ statically, supply `libstdc++.6.dylib` and its dependencies, or  
-use the libc++ of the runtime (`LIBCXX=1`). Exceptions use SjLj on armv6, armv7 and  
-armv7s, and DWARF with LLVM's libunwind on armv7k, arm64 and arm64_32.
+Choose one way to provide the C++ standard library for your program.
+
+- Link GCC's libstdc++ statically.
+- Provide `libstdc++.6.dylib` and its dependencies at runtime.
+- Build the emulator's runtime with `LIBCXX=1` and link against its libc++.
+
+| Architecture | Exception handling | Compiler flags |
+|---|---|---|
+| armv6, armv7, armv7s | SjLj (setjmp/longjmp) | No extra flag required for unwinding |
+| armv7k | DWARF with LLVM's libunwind | `-femit-dwarf-unwind=dwarf-only` |
+| arm64, arm64_32 | DWARF with LLVM's libunwind | No extra flag required for unwinding |
+
+**Why armv7k needs DWARF-only output.** Its libunwind cannot read compact unwind information.  
+When a function has compact unwind information, ld64 drops its DWARF entries. The flag keeps  
+the DWARF entries that libunwind needs.
+
+**Older iPhoneOS SDKs** have two limitations that affect the runtime build and self-tests.
+
+- **armv6:** The 4.2 SDK's C headers are too old. The runtime uses headers from the newest  
+  iPhoneOS SDK that still supports armv7. Its armv6 dylibs use a flat namespace so functions  
+  missing from the 4.2 libSystem stub resolve by name in the runtime's libsystem.
+- **armv6 and armv7:** Neither SDK provides a usable libc++. The self-test compiles with  
+  headers from llvm-project and links against the dylibs in the runtime directory.
 
 ### Starting other programs
 
-A guest that calls `posix_spawn`, `posix_spawnp`, `execve` or `execvp` starts the program on the host with  
-the guest's arguments, environment, working directory and descriptors, including the file actions  
-(`dup2`, `close`, `open`) and the guest's pipes. `waitpid` and `wait4` report the exit status or the  
-signal as for a guest child. A Mach-O file (thin or universal) is run by a new `emu-run` with the same options  
-and environment; on a macOS host only the program of the run is emulated again, and other Mach-O files  
-run natively. Everything else is the host's own: an ELF program such as GNU `ld`, or a script with a `#!`  
-line. This works with and without `--native`; `fork` is for Unicorn only.  
-The environment of a program is empty unless you pass `--env`, but `getenv("PATH")` returns  
-`/usr/local/bin:/usr/bin:/bin` when there is no `PATH`, so that a program that looks for a tool (Clang for  
-the linker) finds the ones of the host. [spawn-host.c](tests/selftest/spawn-host.c) tests all of this.  
+A guest can start a program with `posix_spawn`, `posix_spawnp`, `execve` or `execvp` in both  
+Unicorn and native mode. Only Unicorn supports `fork`.
 
-### Xcode's clang
+| Program started by the guest | How it runs |
+|---|---|
+| Thin or universal Mach-O | A new `emu-run` process uses the same options and environment. |
+| Mach-O on a macOS host | Only the original guest executable runs under emulation again. Other Mach-O programs run natively. |
+| ELF executable (such as GNU `ld`) or script with a `#!` line | The host runs it directly. |
 
-macho-emu runs the `clang` of Xcode and of the Command Line Tools, natively or under Unicorn. Setup,  
-commands and timings are in [XCODE-TOOLS.md](XCODE-TOOLS.md).  
+The host starts the program with the guest's arguments, environment, working directory and  
+file descriptors. This includes pipes and the effects of `dup2`, `close` and `open` file actions.  
+For child processes, `waitpid` and `wait4` report the exit status or terminating signal.
+
+The guest starts with an empty environment unless you pass `--env`. If `PATH` is missing,  
+`getenv("PATH")` returns `/usr/local/bin:/usr/bin:/bin`. This lets programs such as Clang  
+find host tools by name. See [spawn-host.c](tests/selftest/spawn-host.c) for the tests.
+
+### Xcode's clang and ld
+
+macho-emu runs the `clang` and `ld` of Xcode and of the Command Line Tools, natively or under Unicorn.  
+See [XCODE-TOOLS.md](XCODE-TOOLS.md) for setup, commands and timings.
 
 ### Universal binaries
 
@@ -386,10 +418,11 @@ a system call, seccomp traps it and the helper passes the registers to the loade
 use the same system call handlers and C library. Each guest thread is a thread of the helper with  
 a channel of its own to a thread of the loader.
 
-The kernel refuses a mapping below `vm.mmap_min_addr`. A static armv7 or arm64_32 program  
-starts at 0x1000 or 0x4000 by default, so on a host with a higher limit (Android: 32768)  
-link it with `-pagezero_size 0x10000` (`EMU_LDFLAGS` for `tests/link-static`) or lower the  
-limit. `EMU_LDFLAGS="-pagezero_size 0x10000" tests/selftest.sh` builds the static test programs that way.
+The kernel refuses a mapping below `vm.mmap_min_addr`. A static armv7, armv7k or arm64_32 program  
+starts at 0x1000 or 0x4000. On a host with a higher limit (Android sets 32768) the helper then ends  
+with status 121. Lower the limit as root (`sysctl vm.mmap_min_addr=4096`), or link the program with  
+`-pagezero_size 0x10000`. `EMU_LDFLAGS="-pagezero_size 0x10000" tests/selftest.sh` builds the static  
+test programs that way.
 
 Native mode runs [threads](#threads), up to 64 as under Unicorn. It ignores `--max-insns` and  
 `--check-align`. Use `--timeout` to stop a runaway test. The host CPU determines which  
@@ -445,7 +478,9 @@ Real implementations of the functions that are easy to miss:
 - Environment: `getenv`, `setenv`, `unsetenv` (they change `environ` of the program only).  
 - Mach: `mach_task_self`, `mach_host_self`, `host_page_size` (16 KiB on arm64 and arm64_32,  
   4 KiB on x86_64 and 32-bit ARM), `host_statistics64` with `HOST_VM_INFO64` (only `free_count`, from  
-  the memory that the host has available), `vm_allocate`, `vm_deallocate`, `vm_remap`.  
+  the memory that the host has available), `vm_allocate`, `vm_deallocate`, `vm_remap`. `mmap` (anonymous) and `munmap` give 64-bit programs  
+  up to 188 GB of address space, and the memory of a freed block goes back to the host with `--native`;  
+  32-bit programs get 1 GB.  
 - Numbers: `atof`, `strtod`, `arc4random` (from the host).  
 - Standard I/O on files (64-bit variants): `fread`, `fgets`, `fseek`, `ftell`, `ungetc` and the like,  
   unbuffered, so the file offset is the stream position. `mktime`, `strptime`, `mach_absolute_time`,  
@@ -478,10 +513,10 @@ threads `fork` fails with `ENOTSUP`.
   `time()` returns zero and the emulator doesn't deliver signals to guest handlers.
 - Unicorn can miss unaligned accesses on ARM and unaligned `movaps` on x86_64.  
   `--check-align` covers selected 32-bit ARM instructions only.
-- Native 32-bit ARM needs a CPU that runs AArch32 (on the Dimensity 9000 of a phone: `taskset -c 4-6`) and a
-  kernel whose `vm.mmap_min_addr` allows the program's lowest address. Android sets 32768, so a program whose
-  `__TEXT` starts at 0x4000 (the default of armv7) fails with "the helper ended with status 121". Link it
-  with `-Wl,-no_pie -Wl,-segaddr,__TEXT,0x10000`; armv7k (`-Wl,-pagezero_size,0x10000`) works the same way.
+- Native 32-bit ARM needs a CPU that runs AArch32 and a kernel built with `CONFIG_COMPAT`. Where only  
+  some cores run AArch32 (the Dimensity 9000), the kernel moves the program to them itself  
+  (`allow_mismatched_32bit_el0`). The low addresses of 32-bit programs need a low `vm.mmap_min_addr`  
+  (see [Native mode](#native-mode)).
 - Up to 64 threads can run at a time. There's no `pthread_cancel` or `sem_*` support.  
   armv6, armv7 and armv7s lack `__thread`.
 - The runtime's image table holds the executable, libSystem and 254 dylibs. Beyond that,  
@@ -502,7 +537,7 @@ For a missing system call, check [the guest ABI](src/loader/syscalls/abi.h) and
 For a loader error, start with [Mach-O parsing](src/loader/macho/macho.cpp),  
 [dylib lookup](src/loader/macho/loader.cpp) or [symbol binding](src/loader/macho/binding.cpp).  
 [Machine::run](src/loader/core/machine.cpp) shows how the pieces fit together. See the  
-[loader design notes](docs/loader-design.md) for the execution loop and CPU backends.
+[loader design notes](loader-design.md) for the execution loop and CPU backends.
 
 ## License
 

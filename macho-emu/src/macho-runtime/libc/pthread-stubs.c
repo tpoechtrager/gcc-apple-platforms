@@ -26,6 +26,7 @@
 /* System calls of the loader (sys.S, sys-arm64.S). */
 extern int emu_tnew(unsigned long* block); /* start a thread: entry, fn, arg, stack base, stack size, number */
 extern void* mmap(void*, size_t, int, int, int, long long);
+extern void* emu_map_low(void*, size_t, int, int, int, long long); /* below 4 GB, see owner[] */
 /* Wait while *addr == val: 0 woken, 1 timeout, 2 the word differs (no wait). us = -1: no timeout. */
 extern int emu_fwait_raw(volatile void* addr, unsigned val, unsigned long us);
 extern int emu_fwake_raw(volatile void* addr, long n);
@@ -96,8 +97,8 @@ struct thr {
 };
 static struct thr T[MAXT + 1] = {[1] = {.state = 1, .tid = 1}};
 /* The stacks of the threads by granule of 64 KB: owner[address >> 16] is the number of the thread whose stack
-   contains the address, 0 for the rest. Thread stacks lie in the first 4 GB (the loader allocates them from
-   0x20000000 to 0x60000000). */
+   contains the address, 0 for the rest. Thread stacks lie in the first 4 GB (emu_map_low: the loader allocates them from
+   0x20000000 to 0x60000000, while mmap of a 64-bit guest gives addresses above 4 GB). */
 static volatile unsigned char owner[65536];
 static volatile int tlock;          /* state, detached, the choice of a free slot; the keys and their destructors */
 
@@ -268,7 +269,7 @@ int pthread_create(unsigned long* t, const void* attr, void* (*fn)(void*), void*
   emu_unlock(&tlock);
 
   if (!T[id].stack || T[id].stack_size != size) {
-    void* p = mmap(0, size + 0xffff, 3, 0x1002, -1, 0);
+    void* p = emu_map_low(0, size + 0xffff, 3, 0x1002, -1, 0);
 
     if ((long)p == -1 || !p) {
       T[id].state = 0;
@@ -276,7 +277,8 @@ int pthread_create(unsigned long* t, const void* attr, void* (*fn)(void*), void*
       return EAGAIN;
     }
 
-    /* The stack of another size stays mapped: the loader cannot unmap it. */
+    /* The stack of another size stays mapped: the thread that ended may still run on it (the slot is free as soon as
+       tid is 0), so it cannot be unmapped here. */
     for (unsigned long g = (unsigned long)T[id].stack >> 16, e = g + (T[id].stack_size >> 16); g < e; g++)
       owner[g] = 0;
     T[id].stack = (void*)(((unsigned long)p + 0xffff) & ~0xfffful);

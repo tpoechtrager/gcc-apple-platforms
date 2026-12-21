@@ -75,7 +75,6 @@ private:
   std::unique_ptr<Cpu> cpu_;
   Scheduler sched;
   Syscalls calls;
-  uint64_t heapNext = HEAP_BASE;
   double watchdogAt = 0; // wall clock time (seconds) at which the host timer ends the process
 
   uint64_t prepareProgram(const Bytes& image, const CpuModel& model);

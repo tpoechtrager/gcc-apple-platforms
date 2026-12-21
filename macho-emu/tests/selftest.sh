@@ -147,6 +147,7 @@ varargs a64-varargs 0
 fp a64-fp 0
 tls x86-tls 0
 spawn-self spawn-self 113
+commpage x86-commpage 0
 movaps x86-movaps 121~0 112
 '
   if [ -n "$NATIVE_OPT" ]; then   # a fault is a signal: SIGSEGV is 112 for every kind of memory fault
@@ -155,7 +156,10 @@ movaps x86-movaps 121~0 112
 fi
 if [ $EMU_ARCH = arm64 ] || [ $EMU_ARCH = arm64_32 ] || [ $EMU_ARCH = x86_64 ]; then
   TABLE="$TABLE
-libc-posix-misc libc-posix-misc 0"
+libc-posix-misc libc-posix-misc 0
+chkstk chkstk 0
+chkstk-plain chkstk 0 -- --env MODE=plain
+chkstk-hole chkstk 112 -- --env MODE=hole"
 fi
 # Threads (the loader switches between the guest threads, see README).
 TABLE="$TABLE
@@ -186,8 +190,13 @@ thr-exit-exit thr-exit 3 -- --timeout 60 --env MODE=exit
 thr-exit-main thr-exit 0 -- --timeout 60 --env MODE=main
 thr-exit-mainexit thr-exit 7 -- --timeout 60 --env MODE=mainexit
 thr-malloc thr-malloc 0 -- --timeout 120
+bigheap bigheap 0 -- --timeout 300
 thr-atomic thr-atomic 0 -- --timeout 120
 thr-tlsmany thr-tlsmany 0 -- --timeout 120"
+# libdispatch (libc/dispatch.c) and the libSystem functions of Xcode's ld
+TABLE="$TABLE
+thr-dispatch thr-dispatch 0 -- --timeout 120
+ld-libc ld-libc 0"
 # EMU_HOSTTESTS=1 adds the checks of the host interface (file information, errno values, process creation). They
 # are not part of the default run and need the Unicorn loader (no fork in --native).
 if [ "${EMU_HOSTTESTS:-0}" = 1 ] && [ -z "$NATIVE_OPT" ]; then
@@ -213,7 +222,7 @@ fi
 [ -n "$NATIVE_OPT" ] && [ $EMU_ARCH = arm64_32 ] && TABLE=$(echo "$TABLE" | grep -v '^highfetch ')
 # Unicorn and the green threads of the native mode run on one CPU: fewer rounds for the stress tests.
 if [ -z "$NATIVE_OPT" ] || [ "${EMU_GREEN:-0}" = 1 ]; then
-  TABLE=$(echo "$TABLE" | sed -E 's/^(thr-malloc thr-malloc 0 -- --timeout 120)$/\1 --env ROUNDS=300/; s/^(thr-atomic thr-atomic 0 -- --timeout 120)$/\1 --env ROUNDS=3000/; s/^(thr-tlsmany thr-tlsmany 0 -- --timeout 120)$/\1 --env ITER=100/')
+  TABLE=$(echo "$TABLE" | sed -E 's/^(thr-malloc thr-malloc 0 -- --timeout 120)$/\1 --env ROUNDS=300/; s/^(thr-atomic thr-atomic 0 -- --timeout 120)$/\1 --env ROUNDS=3000/; s/^(thr-tlsmany thr-tlsmany 0 -- --timeout 120)$/\1 --env ITER=100/; s/^(thr-dispatch thr-dispatch 0 -- --timeout 120)$/\1 --env ROUNDS=300/')
 fi
 # Real threads cannot detect a deadlock: the time limit ends the run (117).
 if [ -n "$NATIVE_OPT" ] && [ "${EMU_GREEN:-0}" != 1 ]; then
@@ -253,6 +262,7 @@ check() { # id mode
   want=${line#$id $name }; opts=
   if [[ $want == *" -- "* ]]; then opts=${want#* -- }; want=${want%% -- *}; fi
   local cflags=; [ "$name" = unwind -o "$name" = thr-sjlj ] && cflags=-fexceptions
+  [ "$name" = thr-dispatch ] && cflags=-fblocks
   local tenv=(env); [ "$id" = tlv ] && [ -n "$TLV_TARGET" ] && tenv=(env EMU_TARGET=$TLV_TARGET EMU_VERSION_MIN=$TLV_MIN)
   "${tenv[@]}" "$CLANG_REF" -O2 $modeflags $cflags -c "$src" -o "$OUT/$id$mode.o" 2> "$OUT/$id$mode.cc.log" \
     && "${tenv[@]}" "$LINK_STATIC" -o "$OUT/$id$mode" "$OUT/$id$mode.o" 2> "$OUT/$id$mode.ld.log"
@@ -475,6 +485,23 @@ if [ ! -x "$OUT/dyn-resolv" ]; then echo "FAIL dyn-resolv: does not build"; fail
 else
   "$EMU_RUN" $NATIVE_OPT "$OUT/dyn-resolv" > "$OUT/dyn-resolv.out" 2>&1; rc=$?
   [ $rc = 0 ] || { echo "FAIL dyn-resolv: exit $rc: $(tail -1 "$OUT/dyn-resolv.out")"; fail=$((fail+1)); }
+fi
+# The stand-ins for the libraries that Xcode's ld imports (Objective-C runtime, Foundation, CoreFoundation, CoreAnalytics):
+# a program that links the dylibs of the runtime directory by path.
+# 32-bit ARM has libobjc only.
+if [ -f "$RT/libobjc.A.dylib" ]; then
+  XS_LIBS="$RT/libobjc.A.dylib $RT/Foundation $RT/CoreFoundation $RT/CoreAnalytics"; XS_DEF=
+  if [ ! -f "$RT/Foundation" ]; then XS_LIBS=$RT/libobjc.A.dylib; XS_DEF=-DLIBOBJC_ONLY; fi
+  if [ "${EMU_PREBUILT:-0}" != 1 ]; then
+    "$CLANG_REF" -O2 $XS_DEF -fuse-ld="$LD" "$B/tests/selftest/usrlib-stubs.c" $XS_LIBS -o "$OUT/usrlib-stubs" > "$OUT/usrlib-stubs.ld.log" 2>&1
+  fi
+  if [ -x "$OUT/usrlib-stubs" ] || [ "${EMU_PREBUILT:-0}" != 1 ]; then
+    n=$((n+1))
+    if [ ! -x "$OUT/usrlib-stubs" ]; then echo "FAIL usrlib-stubs: does not build"; fail=$((fail+1)); else
+      "$EMU_RUN" $NATIVE_OPT "$OUT/usrlib-stubs" > "$OUT/usrlib-stubs.out" 2>&1; rc=$?
+      [ $rc = 0 ] || { echo "FAIL usrlib-stubs: check $rc failed: $(tail -1 "$OUT/usrlib-stubs.out")"; fail=$((fail+1)); }
+    fi
+  fi
 fi
 # libc++ of the runtime directory (built with LIBCXX=1): a C++ program linked against the libc++ of the SDK runs with
 # the libc++.1.dylib and libc++abi.dylib of the runtime directory (in ARM and Thumb mode on 32-bit ARM).

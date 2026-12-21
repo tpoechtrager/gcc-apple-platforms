@@ -74,8 +74,9 @@ std::vector<std::string> DynLoader::candidates(const std::string& name, Image* i
       out.push_back(joinPath(dd, baseName(name)));
     }
 
-    // /usr/lib/libc++.1.dylib and the like: the dylibs that build.sh puts into the runtime directory.
-    if (starts("/usr/lib/")) {
+    // /usr/lib/libc++.1.dylib and the like: the dylibs that build.sh puts into the runtime directory. The
+    // frameworks that it stands in for (Foundation, CoreFoundation, CoreAnalytics) are found by their file name too.
+    if (starts("/usr/lib/") || starts("/System/Library/")) {
       out.push_back(joinPath(rtDir, baseName(name)));
     }
   }
@@ -241,7 +242,7 @@ void DynLoader::map(Image* img) {
       throw Fail(EXIT_BAD_IMAGE, img->path + ": segment " + s.name + " exceeds the file");
     }
 
-    if (((HEAP_BASE <= addr && addr < HEAP_LIMIT) ||
+    if (((inHeap(addr) || inHeap(addr + s.vmsize - 1)) ||
          (addr + s.vmsize >= STACK_TOP - g_stack_size && addr < STACK_TOP + PAGE)) &&
         img->isMain()) {
       throw Fail(EXIT_BAD_IMAGE,

@@ -785,7 +785,7 @@ uint64_t loadMacho(Memory& mem, const Bytes& d, const std::string& path, int bit
       throw Fail(EXIT_BAD_IMAGE, path + ": segment " + s.name + " overlaps the stack");
     }
 
-    if (HEAP_BASE <= s.vmaddr && s.vmaddr < HEAP_LIMIT) {
+    if (inHeap(s.vmaddr) || inHeap(s.vmaddr + s.vmsize - 1)) {
       throw Fail(EXIT_BAD_IMAGE, path + ": segment " + s.name + " overlaps the heap area");
     }
 
