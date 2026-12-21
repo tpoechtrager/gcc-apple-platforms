@@ -124,24 +124,6 @@ long pathconf(const char* path, int name) {
   return -1;
 }
 
-/* One guest thread, which never yields to another one. */
-
-/* Only the number of processors is known: one (hw.ncpu, hw.availcpu). */
-int sysctl(int* name, unsigned namelen, void* oldp, size_t* oldlenp, void* newp, size_t newlen) {
-  (void)newp;
-  (void)newlen;
-
-  if (namelen == 2 && name[0] == 6 && (name[1] == 3 || name[1] == 25) && oldp && oldlenp &&
-      *oldlenp >= sizeof(int)) {
-    *(int*)oldp = 1;
-    *oldlenp = sizeof(int);
-    return 0;
-  }
-
-  errno = ENOSYS;
-  return -1;
-}
-
 /* frexp: x = m * 2^e with 0.5 <= |m| < 1. long double is double on these targets. */
 double frexp(double x, int* e) {
   union {

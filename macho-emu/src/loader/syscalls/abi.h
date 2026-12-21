@@ -39,6 +39,8 @@ enum Call : uint64_t {
   ThreadYield = 0x1013,
   ThreadExit = 0x1014,
   MmapLow = 0x1015,
+  Clock = 0x1016,
+  HostInfo = 0x1017,
 };
 
 } // namespace guest

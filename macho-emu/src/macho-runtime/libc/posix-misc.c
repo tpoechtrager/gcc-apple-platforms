@@ -437,6 +437,19 @@ uint64_t mach_absolute_time(void) {
   return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
+/* The clock does not stop while the host sleeps; neither does the monotonic clock of the emulator. */
+uint64_t mach_continuous_time(void) {
+  return mach_absolute_time();
+}
+
+uint64_t mach_approximate_time(void) {
+  return mach_absolute_time();
+}
+
+uint64_t mach_continuous_approximate_time(void) {
+  return mach_absolute_time();
+}
+
 int mach_timebase_info(struct mach_timebase_info_data* info) {
   info->numer = 1;
   info->denom = 1;

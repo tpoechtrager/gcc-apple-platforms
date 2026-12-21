@@ -41,4 +41,6 @@ private:
   void sysFileops(uint64_t r0);
   void sysSpawn(uint64_t r0);
   void sysSpawnLegacy(uint64_t r0, uint64_t r1, uint64_t r2);
+  void sysClock(uint64_t kind);
+  void sysHostInfo(uint64_t what);
 };

@@ -60,6 +60,8 @@ const CallInfo CALLS[] = {
     {guest::Call::FutexWake, "FutexWake", Result::Plain, true},
     {guest::Call::ThreadYield, "ThreadYield", Result::Plain, false},
     {guest::Call::ThreadExit, "ThreadExit", Result::Plain, false},
+    {guest::Call::Clock, "Clock", Result::Plain, true},
+    {guest::Call::HostInfo, "HostInfo", Result::Plain, true},
 };
 
 const CallInfo* findCall(uint64_t num) {
@@ -404,6 +406,11 @@ void Syscalls::dispatchTraced() {
 
     case guest::Call::FutexWake: // address, number of threads or -1
       args = ptr(r0) + ", " + sint(r1);
+      break;
+
+    case guest::Call::Clock: // 0 realtime, 1 monotonic, 2 CPU time of the process, 3 of the thread
+    case guest::Call::HostInfo: // 0 number of CPUs, 1 fixed clock
+      args = dec(r0);
       break;
 
     default: // Abort, GetPid, GetPpid, Fork, Arc4Random, ThreadYield, ThreadExit

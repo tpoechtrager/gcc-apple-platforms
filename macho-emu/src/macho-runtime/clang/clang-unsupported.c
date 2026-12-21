@@ -168,10 +168,4 @@ int isatty(int fd) {
   return 0;
 }
 
-UNAVAILABLE(sysctlbyname)
-
-long sysconf(int n) {
-  (void)n;
-  return 1;
-}
 #endif

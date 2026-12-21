@@ -89,6 +89,10 @@ int Syscalls::startProcess(bool exec, std::string path, std::vector<std::string>
   if (!self.empty() && again) {
     std::vector<std::string> a = {self, "--timeout", fmt("%g", machine.options().timeout)};
 
+    if (machine.options().fixedClock) {
+      a.push_back("--fixed-clock");
+    }
+
     // Clang may launch itself for -cc1. Keep that compilation on the same backend.
     if (machine.options().native) {
       a.push_back("--native");

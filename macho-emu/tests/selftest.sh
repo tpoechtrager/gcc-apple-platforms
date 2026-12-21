@@ -184,6 +184,9 @@ thr-preempt thr-preempt 0 -- --timeout 60 --env ROUNDS=400 --slice 1500
 thr-many thr-many 0 -- --timeout 60
 thr-deadlock thr-deadlock 122 -- --timeout 60
 thr-sleep thr-sleep 0 -- --timeout 60
+clock clock 0 -- --timeout 60 --env NOW=@NOW@
+clock-fixed clock 0 -- --timeout 60 --fixed-clock --env FIXED=1
+cpus cpus 0 -- --timeout 60 --env CPUS=@CPUS@
 thr-exit-fault thr-exit 112 -- --timeout 60 --env MODE=fault
 thr-exit-abort thr-exit 134 -- --timeout 60 --env MODE=abort
 thr-exit-exit thr-exit 3 -- --timeout 60 --env MODE=exit
@@ -232,6 +235,11 @@ fi
 if [ -n "$NATIVE_OPT" ]; then
   TABLE=$(echo "$TABLE" | sed -E 's/^(thr-preempt thr-preempt 0 -- --timeout 60) .*/\1 --env ROUNDS=20000 --slice-us 100/; s/^(thr-many thr-many 0 -- --timeout 60)$/\1 --env ROUNDS=2000 --slice-us 200/')
 fi
+# The clock test compares the real time with the host's. The program sees the CPUs that the loader may run on with
+# --native and real threads, else one.
+CPUS=1
+[ -n "$NATIVE_OPT" ] && [ "${EMU_GREEN:-0}" != 1 ] && CPUS=$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)
+TABLE=$(echo "$TABLE" | sed "s/@NOW@/$(date +%s)/; s/@CPUS@/$CPUS/")
 # EMU_ONLY=<regex of test ids> runs only those tests and skips the checks after the table. EMU_REPEAT=N runs each
 # of them N times (EMU_JOBS at a time, default 6), for stress runs of the thread tests; a run counts as a failure
 # when its exit code is not one the table accepts.

@@ -120,10 +120,17 @@ char* asctime(const struct tm* t) {
   return asctime_r(t, buf);
 }
 
+extern int emu_clock_ns(int id, uint64_t* ns);
+
 int gettimeofday(struct timeval* tv, void* zone) {
+  uint64_t ns = 0;
   (void)zone;
-  tv->tv_sec = time(NULL);
-  tv->tv_usec = 0;
+
+  if (!tv)
+    return 0;
+  emu_clock_ns(0, &ns);
+  tv->tv_sec = (long)(ns / 1000000000u);
+  tv->tv_usec = (int)(ns % 1000000000u / 1000);
   return 0;
 }
 

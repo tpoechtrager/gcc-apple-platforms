@@ -60,7 +60,7 @@ programs with your privileges. This applies in both modes.
  │ each runs N instructions          │   │ turns each system call into       │
  │ (--slice), then the next one. A   │   │ SIGSYS, and the handler sends the │
  │ switch never happens inside the C │   │ registers to the loader.          │
- │ library. Time is a virtual clock. │   │                                   │
+ │ library. Waits advance the clock. │   │                                   │
  │ If all threads wait, the program  │   │ By default every guest thread     │
  │ ends with exit 122.               │   │ runs on its own host thread, so   │
  │                                   │   │ all threads run in parallel on    │
@@ -356,6 +356,7 @@ Put loader options before the executable. Everything after it goes into the prog
 | `--check-align` | Check alignment on 32-bit ARM for instructions such as `ldrd`, `stm` and `vldm`. This slows execution considerably. |
 | `--slice N` | Give each runnable thread N instructions per turn (default 20000). |
 | `--slice-us US` | With `--native --green-threads`, give each runnable thread US microseconds per turn (default 1000). |
+| `--fixed-clock` | Keep the clocks still, as before the emulator had real ones: `time` and `gettimeofday` return 0 and `clock_gettime` advances by one microsecond for every reading. The environment variable `EMU_FIXED_CLOCK=1` does the same. Use it when output must be the same on every run. |
 | `--green-threads` | With `--native`, let the threads take turns on one CPU as under Unicorn, instead of running each on a host thread. Without `--native` it changes nothing. |
 | `--unicorn` | Emulate the CPU with Unicorn (default). |
 | `--native` | Run on the host CPU (Linux only). |
@@ -401,6 +402,20 @@ differently than under Unicorn. Use `--slice-us` to set the length of a turn. A 
 or yields gives up the rest of its turn. The helper keeps the registers, the flags and the FP and  
 SIMD registers of each thread that does not run. The other rules of the scheduler apply as under  
 Unicorn: no switch inside the C library, the virtual clock and exit 122.
+
+### Time and CPUs
+
+`time`, `gettimeofday`, `clock_gettime`, `mach_absolute_time` and the timed waits (`pthread_cond_timedwait`,  
+`dispatch_semaphore_wait`, `dispatch_group_wait` with `dispatch_time` or `dispatch_walltime`) follow the clocks  
+of the host. Under Unicorn and with `--green-threads`, the clocks also include the time that the scheduler  
+skipped when all threads waited for a timeout. A lone `sleep(3600)` still returns at once, and the clocks have  
+moved by that hour. With `--native` and real threads, the helper reads the clock itself, without asking the loader.  
+`--fixed-clock` stops the clocks.
+
+With `--native` and real threads, `sysconf(_SC_NPROCESSORS_ONLN)`, `sysctl` and `sysctlbyname` (`hw.ncpu`,  
+`hw.activecpu`, `hw.logicalcpu`, `hw.physicalcpu` and their variants) and `host_info` report the number of CPUs  
+that the loader may run on (the affinity of the process, as `nproc` counts them). Under Unicorn and with  
+`--green-threads`, the answer is 1.
 
 ### Native mode
 
@@ -509,8 +524,8 @@ threads `fork` fails with `ENOTSUP`.
 
 ## Known limits
 
-- The C library covers the functions needed by the tests and Clang. Math support is partial,  
-  `time()` returns zero and the emulator doesn't deliver signals to guest handlers.
+- The C library covers the functions needed by the tests and Clang. Math support is partial and  
+  the emulator doesn't deliver signals to guest handlers.
 - Unicorn can miss unaligned accesses on ARM and unaligned `movaps` on x86_64.  
   `--check-align` covers selected 32-bit ARM instructions only.
 - Native 32-bit ARM needs a CPU that runs AArch32 and a kernel built with `CONFIG_COMPAT`. Where only  

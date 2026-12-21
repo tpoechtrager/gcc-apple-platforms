@@ -53,6 +53,8 @@ typedef unsigned int reg_t;
 #define NR_sigprocmask 175
 #define NR_exit 1
 #define NR_sched_yield 158
+#define NR_sched_getaffinity 242
+#define NR_clock_gettime 263
 #define S_NUM 12
 #define S_A0 0
 #define S_PC 15
@@ -82,6 +84,8 @@ typedef unsigned long reg_t;
 #define NR_sigprocmask 135
 #define NR_exit 93
 #define NR_sched_yield 124
+#define NR_sched_getaffinity 123
+#define NR_clock_gettime 113
 #define S_NUM 16
 #define S_A0 0
 #define S_PC 32
@@ -111,6 +115,8 @@ typedef unsigned long reg_t;
 #define NR_sigprocmask 14
 #define NR_exit 60
 #define NR_sched_yield 24
+#define NR_sched_getaffinity 204
+#define NR_clock_gettime 228
 #define S_NUM 0
 #define S_A0 1
 #define S_PC 10
@@ -632,6 +638,19 @@ static int local_call(struct hthr* t, reg_t* r) {
 
   if (num == 0x1013) { /* emu_tyield */
     sc(NR_sched_yield, 0, 0, 0, 0, 0, 0);
+    return 1;
+  }
+
+  if (num == 0x1016) { /* emu_clock(kind): nanoseconds of the Linux clock KIND (0 to 3, as the loader). Low word in the
+                          result register, the high word of a 32-bit ARM guest in the second argument register. */
+    uptr ts[2];
+    u64 ns = 0;
+
+    if (sc(NR_clock_gettime, (long)(r[S_A0] & wmask), (long)ts, 0, 0, 0, 0) == 0)
+      ns = (u64)ts[0] * 1000000000ull + ts[1];
+    r[S_RET] = (reg_t)ns;
+    if (sizeof(reg_t) == 4)
+      r[S_A0 + 1] = (reg_t)(ns >> 32);
     return 1;
   }
 

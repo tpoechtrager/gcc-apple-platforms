@@ -89,3 +89,22 @@ int host_statistics64(port_t host, int flavor, int* info, unsigned int* count) {
   *count = HOST_VM_INFO64_COUNT;
   return 0;
 }
+
+extern int emu_cpu_count(void);
+
+/* Only HOST_BASIC_INFO, and in it only the CPU counts and the memory size of the host (the CPU type is not known). */
+int host_info(port_t host, int flavor, int* info, unsigned int* count) {
+  host_basic_info_data_t* h = (host_basic_info_data_t*)info;
+  int cpus = emu_cpu_count();
+  (void)host;
+
+  if (flavor != HOST_BASIC_INFO)
+    return 4; /* KERN_INVALID_ARGUMENT */
+  if (*count < HOST_BASIC_INFO_COUNT)
+    return 5; /* KERN_FAILURE */
+
+  memset(h, 0, sizeof(*h));
+  h->max_cpus = h->avail_cpus = h->physical_cpu = h->physical_cpu_max = h->logical_cpu = h->logical_cpu_max = cpus;
+  *count = HOST_BASIC_INFO_COUNT;
+  return 0;
+}

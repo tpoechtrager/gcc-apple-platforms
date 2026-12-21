@@ -400,11 +400,28 @@ int sched_yield(void) {
 /* --- time --- */
 extern int gettimeofday(struct timeval*, void*);
 
-/* Microseconds from now to an absolute time of a timespec. The clock of the program is not known: gettimeofday
-   starts at 0, clock_gettime (arm64) at a large value, and the deadline says which one it came from. With green
-   threads waits run on a virtual clock in the loader, so a long wait costs nothing when no thread can run. */
+extern int emu_clock_ns(int id, uint64_t* ns);
+extern unsigned long emu_wait_us(uint64_t ns);
+
+/* Microseconds from now to an absolute time of a timespec of CLOCK_REALTIME. With --fixed-clock the clocks stand
+   still: gettimeofday starts at 0, clock_gettime (arm64, x86_64) at a large value, and the deadline says which one it
+   came from. With green threads waits run on a virtual clock in the loader, so a long wait costs nothing when no
+   thread can run. */
 static unsigned long rel_us(const struct timespec* ts) {
   long long abs = (long long)ts->tv_sec * 1000000 + ts->tv_nsec / 1000, now;
+  uint64_t ns;
+
+  if (emu_clock_ns(0, &ns) == 0) {
+    uint64_t deadline;
+
+    if (ts->tv_sec < 0)
+      return 0;
+    if ((unsigned long long)ts->tv_sec > 100000000000ULL)
+      return NOTIMEOUT;
+    deadline = (uint64_t)ts->tv_sec * 1000000000u + (uint64_t)ts->tv_nsec;
+    return deadline > ns ? emu_wait_us(deadline - ns) : 0;
+  }
+
   struct timeval tv;
   gettimeofday(&tv, NULL);
   now = (long long)tv.tv_sec * 1000000 + tv.tv_usec;

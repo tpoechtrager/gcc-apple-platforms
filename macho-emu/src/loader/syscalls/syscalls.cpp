@@ -269,6 +269,14 @@ void Syscalls::dispatchCall() {
       sysSpawn(r0);
       return;
 
+    case guest::Call::Clock:
+      sysClock(r0);
+      return;
+
+    case guest::Call::HostInfo:
+      sysHostInfo(r0);
+      return;
+
     case guest::Call::Wait: { // wait4(pid, status, options), no rusage
       int32_t pid = (int32_t)(r0 & 0xffffffff);
 

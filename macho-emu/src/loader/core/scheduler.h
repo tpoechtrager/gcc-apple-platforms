@@ -48,6 +48,11 @@ public:
 
   uint64_t currentId() const; // the number of the running thread (1 for the main thread)
 
+  // Seconds that the virtual clock is ahead of the host's: all threads waited for a timeout.
+  double virtualSkew() const {
+    return skew;
+  }
+
 private:
   enum State { READY, BLOCKED, DONE };
 

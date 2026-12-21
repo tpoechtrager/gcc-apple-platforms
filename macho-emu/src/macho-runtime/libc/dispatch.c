@@ -386,12 +386,22 @@ void dispatch_once(intptr_t* pred, void* blk) {
 }
 
 /* ---- time ---- */
-/* gettimeofday is the clock that the timed waits of the C library follow. The emulator has no wall clock: it
-   returns the time() of the C library, which is a constant. A deadline is therefore the length of the wait, and a
-   wait that is woken without its condition starts its interval again. A wait that the timeout ended is over. */
-static uint64_t now_ns(void) {
+/* A dispatch_time_t is nanoseconds of the monotonic clock, or, with the top bit set, the negated nanoseconds of the
+   real time (dispatch_walltime). With --fixed-clock the clocks stand still: gettimeofday is the clock that the
+   timed waits of the C library follow, and it is a constant. A deadline is then the length of the wait, and a wait
+   that is woken without its condition starts its interval again. A wait that the timeout ended is over. */
+extern int emu_clock_ns(int id, uint64_t* ns);
+extern unsigned long emu_wait_us(uint64_t ns);
+
+#define WALL(t) ((int64_t)(t) < 0)
+#define WALLTIME_NOW (~1ULL)
+
+static uint64_t now_ns(int wall) {
+  uint64_t ns;
   struct timeval tv;
 
+  if (emu_clock_ns(wall ? 0 : 6, &ns) == 0)
+    return ns;
   gettimeofday(&tv, 0);
   return ((uint64_t)tv.tv_sec * 1000000ULL + (uint64_t)tv.tv_usec) * 1000ULL;
 }
@@ -400,9 +410,24 @@ uint64_t dispatch_time(uint64_t when, int64_t delta) {
   if (when == FOREVER || delta == INT64_MAX)
     return FOREVER;
 
-  uint64_t base = when ? when : now_ns();
+  if (WALL(when)) {
+    int64_t ns = when == WALLTIME_NOW ? (int64_t)now_ns(1) : -(int64_t)when;
+
+    ns += delta;
+    return ns <= 1 ? FOREVER : (uint64_t)-ns;
+  }
+
+  uint64_t base = when ? when : now_ns(0);
 
   return delta < 0 && (uint64_t)-delta > base ? 1 : base + (uint64_t)delta;
+}
+
+/* A time of the real time, as seconds and nanoseconds since the epoch (the current time for a null TS). */
+uint64_t dispatch_walltime(const long* ts, int64_t delta) {
+  int64_t ns = ts ? (int64_t)ts[0] * 1000000000LL + ts[1] : (int64_t)now_ns(1);
+
+  ns += delta;
+  return ns <= 1 ? FOREVER : (uint64_t)-ns;
 }
 
 /* Microseconds until the deadline (0: passed), or NOTIMEOUT. */
@@ -410,9 +435,10 @@ static unsigned long until(uint64_t deadline) {
   if (deadline == FOREVER)
     return NOTIMEOUT;
 
-  uint64_t now = now_ns();
+  int wall = WALL(deadline);
+  uint64_t now = now_ns(wall), end = wall ? (uint64_t)-(int64_t)deadline : deadline;
 
-  return deadline > now ? (unsigned long)((deadline - now) / 1000 + 1) : 0;
+  return end > now ? emu_wait_us(end - now) : 0;
 }
 
 /* ---- groups ---- */

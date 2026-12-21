@@ -9,7 +9,7 @@ static const char* const VALUE_OPTS[] = {"--cpu",      "--timeout", "--max-insns
 static const char* USAGE =
     "usage: emu-run [-h] [--arch ARCH] [--cpu CPU] [--timeout TIMEOUT] [--max-insns MAX_INSNS] [--env ENV] "
     "[--check-align]\n"
-    "                   [--stack-mb STACK_MB] [--lib-dir DIR] [--slice N] [--slice-us US] [--trace[=FILE]] [--unicorn | --native [--green-threads]]\n"
+    "                   [--stack-mb STACK_MB] [--lib-dir DIR] [--slice N] [--slice-us US] [--trace[=FILE]] [--fixed-clock] [--unicorn | --native [--green-threads]]\n"
     "                   program ...\n";
 
 [[noreturn]] static void usageError(const std::string& msg) {
@@ -52,6 +52,12 @@ Options parseOptions(int argc, char** argv) {
     usageError("emu-run-native: not supported on macOS (the native mode needs a Linux host)");
 #endif
     o.native = true;
+  }
+
+  const char* fixed = getenv("EMU_FIXED_CLOCK");
+
+  if (fixed && !strcmp(fixed, "1")) {
+    o.fixedClock = true;
   }
 
   for (; i < argc; i++) {
@@ -142,6 +148,12 @@ Options parseOptions(int argc, char** argv) {
       }
 
       unicorn = true;
+    } else if (a == "--fixed-clock") {
+      if (has_val) {
+        usageError("argument --fixed-clock: expected no value");
+      }
+
+      o.fixedClock = true;
     } else if (a == "--green-threads") {
       if (has_val) {
         usageError("argument --green-threads: expected no value");

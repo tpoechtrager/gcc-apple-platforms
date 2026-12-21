@@ -573,17 +573,6 @@ int pthread_mach_thread_np(void* t) {
   return (int)(unsigned long)t;
 }
 
-#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
-int sysctlbyname(const char* n, void* o, size_t* ol, void* nw, size_t nl) {
-  (void)n;
-  (void)o;
-  (void)ol;
-  (void)nw;
-  (void)nl;
-  return -1;
-}
-
-#endif
 extern void *__stdinp, *__stdoutp, *__stderrp;
 
 #if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
@@ -593,14 +582,23 @@ int isatty(int fd) {
 }
 
 #endif
-/* A clock that advances by a microsecond for every reading. */
+extern int emu_clock_ns(int id, uint64_t* ns);
+
+/* With --fixed-clock: a clock that advances by a microsecond for every reading. */
 int clock_gettime(int clk, long* ts) {
-  static long long ns =
-      1000000LL * 1000000000LL; /* far from the 0 of gettimeofday: see pthread-stubs.c */
-  (void)clk;
-  ns += 1000;
-  ts[0] = ns / 1000000000LL;
-  ts[1] = ns % 1000000000LL;
+  static long long fixed = 1000000LL * 1000000000LL;
+  uint64_t ns;
+  int r = emu_clock_ns(clk, &ns);
+
+  if (r < 0)
+    return -1;
+  if (r > 0) {
+    fixed += 1000;
+    ns = (uint64_t)fixed;
+  }
+
+  ts[0] = (long)(ns / 1000000000u);
+  ts[1] = (long)(ns % 1000000000u);
   return 0;
 }
 
@@ -648,11 +646,6 @@ char* nl_langinfo(int item) {
 #endif
 
 #if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
-long sysconf(int n) {
-  (void)n;
-  return 1;
-}
-
 /* libc++ of a newer SDK looks up a symbol of the C++ library with dlopen to find the empty string of libstdc++. No library to open. */
 void* dlopen(const char* p, int f) {
   (void)p;
