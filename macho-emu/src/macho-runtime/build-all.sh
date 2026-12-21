@@ -18,6 +18,7 @@ EMU_ARCH=armv7 bash -c '. ./env.sh >/dev/null && llvm_src compiler-rt/lib/builti
   { [ -x "$LD" ] || ld64_build; }' || exit 1
 built=
 skipped=
+nocatalyst=
 failed=
 for v in $VARIANTS; do
   a=${v%%:*}
@@ -33,6 +34,12 @@ for v in $VARIANTS; do
   name=$(basename "$rt")
   if [ ! -d "$sdk" ]; then
     skipped="$skipped $name"
+    continue
+  fi
+  # A macOS SDK without Mac Catalyst (the open source SDK) has no maccatalyst targets in its .tbd files,
+  # and ld64 cannot link the runtime against them.
+  if [ "$p" = macabi ] && ! grep -q maccatalyst "$sdk/usr/lib/libSystem.tbd" 2>/dev/null; then
+    nocatalyst="$nocatalyst $name"
     continue
   fi
   if [ $force = 0 ] && [ -f "$rt/libc.a" ] &&
@@ -59,6 +66,7 @@ for v in $VARIANTS; do
 done
 [ -n "$built" ] && echo "Runtimes built:$built"
 [ -n "$skipped" ] && echo "Runtimes without an SDK, skipped:$skipped"
+[ -n "$nocatalyst" ] && echo "Runtimes without Mac Catalyst in the SDK, skipped:$nocatalyst"
 if [ -n "$failed" ]; then
   echo "Runtimes FAILED:$failed (see tmp/<name>.log)" >&2
   exit 1
