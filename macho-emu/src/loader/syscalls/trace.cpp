@@ -34,6 +34,7 @@ const CallInfo CALLS[] = {
     {guest::Call::Close, "Close", Result::Minus1, true},
     {guest::Call::Unlink, "Unlink", Result::Minus1, true},
     {guest::Call::GetPid, "GetPid", Result::Plain, true},
+    {guest::Call::GetPpid, "GetPpid", Result::Plain, true},
     {guest::Call::Mmap, "Mmap", Result::Address, true},
     {guest::Call::Seek, "Seek", Result::Minus1, true},
     {guest::Call::Abort, "Abort", Result::Plain, false},
@@ -398,7 +399,7 @@ void Syscalls::dispatchTraced() {
       args = ptr(r0) + ", " + sint(r1);
       break;
 
-    default: // Abort, GetPid, Fork, Arc4Random, ThreadYield, ThreadExit
+    default: // Abort, GetPid, GetPpid, Fork, Arc4Random, ThreadYield, ThreadExit
       break;
   }
 

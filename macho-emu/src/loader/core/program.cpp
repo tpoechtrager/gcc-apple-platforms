@@ -57,7 +57,7 @@ uint64_t Machine::prepareProgram(const Bytes& d, const CpuModel& model) {
     entry = loadMacho(m, ld, lib, ai->wide ? 64 : 32);
     syms = ai->reg64 ? machoSymbols(ld) : machoSymbols32(ld);
 
-    DynLoader dl(m, syms, *ai, model, a.libDir);
+    DynLoader dl(m, syms, *ai, model, a.libDir, g_rt_dir + "/" + variant);
     main_addr = dl.load(d, a.program);
     dl.publish(ld, syms);
   } else {

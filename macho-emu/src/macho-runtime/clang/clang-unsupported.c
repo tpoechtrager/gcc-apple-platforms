@@ -13,14 +13,11 @@
     return -1;                                                                                     \
   }
 UNAVAILABLE(getsid)
-UNAVAILABLE(symlink)
 UNAVAILABLE(getpriority)
 UNAVAILABLE(setpriority)
 UNAVAILABLE(copyfile)
 UNAVAILABLE(statfs)
 UNAVAILABLE(setsid)
-UNAVAILABLE(closedir)
-UNAVAILABLE(link)
 UNAVAILABLE(kill)
 /* The emulator loads one unslid executable next to libSystem.  The loader
    publishes the executable header in emu_mod_init[4]. */
@@ -127,21 +124,6 @@ uint8_t* getsectdatafromheader_64(const struct mach_header_64* h, const char* se
   }
 
   return NULL;
-}
-
-void* opendir(void) {
-  errno = ENOSYS;
-  return NULL;
-}
-
-void* readdir(void) {
-  errno = ENOSYS;
-  return NULL;
-}
-
-long readlink(void) {
-  errno = ENOSYS;
-  return -1;
 }
 
 size_t confstr(void) {

@@ -68,6 +68,7 @@ bool isHarmlessCmd(uint32_t c) {
     case LC_ENCRYPTION_INFO_64:
     case LC_ENCRYPTION_INFO:
     case LC_RPATH:
+    case LC_CODE_SIGNATURE:
       return true;
   }
 
@@ -82,12 +83,15 @@ bool isDylibHarmlessCmd(uint32_t c) {
   switch (c) {
     case LC_ID_DYLIB:
     case LC_DYLD_EXPORTS_TRIE:
-    case LC_CODE_SIGNATURE:
     case LC_SEGMENT_SPLIT_INFO:
     case LC_DYLIB_CODE_SIGN_DRS:
     case LC_LINKER_OPTIMIZATION_HINT:
     case LC_VERSION_MIN_TVOS:
     case LC_NOTE:
+    case LC_SUB_CLIENT:
+    case LC_SUB_FRAMEWORK:
+    case LC_SUB_UMBRELLA:
+    case LC_SUB_LIBRARY:
       return true;
   }
 

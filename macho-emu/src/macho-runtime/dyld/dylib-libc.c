@@ -95,19 +95,6 @@ int unlinkat(int fd, const char* path, int flag) {
   return flag & AT_REMOVEDIR ? extra(8, 0, path, 0, 0) : unlink(path);
 }
 
-/* The emulator has no directory reading (opendir fails with ENOSYS): there is no DIR to ask. */
-int dirfd(void* dir) {
-  (void)dir;
-  errno = ENOTSUP;
-  return -1;
-}
-
-void* fdopendir(int fd) {
-  (void)fd;
-  errno = ENOSYS;
-  return 0;
-}
-
 int statvfs(const char* path, void* buf) {
   (void)path;
   (void)buf;

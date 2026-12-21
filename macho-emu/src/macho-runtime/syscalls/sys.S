@@ -42,6 +42,7 @@
   SYS       _close, 6
   SYS       _unlink, 10
   SYS       _getpid, 20
+  SYS       _getppid, 39
 @ Normalize Darwin's ARM and watchOS calling conventions for the loader.
   .globl    _lseek
 _lseek:

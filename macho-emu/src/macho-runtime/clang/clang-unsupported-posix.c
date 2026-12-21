@@ -127,3 +127,97 @@ int tcsetattr(int fd, int actions, const struct termios* t) {
   errno = ENOTTY;
   return -1;
 }
+
+/* More socket calls, as Xcode's clang imports them (the connection to a remote cache or a build service). */
+#include <net/if.h>
+#include <sys/uio.h>
+
+int accept(int fd, struct sockaddr* addr, socklen_t* len) {
+  (void)fd;
+  (void)addr;
+  (void)len;
+  errno = ENOTSOCK;
+  return -1;
+}
+
+int bind(int fd, const struct sockaddr* addr, socklen_t len) {
+  (void)fd;
+  (void)addr;
+  (void)len;
+  errno = ENOTSOCK;
+  return -1;
+}
+
+int listen(int fd, int backlog) {
+  (void)fd;
+  (void)backlog;
+  errno = ENOTSOCK;
+  return -1;
+}
+
+int getpeername(int fd, struct sockaddr* addr, socklen_t* len) {
+  (void)fd;
+  (void)addr;
+  (void)len;
+  errno = ENOTSOCK;
+  return -1;
+}
+
+int getsockname(int fd, struct sockaddr* addr, socklen_t* len) {
+  (void)fd;
+  (void)addr;
+  (void)len;
+  errno = ENOTSOCK;
+  return -1;
+}
+
+int shutdown(int fd, int how) {
+  (void)fd;
+  (void)how;
+  errno = ENOTSOCK;
+  return -1;
+}
+
+ssize_t recvfrom(int fd, void* buf, size_t len, int flags, struct sockaddr* addr, socklen_t* alen) {
+  (void)fd;
+  (void)buf;
+  (void)len;
+  (void)flags;
+  (void)addr;
+  (void)alen;
+  errno = ENOTSOCK;
+  return -1;
+}
+
+ssize_t recvmsg(int fd, struct msghdr* msg, int flags) {
+  (void)fd;
+  (void)msg;
+  (void)flags;
+  errno = ENOTSOCK;
+  return -1;
+}
+
+ssize_t sendmsg(int fd, const struct msghdr* msg, int flags) {
+  (void)fd;
+  (void)msg;
+  (void)flags;
+  errno = ENOTSOCK;
+  return -1;
+}
+
+/* There are no network interfaces. */
+int getifaddrs(void** list) {
+  (void)list;
+  errno = ENOTSUP;
+  return -1;
+}
+
+void freeifaddrs(void* list) {
+  (void)list;
+}
+
+unsigned if_nametoindex(const char* name) {
+  (void)name;
+  errno = ENXIO;
+  return 0;
+}

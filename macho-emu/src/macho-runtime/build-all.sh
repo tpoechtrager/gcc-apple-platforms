@@ -14,7 +14,7 @@ x86_64:ios-sim x86_64:tvos-sim x86_64:watchos-sim x86_64:xros-sim x86_64:macabi 
 mkdir -p tmp
 # The first build fetches compiler-rt and libunwind and builds ld64, which takes several minutes. Do it
 # here, with a message on the terminal, not hidden in the log of the first variant.
-EMU_ARCH=armv7 bash -c '. ./env.sh >/dev/null && llvm_src compiler-rt/lib/builtins libunwind >/dev/null &&
+EMU_ARCH=armv7 bash -c '. ./env.sh >/dev/null && llvm_src compiler-rt/lib/builtins libunwind $([ "${LIBCXX:-0}" = 1 ] && echo libcxx libcxxabi libc) >/dev/null &&
   { [ -x "$LD" ] || ld64_build; }' || exit 1
 built=
 skipped=
@@ -37,7 +37,8 @@ for v in $VARIANTS; do
   fi
   if [ $force = 0 ] && [ -f "$rt/libc.a" ] &&
     [ -z "$(find src/macho-runtime -type f ! -name build-all.sh -newer "$rt/libc.a" -print -quit)" ] &&
-    [ ! env.sh -nt "$rt/libc.a" ]; then
+    [ ! env.sh -nt "$rt/libc.a" ] && { [ "${LIBCXX:-0}" != 1 ] || [ -f "$rt/libc++.1.dylib" ] || [ "$a" != arm64 -a "$a" != arm64_32 ]; } &&
+    { [ "${ZLIB:-0}" != 1 ] || [ -f "$rt/libz.1.dylib" ]; }; then
     continue
   fi
   # V=1: the output of build.sh also goes to the terminal; else only to tmp/<name>.log.

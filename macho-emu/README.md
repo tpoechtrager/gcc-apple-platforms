@@ -8,7 +8,14 @@ an x86_64 PC, compile it again with Clang and compare the results. You don't nee
 compatible CPU, you can also [run the same binary natively](#native-mode).
 
 macho-emu has its own Mach-O loader and a small C library. The runtime implements enough of  
-libSystem to run Clang itself. It doesn't provide Apple frameworks such as UIKit.
+libSystem to run Apple's compiler, `clang`, from Xcode. On Linux, the host CPU runs it  
+natively, without emulation, if the binary has a slice for the host's architecture:
+
+- An x86_64 PC runs the x86_64 slice.
+- An arm64 host, such as a board, a server or an Android phone with a Linux chroot, runs the arm64  
+  slice if its CPU has the instructions that Apple uses.
+
+See [XCODE-TOOLS.md](XCODE-TOOLS.md). The runtime doesn't provide Apple frameworks such as UIKit.
 
 **Only run programs you trust.** A program can read and write your files and start host  
 programs with your privileges. This applies in both modes.
@@ -201,6 +208,7 @@ The helpers need `clang` and `ld.lld` in `PATH`. You can override them with `CC=
 | `make helpers` | The three Linux helpers in `build/native-runner/`. |
 | `make rt` | Missing runtimes and those whose sources or `env.sh` changed. See `tmp/<variant>.log` for the compiler and linker commands. |
 | `make rt-all` | All available runtimes. Use this after switching SDKs or compilers. |
+| `make rt LIBCXX=1 ZLIB=1` | The runtimes with the optional dylibs of `/usr/lib` (see [Dynamic linking](#dynamic-linking)). Use `make rt-all` to add them to runtimes that already exist. |
 | `make clean` | Removes `build/` and keeps the downloads and tools in `tmp/`. |
 
 On Linux with just one SDK, run the self-tests for your target directly.
@@ -245,9 +253,48 @@ that copies an executable away from its dylib.
 The loader resolves even lazy imports before `main`. An `undefined symbol` error can therefore  
 come from a function you never call. Missing weak imports resolve to zero.
 
-For C++, link GCC's libstdc++ statically or supply `libstdc++.6.dylib` and its dependencies.  
-Clang's default libc++ is unsupported. Exceptions use SjLj on armv6, armv7 and armv7s, and  
-DWARF with LLVM's libunwind on armv7k, arm64 and arm64_32.
+A dylib below `/usr/lib` that the loader does not find at its path or in `--lib-dir` is taken  
+from the runtime directory by its file name. `build.sh` builds these:  
+
+| File | Built | Contents |
+|---|---|---|
+| `libresolv.9.dylib` | always | `res_9_ninit` (fails), `res_9_getservers` and `res_9_ndestroy` (do nothing). |
+| `libc++.1.dylib`, `libc++abi.dylib` | `LIBCXX=1`, every variant | libc++ and libc++abi of the llvm-project version of your Clang, configured like the SDK's. `libc++.1.dylib` re-exports `libc++abi.dylib`. Exceptions: DWARF (arm64, arm64_32, armv7k, x86_64) or SjLj (armv6, armv7, armv7s). |
+| `libz.1.dylib` | `ZLIB=1`, every variant | zlib 1.3.1, from `zlib/` of the GCC tree or the pinned tarball of zlib.net. |
+
+`LIBCXX=1` fetches `libcxx`, `libcxxabi` and `libc` of llvm-project into `tmp/` on the first build.  
+Without the option a program that needs `/usr/lib/libc++.1.dylib` fails with status 118 and a  
+message that names the option. [libcxx.cpp](tests/selftest/libcxx.cpp) and  
+[zlib.c](tests/selftest/zlib.c) run in `selftest.sh` when the runtime has the dylibs.  
+
+Notes on the 32-bit ARM variants: armv6 is built with the C headers of the newest iPhoneOS SDK that has  
+armv7, because the 4.2 SDK is too old for them. Its dylibs use a flat namespace, so that the functions that  
+the 4.2 libSystem stub lacks are found by name in the runtime's libsystem. The self test links programs of  
+armv6 and armv7 against the headers of llvm-project and the dylibs of the runtime directory (the SDKs have  
+no usable libc++). Programs for armv7k need `-femit-dwarf-unwind=dwarf-only`: its libunwind reads no  
+compact unwind, and ld64 drops the DWARF entries of functions that have it.  
+
+For C++, link GCC's libstdc++ statically, supply `libstdc++.6.dylib` and its dependencies, or  
+use the libc++ of the runtime (`LIBCXX=1`). Exceptions use SjLj on armv6, armv7 and  
+armv7s, and DWARF with LLVM's libunwind on armv7k, arm64 and arm64_32.
+
+### Starting other programs
+
+A guest that calls `posix_spawn`, `posix_spawnp`, `execve` or `execvp` starts the program on the host with  
+the guest's arguments, environment, working directory and descriptors, including the file actions  
+(`dup2`, `close`, `open`) and the guest's pipes. `waitpid` and `wait4` report the exit status or the  
+signal as for a guest child. A Mach-O file (thin or universal) is run by a new `emu-run` with the same options  
+and environment; on a macOS host only the program of the run is emulated again, and other Mach-O files  
+run natively. Everything else is the host's own: an ELF program such as GNU `ld`, or a script with a `#!`  
+line. This works with and without `--native`; `fork` is for Unicorn only.  
+The environment of a program is empty unless you pass `--env`, but `getenv("PATH")` returns  
+`/usr/local/bin:/usr/bin:/bin` when there is no `PATH`, so that a program that looks for a tool (Clang for  
+the linker) finds the ones of the host. [spawn-host.c](tests/selftest/spawn-host.c) tests all of this.  
+
+### Xcode's clang
+
+macho-emu runs the `clang` of Xcode and of the Command Line Tools, natively or under Unicorn. Setup,  
+commands and timings are in [XCODE-TOOLS.md](XCODE-TOOLS.md).  
 
 ### Universal binaries
 
@@ -376,18 +423,26 @@ Real implementations of the functions that are easy to miss:
   `stat`, `rename`, `unlink`, `mkdir`, `rmdir`, `chdir`, `mkstemp`, `chmod`, `truncate`, `dup2`, `pipe`.  
 - Processes: `fork`, `execve`, `execv`, `execvp`, `posix_spawn`, `posix_spawnp`, `waitpid`.  
   `execvp` searches `PATH` of the current environment (default `/usr/bin:/bin`).  
+- Directories: `opendir`, `fdopendir`, `readdir`, `readdir_r`, `rewinddir`, `telldir`, `seekdir`, `closedir`, `dirfd`
+  with `d_type`, `d_namlen`, `d_ino` and `d_seekoff` (the host lists the whole directory when it is opened), and
+  `symlink`, `readlink`, `link`.  
 - Environment: `getenv`, `setenv`, `unsetenv` (they change `environ` of the program only).  
 - Mach: `mach_task_self`, `mach_host_self`, `host_page_size` (16 KiB on arm64 and arm64_32,  
   4 KiB on x86_64 and 32-bit ARM), `host_statistics64` with `HOST_VM_INFO64` (only `free_count`, from  
   the memory that the host has available), `vm_allocate`, `vm_deallocate`, `vm_remap`.  
 - Numbers: `atof`, `strtod`, `arc4random` (from the host).  
+- Standard I/O on files (64-bit variants): `fread`, `fgets`, `fseek`, `ftell`, `ungetc` and the like,  
+  unbuffered, so the file offset is the stream position. `mktime`, `strptime`, `mach_absolute_time`,  
+  `ldexp`, `exp2`, `inet_pton` and `inet_ntop` (IPv4 only), `uuid_unparse`, `getentropy`.  
 
 Stubs that fail like a system without the feature (no abort, the errno values of Darwin):  
 
 | Functions                                                      | Result                           |
 |----------------------------------------------------------------|----------------------------------|
 | `socket`                                                       | -1, `EAFNOSUPPORT`               |
-| `connect`, `send`, `recv`, `setsockopt`, `getsockopt`          | -1, `ENOTSOCK`                   |
+| `connect`, `send`, `recv`, `setsockopt`, `getsockopt`, `accept`, `bind`, `listen`, `getpeername`, `getsockname`, `shutdown`, `recvfrom`, `recvmsg`, `sendmsg` | -1, `ENOTSOCK` |
+| `getifaddrs`, `clonefile`, `fsctl`, `gethostuuid`, `kdebug_trace` | -1, `ENOTSUP`                 |
+| `if_nametoindex`                                               | 0, `ENXIO`                       |
 | `getaddrinfo`                                                  | `EAI_FAIL`                       |
 | `gai_strerror`, `freeaddrinfo`                                 | a fixed text, nothing            |
 | `getxattr`, `setxattr`, `removexattr`                          | -1, `ENOTSUP`                    |
@@ -406,6 +461,10 @@ child of `fork` ends with SIGSEGV.
   `time()` returns zero and the emulator doesn't deliver signals to guest handlers.
 - Unicorn can miss unaligned accesses on ARM and unaligned `movaps` on x86_64.  
   `--check-align` covers selected 32-bit ARM instructions only.
+- Native 32-bit ARM needs a CPU that runs AArch32 (on the Dimensity 9000 of a phone: `taskset -c 4-6`) and a
+  kernel whose `vm.mmap_min_addr` allows the program's lowest address. Android sets 32768, so a program whose
+  `__TEXT` starts at 0x4000 (the default of armv7) fails with "the helper ended with status 121". Link it
+  with `-Wl,-no_pie -Wl,-segaddr,__TEXT,0x10000`; armv7k (`-Wl,-pagezero_size,0x10000`) works the same way.
 - Up to 64 threads can share the CPU. There's no `pthread_cancel` or `sem_*` support.  
   armv6, armv7 and armv7s lack `__thread`.
 - The runtime's image table holds the executable, libSystem and 254 dylibs. Beyond that,  

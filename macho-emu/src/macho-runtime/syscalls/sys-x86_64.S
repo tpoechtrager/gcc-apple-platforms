@@ -31,6 +31,7 @@
   SYS       _close, 6
   SYS       _unlink, 10
   SYS       _getpid, 20
+  SYS       _getppid, 39
   SYSW      _lseek, 199
 
   SYS       _emu_open, 0x1006

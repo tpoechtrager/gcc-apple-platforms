@@ -18,7 +18,7 @@ X64=0
   exit 1
 }
 # The compiler helpers come from compiler-rt, the unwinder from libunwind, of the version of Clang.
-LLVM_SRC=$(llvm_src compiler-rt/lib/builtins libunwind)
+LLVM_SRC=$(llvm_src compiler-rt/lib/builtins libunwind $([ "${LIBCXX:-0}" = 1 ] && echo libcxx libcxxabi libc))
 CR=$LLVM_SRC/compiler-rt/lib/builtins
 export PATH=$CLANG_DIR:$PATH
 [ -x "$LD" ] || ld64_build
@@ -106,18 +106,19 @@ par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-t
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-unsupported.c" -o "$O/obj/clang-unsupported.o"
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-unsupported-posix.c" -o "$O/obj/clang-unsupported-posix.o"
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/clang-extra.c" -o "$O/obj/clang-extra.o"
+par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/libc/posix-misc.c" -o "$O/obj/posix-misc.o"
 if [ "$EMU_ARCH" = armv6 ]; then
   par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/armv6-clang.c" -o "$O/obj/armv6-clang.o"
 fi
-if [ "$EMU_ARCH$EMU_PLATFORM" = x86_64macos ]; then
+if [ "$EMU_ARCH$EMU_PLATFORM" = x86_64macos ] || [ "$EMU_ARCH$EMU_PLATFORM" = x86_64macabi ]; then # SDK of macOS
   par clang $CF -c "$B/src/macho-runtime/libc/macos-x86_64.c" -o "$O/obj/macos-x86_64.o"
 fi
 if [ $A64 = 0 ]; then # the C++ runtime is for the 32-bit ARM programs only
   par clang $CL -ffreestanding -c "$B/src/macho-runtime/cxx/cxx.c" -o "$O/obj/cxx.o"
 fi
 par clang $CL -ffreestanding -c "$B/src/macho-runtime/tls/tlv.c" -o "$O/obj/tlv.o"
+par clang $CL -w -ffreestanding -fno-builtin -c "$B/src/macho-runtime/cxx/cxx-libc64.c" -o "$O/obj/cxx-libc64.o"
 if [ $A64 = 1 ]; then
-  par clang $CL -w -ffreestanding -fno-builtin -c "$B/src/macho-runtime/cxx/cxx-libc64.c" -o "$O/obj/cxx-libc64.o"
   if [ $X64 = 1 ]; then
     par clang $CF -c "$B/src/macho-runtime/tls/tlv-x86_64.S" -o "$O/obj/tlv-asm.o"
   else
@@ -129,9 +130,6 @@ fi
 par clang $CL -ffreestanding -c "$B/src/macho-runtime/crt/mod-init.c" -o "$O/obj/mod-init.o"
 par clang $CL -ffreestanding -c "$B/src/macho-runtime/dyld/dyld-images.c" -o "$O/obj/dyld-images.o"
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/dyld/dylib-libc.c" -o "$O/obj/dylib-libc.o"
-if [ $A64 = 0 ]; then
-  par clang $CL -w -ffreestanding -fno-builtin -c "$B/src/macho-runtime/cxx/cxx-libc.c" -o "$O/obj/cxx-libc.o"
-fi
 LU=$LLVM_SRC/libunwind
 step "Unwinder (libunwind)"
 if [ "$EMU_ARCH" = armv7k ]; then
@@ -217,10 +215,16 @@ for f in "$CR"/*.c; do
   b=$(basename "$f" .c)
   case "$SKIP" in *" $b "*) continue ;; esac
   case "$b" in *tf* | *ppc* | *x86* | *f80* | *xf* | *ti3* | *float128*)
-    # x86_64 has long double (x87) and __int128: their helpers are generic C files.
+    # x86_64 has long double (x87) and __int128: their helpers are generic C files. arm64 has __int128 too
+    # (__divti3 and the like, which libc++ and Xcode's clang import).
     if [ $X64 = 1 ]; then
       case "$b" in
         *tf* | *ppc* | *float128* | *f80*) continue ;;
+      esac
+    elif [ "$EMU_ARCH" = arm64 ] || [ "$EMU_ARCH" = arm64_32 ]; then
+      case "$b" in
+        *ti3*) ;;
+        *) continue ;;
       esac
     else
       continue
@@ -254,7 +258,7 @@ if [ "$EMU_ARCH" = arm64 ]; then
   export SDKROOT=$SDK
   wait_jobs
   run "$LD" -arch arm64 -static -e start_dyn $EMU_LD_MIN "$EMU_VER" $EMU_LD_SDK -syslibroot "$SDK" \
-    -pagezero_size 0 -image_base 0x200000000 "$O/dyld-start.o" -force_load "$O/libc.a" "$O/libhelpers.a" \
+    -pagezero_size 0 -image_base 0x200000000 "$O/dyld-start.o" -force_load "$O/libc.a" -u ___udivti3 -u ___divti3 -u ___umodti3 -u ___modti3 "$O/libhelpers.a" \
     -o "$O/libsystem" 2>&1 | grep -v "directory not found for option '-F" || true
 fi
 # x86_64: the same, with the entry code of dyld-start-x86_64.S.
@@ -263,7 +267,7 @@ if [ $X64 = 1 ]; then
   export SDKROOT=$SDK
   wait_jobs
   run "$LD" -arch x86_64 -static -e start_dyn $EMU_LD_MIN "$EMU_VER" $EMU_LD_SDK -syslibroot "$SDK" \
-    -pagezero_size 0 -image_base 0x200000000 "$O/dyld-start.o" -force_load "$O/libc.a" "$O/libhelpers.a" \
+    -pagezero_size 0 -image_base 0x200000000 "$O/dyld-start.o" -force_load "$O/libc.a" -u ___udivti3 -u ___divti3 -u ___umodti3 -u ___modti3 "$O/libhelpers.a" \
     -o "$O/libsystem" 2>&1 | grep -v "directory not found for option '-F" || true
 fi
 # arm64_32: like armv7k, with the entry code of dyld-start-arm64_32.S.
@@ -272,7 +276,7 @@ if [ "$EMU_ARCH" = arm64_32 ]; then
   export SDKROOT=$SDK
   wait_jobs
   run "$LD" -arch arm64_32 -static -e start_dyn $EMU_LD_MIN "$EMU_VER" -syslibroot "$SDK" \
-    -pagezero_size 0 -image_base 0x10000000 "$O/dyld-start.o" -force_load "$O/libc.a" "$O/libhelpers.a" \
+    -pagezero_size 0 -image_base 0x10000000 "$O/dyld-start.o" -force_load "$O/libc.a" -u ___udivti3 -u ___divti3 -u ___umodti3 -u ___modti3 "$O/libhelpers.a" \
     -o "$O/libsystem" 2>&1 | grep -v "directory not found for option '-F" || true
 fi
 # 32-bit ARM: the same for dyld-linked 32-bit programs.
@@ -285,4 +289,21 @@ case $EMU_ARCH in armv6 | armv7 | armv7s | armv7k)
     -o "$O/libsystem" 2>&1 | grep -v "directory not found for option '-F" || true
   ;;
 esac
+step "Dylibs of /usr/lib (the loader finds them in this directory by their file name)"
+# dylib_link <file name> <objects>: link $O/<file name> with the install name /usr/lib/<file name>.
+dylib_link() {
+  local n=$1
+  shift
+  SDKROOT=$SDK run "$LD" -arch "$EMU_ARCH" -dylib -install_name "/usr/lib/$n" -current_version 1 -compatibility_version 1 \
+    $EMU_LD_MIN "$EMU_VER" $EMU_LD_SDK -syslibroot "$SDK" ${DYLIB_LD_EXTRA:-} "$@" -lSystem -o "$O/$n" 2>&1 | grep -v "directory not found for option '-F" || true
+  [ -f "$O/$n" ] || {
+    echo "build.sh: cannot link $n" >&2
+    exit 1
+  }
+}
+mkdir -p "$O/usrlib"
+run clang $CF -ffreestanding -fvisibility=hidden -c "$B/src/macho-runtime/usrlib/resolv.c" -o "$O/usrlib/resolv.o"
+dylib_link libresolv.9.dylib "$O/usrlib/resolv.o"
+[ "${ZLIB:-0}" = 1 ] && . "$B/src/macho-runtime/usrlib/build-zlib.sh"
+[ "${LIBCXX:-0}" = 1 ] && . "$B/src/macho-runtime/libcxx/build-libcxx.sh"
 echo "Done: $O"

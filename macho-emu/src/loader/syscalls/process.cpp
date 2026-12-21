@@ -45,16 +45,48 @@ std::vector<std::string> Syscalls::processEnv(uint64_t addr) {
   return out;
 }
 
-// Starts another program. With multiple jobs Clang can invoke its own Mach-O executable for cc1:
-// that image runs through this loader again, with the guest environment. Returns the pid (spawn);
+#ifndef __APPLE__
+// Mach-O files, thin or universal, in either byte order.
+static bool isMachO(const std::string& path) {
+  uint8_t m[4];
+  int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+
+  if (fd < 0) {
+    return false;
+  }
+
+  ssize_t n = read(fd, m, 4);
+  close(fd);
+
+  if (n != 4) {
+    return false;
+  }
+
+  uint32_t v = (uint32_t)m[0] << 24 | (uint32_t)m[1] << 16 | (uint32_t)m[2] << 8 | m[3];
+  return v == 0xfeedfaceu || v == 0xfeedfacfu || v == 0xcefaedfeu || v == 0xcffaedfeu ||
+         v == 0xcafebabeu || v == 0xcafebabfu || v == 0xbebafecau || v == 0xbfbafecau;
+}
+#endif
+
+// Starts another program. A Mach-O file (Clang's own executable for -cc1, or another tool of the
+// toolchain) runs through this loader again, with the guest environment. Anything else, such as the
+// ELF linker of the host or a script with a #! line, is started by the host as it is: the file
+// actions, the guest environment, the working directory and the descriptors are the guest's. Returns the pid (spawn);
 // exec returns only on failure. A failure is an errno in the exception.
 int Syscalls::startProcess(bool exec, std::string path, std::vector<std::string> argv,
                            std::vector<std::string> env, const std::vector<SpawnAction>* actions) {
   std::string self = selfExePath();
-  char rp1[4096], rp2[4096];
 
-  if (!self.empty() && realpath(path.c_str(), rp1) &&
-      realpath(machine.options().program.c_str(), rp2) && !strcmp(rp1, rp2)) {
+#ifdef __APPLE__
+  // A macOS host runs Mach-O files itself: only the program of this run is emulated again.
+  char rp1[4096], rp2[4096];
+  const bool again = realpath(path.c_str(), rp1) &&
+                     realpath(machine.options().program.c_str(), rp2) && !strcmp(rp1, rp2);
+#else
+  const bool again = isMachO(path);
+#endif
+
+  if (!self.empty() && again) {
     std::vector<std::string> a = {self, "--timeout", fmt("%g", machine.options().timeout)};
 
     // Clang may launch itself for -cc1. Keep that compilation on the same backend.

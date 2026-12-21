@@ -1,6 +1,9 @@
 #include "core/machine.h"
 #include "host.h"
 #include <cerrno>
+#include <cstring>
+#include <dirent.h>
+#include <vector>
 #include <climits>
 #include <cmath>
 #include <cstdio>
@@ -63,6 +66,10 @@ enum class FileOp : uint64_t {
   Mkdir = 9,
   MemAvailable = 10,
   Chdir = 11,
+  ListDir = 12,
+  Symlink = 13,
+  Readlink = 14,
+  Link = 15,
 };
 
 } // namespace
@@ -348,7 +355,7 @@ void Syscalls::sysFileops(uint64_t r0) {
   const auto operation = static_cast<FileOp>(op);
 
   if ((operation == FileOp::Pread || operation == FileOp::Pwrite ||
-       operation == FileOp::Ftruncate || operation == FileOp::Fchmod) &&
+       operation == FileOp::Ftruncate || operation == FileOp::Fchmod || operation == FileOp::ListDir) &&
       !files.count((int)fd)) {
     machine.setRet(darwin::BadDescriptor);
     return;
@@ -448,6 +455,89 @@ void Syscalls::sysFileops(uint64_t r0) {
     case FileOp::Chdir:
       ok = chdir(m.cstring(buf).c_str()) == 0;
       break;
+
+    case FileOp::ListDir: { // every entry of the directory FD, packed (macho-runtime/libc/file-extra.c); the result is the size
+      int d = dup((int)fd);
+      DIR* dir = d < 0 ? nullptr : fdopendir(d);
+
+      if (!dir) {
+        if (d >= 0) {
+          close(d);
+        }
+
+        ok = false;
+        break;
+      }
+
+      rewinddir(dir);
+      std::vector<uint8_t> packed;
+
+      while (struct dirent* e = readdir(dir)) {
+        unsigned type = e->d_type;
+        size_t namlen = strlen(e->d_name);
+
+        if (type == DT_UNKNOWN) { // the file system does not say: ask
+          struct stat st;
+
+          if (fstatat(dirfd(dir), e->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+            type = (st.st_mode & S_IFMT) >> 12; // the DT_ values are the S_IFMT bits shifted
+          }
+        }
+
+        size_t reclen = 16 + ((namlen + 1 + 7) & ~(size_t)7);
+        uint8_t rec[16] = {0};
+        uint64_t ino = e->d_ino;
+        uint32_t rl = (uint32_t)reclen;
+        uint16_t nl = (uint16_t)namlen;
+        memcpy(rec, &ino, 8);
+        memcpy(rec + 8, &rl, 4);
+        memcpy(rec + 12, &nl, 2);
+        rec[14] = (uint8_t)type;
+        size_t at = packed.size();
+        packed.resize(at + reclen, 0);
+        memcpy(packed.data() + at, rec, 16);
+        memcpy(packed.data() + at + 16, e->d_name, namlen);
+      }
+
+      closedir(dir);
+      result = (int64_t)packed.size();
+
+      if (count >= result && result) {
+        m.mustWrite(buf, packed.data(), (size_t)result);
+      }
+
+      break;
+    }
+
+    case FileOp::Symlink: // symlink(target, linkpath)
+      ok = symlink(m.cstring(buf).c_str(), m.cstring(count).c_str()) == 0;
+      break;
+
+    case FileOp::Link: // link(existing, new)
+      ok = link(m.cstring(buf).c_str(), m.cstring(count).c_str()) == 0;
+      break;
+
+    case FileOp::Readlink: { // readlink(path, out at COUNT, size OFF); no NUL
+      if (off < 0 || off > (1 << 20)) {
+        machine.setRet(darwin::InvalidArgument);
+        return;
+      }
+
+      std::vector<char> out((size_t)off + 1);
+      ssize_t n = readlink(m.cstring(buf).c_str(), out.data(), (size_t)off);
+
+      if (n < 0) {
+        ok = false;
+        break;
+      }
+
+      if (n) {
+        m.mustWrite(count, out.data(), (size_t)n);
+      }
+
+      result = n;
+      break;
+    }
 
     case FileOp::MemAvailable: // bytes of memory that a program can use, for host_statistics64
       result = availableMemory();

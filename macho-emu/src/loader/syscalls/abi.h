@@ -13,6 +13,7 @@ enum Call : uint64_t {
   Close = 6,
   Unlink = 10,
   GetPid = 20,
+  GetPpid = 39,
   Mmap = 197,
   Seek = 199,
   Abort = 0x1000,

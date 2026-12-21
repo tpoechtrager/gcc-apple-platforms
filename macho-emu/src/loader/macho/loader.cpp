@@ -15,9 +15,9 @@ static char standin_obj;
 static Image* const STANDIN = reinterpret_cast<Image*>(&standin_obj);
 
 DynLoader::DynLoader(Memory& m, const SymMap& s, const ArchInfo& arch, const CpuModel& model,
-                     const std::vector<std::string>& dirs)
+                     const std::vector<std::string>& dirs, const std::string& rt)
     : mem(m), syms(s), wide(arch.wide),
-      want(model.subtype), libDirs(dirs), page(arch.page) {
+      want(model.subtype), libDirs(dirs), rtDir(rt), page(arch.page) {
   // Lazy pointers are bound at once, so the binder is never called.
   auto it = s.find("_abort");
   syms["dyld_stub_binder"] = it == s.end() ? 0 : it->second;
@@ -72,6 +72,11 @@ std::vector<std::string> DynLoader::candidates(const std::string& name, Image* i
 
     for (auto& dd : libDirs) {
       out.push_back(joinPath(dd, baseName(name)));
+    }
+
+    // /usr/lib/libc++.1.dylib and the like: the dylibs that build.sh puts into the runtime directory.
+    if (starts("/usr/lib/")) {
+      out.push_back(joinPath(rtDir, baseName(name)));
     }
   }
 
@@ -267,9 +272,13 @@ void DynLoader::loadDeps(Image* img) {
         r = nullptr;
       } else if (dep.name.compare(0, 9, "/usr/lib/") == 0 ||
                  dep.name.compare(0, 8, "/System/") == 0) {
-        throw Fail(EXIT_BAD_IMAGE,
-                   img->path + ": needs " + dep.name +
-                       ", which the C library of the emulator does not stand in for");
+        const char* opt = dep.name == "/usr/lib/libc++.1.dylib" || dep.name == "/usr/lib/libc++abi.dylib"
+                              ? " (build the runtime with make rt LIBCXX=1)"
+                          : dep.name == "/usr/lib/libz.1.dylib" ? " (build the runtime with make rt ZLIB=1)"
+                                                                : "";
+        throw Fail(EXIT_BAD_IMAGE, img->path + ": needs " + dep.name +
+                                       ", which is not in " + rtDir + " and which the C library of the emulator does not stand in for" +
+                                       opt);
       } else {
         std::string list;
 

@@ -17,10 +17,12 @@ extern long long strtoll(const char*, char**, int);
 extern int __maskrune(int, unsigned long);
 extern int __tolower(int), __toupper(int);
 
+#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
 void* __dso_handle;
 
 #include "cxa-atexit.h"
 
+#endif
 extern void _tlv_atexit(void (*)(void*), void*);
 
 /* As libSystem does it: the destructor runs when the thread ends. */
@@ -30,6 +32,7 @@ int __cxa_thread_atexit(void (*f)(void*), void* arg, void* dso) {
   return 0;
 }
 
+#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
 extern void* emu_aligned(size_t, size_t);
 
 void* aligned_alloc(size_t align, size_t size) {
@@ -47,6 +50,7 @@ int posix_memalign(void** p, size_t align, size_t size) {
   return 0;
 }
 
+#endif
 static int dummy_locale;
 
 void* newlocale(int mask, const char* name, void* base) {
@@ -569,6 +573,7 @@ int pthread_mach_thread_np(void* t) {
   return 1;
 }
 
+#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
 int sysctlbyname(const char* n, void* o, size_t* ol, void* nw, size_t nl) {
   (void)n;
   (void)o;
@@ -578,23 +583,16 @@ int sysctlbyname(const char* n, void* o, size_t* ol, void* nw, size_t nl) {
   return -1;
 }
 
-int ungetc(int c, void* f) {
-  (void)c;
-  (void)f;
-  return -1;
-}
-
+#endif
 extern void *__stdinp, *__stdoutp, *__stderrp;
 
-int fileno(void* f) {
-  return f == __stdinp ? 0 : f == __stdoutp ? 1 : f == __stderrp ? 2 : -1;
-}
-
+#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
 int isatty(int fd) {
   (void)fd;
   return 0;
 }
 
+#endif
 /* A clock that advances by a microsecond for every reading. */
 int clock_gettime(int clk, long* ts) {
   static long long ns =
@@ -649,6 +647,7 @@ char* nl_langinfo(int item) {
 }
 #endif
 
+#if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */
 long sysconf(int n) {
   (void)n;
   return 1;
@@ -667,6 +666,7 @@ void* dlsym(void* h, const char* n) {
   return 0;
 }
 
+#endif
 /* libstdc++ (GCC) links iconv for its locale code. No conversion exists: iconv_open fails. */
 void* iconv_open(const char* t, const char* f) {
   (void)t;
@@ -711,26 +711,6 @@ int libiconv_close(void* c) {
 /* Files and terminals do not exist for libstdc++'s stream code. */
 int __mb_cur_max = 1;
 
-size_t fread(void* p, size_t s, size_t n, void* f) {
-  (void)p;
-  (void)s;
-  (void)n;
-  (void)f;
-  return 0;
-}
-
-int fseek(void* f, long o, int w) {
-  (void)f;
-  (void)o;
-  (void)w;
-  return -1;
-}
-
-long ftell(void* f) {
-  (void)f;
-  return -1;
-}
-
 int ioctl(int f, unsigned long r, ...) {
   (void)f;
   (void)r;
@@ -748,14 +728,6 @@ wint putwc(wchar c, void* f) {
   (void)c;
   (void)f;
   return -1;
-}
-
-int setvbuf(void* f, char* b, int m, size_t n) {
-  (void)f;
-  (void)b;
-  (void)m;
-  (void)n;
-  return 0;
 }
 
 long writev(int f, const void* v, int n) {

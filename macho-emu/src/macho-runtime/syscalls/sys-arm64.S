@@ -28,6 +28,7 @@
   SYS       _close, 6
   SYS       _unlink, 10
   SYS       _getpid, 20
+  SYS       _getppid, 39
   SYSW      _lseek, 199
 
   SYS       _emu_open, 0x1006
@@ -83,4 +84,23 @@ _siglongjmp:
   ldp       d14, d15, [x0]
   cmp       w2, #0
   csinc     w0, w2, wzr, ne
+  ret
+
+// ___chkstk_darwin: the prologue of a function with a large frame calls it with the size of the frame in x9. It
+// touches the stack down to sp - x9, one page at a time, so that a stack overflow faults at the guard page
+// and not somewhere beyond. x9 is kept; x16 and x17 are scratch registers.
+  .globl    ___chkstk_darwin
+___chkstk_darwin:
+  mov       x17, sp
+  mov       x16, x9
+1:
+  cmp       x16, #0x1000
+  b.ls      2f
+  sub       x17, x17, #0x1000
+  ldr       xzr, [x17]
+  sub       x16, x16, #0x1000
+  b         1b
+2:
+  sub       x17, x17, x16
+  ldr       xzr, [x17]
   ret

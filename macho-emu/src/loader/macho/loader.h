@@ -9,7 +9,7 @@ enum FixupType { PointerFixup = 1 };
 class DynLoader {
 public:
   DynLoader(Memory& mem, const SymMap& syms, const ArchInfo& arch, const CpuModel& model,
-            const std::vector<std::string>& libDirs);
+            const std::vector<std::string>& libDirs, const std::string& rtDir);
   // Load the program D with its dylibs and bind everything. Returns the address of main.
   uint64_t load(const Bytes& d, const std::string& path);
 
@@ -24,6 +24,7 @@ private:
   bool wide;
   int want;
   std::vector<std::string> libDirs;
+  std::string rtDir; // the runtime directory of the variant: the dylibs that stand in for /usr/lib
   uint64_t page;
   std::vector<std::unique_ptr<Image>> owned;
   std::vector<Image*> images; // the program first, then the dylibs in the order they were loaded

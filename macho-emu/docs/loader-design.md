@@ -36,6 +36,12 @@ symbol, follow the import from `macho/binding.cpp` through `DynLoader::lookup` t
 `macho/image.cpp`. Positive ordinals select a dependency by load order. Flat and weak lookups  
 can search all images. The loader binds lazy imports at startup.
 
+`DynLoader::candidates` also tries `<runtime directory>/<file name>` for a dylib below `/usr/lib`.  
+`build.sh` puts `libresolv.9.dylib` there, and `libc++.1.dylib`, `libc++abi.dylib` and  
+`libz.1.dylib` with `LIBCXX=1` and `ZLIB=1`. When none is found, `loadDeps` names the directory and  
+the build option. `LC_CODE_SIGNATURE` is ignored in every image. Xcode's clang is such a dynamic  
+program (chained fixups, `LC_RPATH`, TLV descriptors).  
+
 `macho/rebase.cpp` handles classic rebase opcodes. Chained fixups interleave rebases and binds,  
 so both operations share a walk in `macho/binding.cpp`. Once addresses are final,  
 `macho/runtime.cpp` publishes image, initializer, unwind and thread-local storage information.  
@@ -78,6 +84,12 @@ return conventions, so a new call needs a row there. Without `--trace` the cost 
 `__emulibc` section can finish a non-reentrant operation before another thread runs. When no  
 thread is runnable, the scheduler advances virtual time to the earliest deadline or reports  
 deadlock if there is none.
+
+`Syscalls::startProcess` in `syscalls/process.cpp` starts the programs of the guest. A Mach-O file runs  
+through `emu-run` again (`isMachO`; on a macOS host only the program of the run), anything else through  
+the host's `posix_spawn` or `execve`, with the guest's environment and file actions. Directory listing is  
+`FileOp::ListDir` in `syscalls/files.cpp`: the loader reads the whole directory and the C library keeps  
+the list in its `DIR` (`libc/file-extra.c`).  
 
 On ARM32 the low bit of `R_PC` selects Thumb mode. Write the PC before the CPSR because Unicorn  
 resets Thumb state on a PC write. On ARM a context switch also clears the exclusive monitor.  

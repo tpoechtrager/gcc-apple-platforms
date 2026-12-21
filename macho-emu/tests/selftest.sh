@@ -151,9 +151,15 @@ movaps x86-movaps 121~0 112
     TABLE=$(echo "$TABLE" | sed -E 's/^((nullwrite|jump0|writetext|spawn-self) [^ ]+) [0-9]+/\1 112/')
   fi
 fi
+if [ $EMU_ARCH = arm64 ] || [ $EMU_ARCH = arm64_32 ] || [ $EMU_ARCH = x86_64 ]; then
+  TABLE="$TABLE
+libc-posix-misc libc-posix-misc 0"
+fi
 # Threads (the loader switches between the guest threads, see README).
 TABLE="$TABLE
 arc4random arc4random 0
+readdir readdir 0
+spawn-host spawn-host 0 -- --timeout 60
 mkstemp mkstemp 0
 chdir chdir 0
 mach-host mach-host 0
@@ -240,6 +246,20 @@ done
 # Raw exit: atexit handlers do not run when main returns with crt1-raw.o.
 "$LINK_STATIC" --raw-exit -o "$OUT/print-raw" "$OUT/print${MODES%% *}.o" 2>/dev/null
 "$EMU_RUN" $NATIVE_OPT "$OUT/print-raw" arg1 | grep -q '^atexit$' && { echo "FAIL raw exit ran atexit handlers"; fail=$((fail+1)); }
+# A signed executable (LC_CODE_SIGNATURE) runs. CODESIGN is the codesign of OSXCross tools (or of macOS); it is
+# not part of the SDK, so the check is skipped without it.
+CODESIGN=${CODESIGN:-$(command -v codesign codesign.exe "$HOME/dev/osxcross-tools/codesign/codesign.exe" 2>/dev/null | head -1)}
+if [ "${EMU_PREBUILT:-0}" != 1 ] && [ -n "$CODESIGN" ]; then
+  n=$((n+1))
+  cp "$OUT/exit3${MODES%% *}" "$OUT/signed" \
+    && "$CODESIGN" -s - -f "$OUT/signed" > "$OUT/signed.log" 2>&1
+  if ! "$CLANG_DIR/llvm-objdump" --macho --private-headers "$OUT/signed" 2>/dev/null | grep -q LC_CODE_SIGNATURE; then
+    echo "FAIL signed: codesign did not sign (see $OUT/signed.log)"; fail=$((fail+1))
+  else
+    "$EMU_RUN" $NATIVE_OPT "$OUT/signed" > /dev/null 2> "$OUT/signed.err"; rc=$?
+    [ $rc = 3 ] || { echo "FAIL signed: exit $rc, expected 3: $(tail -1 "$OUT/signed.err")"; fail=$((fail+1)); }
+  fi
+fi
 # The system call stubs are part of the C library: pthread_cond_wait releases the mutex and then calls emu_tblock,
 # and a switch in between (inside the stub) loses a wakeup. The scheduler only keeps __emulibc free of switches.
 if [ "${EMU_PREBUILT:-0}" != 1 ]; then
@@ -357,6 +377,45 @@ else
   "$EMU_RUN" $NATIVE_OPT "$OUT/nodylib/dylib-main" > "$OUT/dylib-missing.out" 2>&1; rc=$?
   [ $rc = 118 ] && grep -q "libselfdy.dylib, which was not found" "$OUT/dylib-missing.out" \
     || { echo "FAIL dylib missing: exit $rc, expected 118: $(tail -1 "$OUT/dylib-missing.out")"; fail=$((fail+1)); }
+fi
+# The dylibs of /usr/lib that the runtime directory provides (libresolv.9.dylib): a program that imports them.
+"$CLANG_REF" -O2 -fuse-ld="$LD" "$B/tests/selftest/dyn-resolv.c" -lresolv -o "$OUT/dyn-resolv" > "$OUT/dyn-resolv.ld.log" 2>&1
+n=$((n+1))
+if [ ! -x "$OUT/dyn-resolv" ]; then echo "FAIL dyn-resolv: does not build"; fail=$((fail+1))
+else
+  "$EMU_RUN" $NATIVE_OPT "$OUT/dyn-resolv" > "$OUT/dyn-resolv.out" 2>&1; rc=$?
+  [ $rc = 0 ] || { echo "FAIL dyn-resolv: exit $rc: $(tail -1 "$OUT/dyn-resolv.out")"; fail=$((fail+1)); }
+fi
+# libc++ of the runtime directory (built with LIBCXX=1): a C++ program linked against the libc++ of the SDK runs with
+# the libc++.1.dylib and libc++abi.dylib of the runtime directory (in ARM and Thumb mode on 32-bit ARM).
+if [ -f "$RT/libc++.1.dylib" ] && [ "${EMU_PREBUILT:-0}" != 1 ]; then
+  # The DWARF tables only: with compact unwind the linker drops the FDEs, and libunwind of armv7k reads no compact unwind.
+  uw=; [ $EMU_ARCH = armv7k ] && uw=-femit-dwarf-unwind=dwarf-only
+  for mode in $MODES; do
+    m=$mode; [ $m = none ] && m=
+    lx=$OUT/libcxx$mode
+    n=$((n+1))
+    if [ -f "$SDK/usr/include/c++/v1/filesystem" ]; then # the headers and the libc++ stub of the SDK
+      "$CLANG_REF" --driver-mode=g++ -O1 -std=c++20 $m $uw -fuse-ld="$LD" "$B/tests/selftest/libcxx.cpp" -o "$lx" > "$lx.ld.log" 2>&1
+    else # an old SDK (iOS 11.4 and older): the headers of llvm-project and the dylib of the runtime directory
+      "$CLANG_REF" --driver-mode=g++ -O1 -std=c++20 $m $uw -nostdinc++ -nostdlib++ -isystem "$RT/libcxx/config" \
+        -isystem "$(ls -d "$TMPDIR"/llvm-project-*/libcxx/include | tail -1)" -fuse-ld="$LD" "$B/tests/selftest/libcxx.cpp" \
+        "$RT/libc++.1.dylib" "$RT/libc++abi.dylib" -o "$lx" > "$lx.ld.log" 2>&1
+    fi
+    if [ ! -x "$lx" ]; then echo "FAIL libcxx $mode: does not build"; fail=$((fail+1)); else
+      "$EMU_RUN" $NATIVE_OPT --timeout 120 "$lx" > "$lx.out" 2> "$lx.err"; rc=$?
+      if [ $rc != 0 ]; then echo "FAIL libcxx $mode: exit $rc: $(grep FAIL "$lx.out" | tr '\n' ' ')$(tail -1 "$lx.err")"; fail=$((fail+1)); fi
+    fi
+  done
+fi
+# zlib of the runtime directory (built with ZLIB=1): a program linked against libz of the SDK runs with libz.1.dylib.
+if [ -f "$RT/libz.1.dylib" ] && [ "${EMU_PREBUILT:-0}" != 1 ]; then
+  n=$((n+1))
+  "$CLANG_REF" -O2 -fuse-ld="$LD" "$B/tests/selftest/zlib.c" -lz -o "$OUT/zlib" > "$OUT/zlib.ld.log" 2>&1
+  if [ ! -x "$OUT/zlib" ]; then echo "FAIL zlib: does not build"; fail=$((fail+1)); else
+    "$EMU_RUN" $NATIVE_OPT --timeout 120 "$OUT/zlib" > "$OUT/zlib.out" 2> "$OUT/zlib.err"; rc=$?
+    [ $rc = 0 ] || { echo "FAIL zlib: check $rc failed: $(tail -1 "$OUT/zlib.err")"; fail=$((fail+1)); }
+  fi
 fi
 # --trace=FILE: the system call log of a small program (Open, Write, Read, Unlink, an error, Exit), in the
 # Unicorn run and, with EMU_NATIVE=1, in the --native run. The lines must come in this order.

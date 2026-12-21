@@ -145,6 +145,10 @@ void Syscalls::dispatchCall() {
       machine.setRet(getpid());
       return;
 
+    case guest::Call::GetPpid:
+      machine.setRet(getppid());
+      return;
+
     // Clang uses the low bits for temporary names, including response files
     // shared by concurrent driver processes.
     case guest::Call::Arc4Random: {

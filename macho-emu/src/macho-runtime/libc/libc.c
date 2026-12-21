@@ -624,6 +624,10 @@ char* getenv(const char* name) {
     if (!strncmp(*e, name, n) && (*e)[n] == '=')
       return *e + n + 1;
 
+  /* The environment of a program starts empty (--env), but a program that looks for a tool (Clang for the linker)
+     searches PATH: without a PATH of its own it gets the one that execvp uses. */
+  if (n == 4 && !strcmp(name, "PATH"))
+    return "/usr/local/bin:/usr/bin:/bin";
   return 0;
 }
 
@@ -1240,22 +1244,29 @@ int fflush(FILE* fp) {
   return 0;
 }
 
-int ferror(FILE* fp) {
-  (void)fp;
-  return 0;
-}
-
-int feof(FILE* fp) {
-  (void)fp;
-  return 0;
-}
+#define SEOF 0x20 /* the flags that the SDK's feof and ferror macros test */
+#define SERR 0x40
 
 int fgetc(FILE* fp) {
   unsigned char c;
+  ssize_t n;
 
-  if (read(fd_of(fp), &c, 1) != 1)
-    return EOF;
-  return c;
+  if (fp->_ur > 0) /* pushed back by ungetc (libc/posix-misc.c) */
+    return fp->_ubuf[--fp->_ur];
+  n = read(fp->_file, &c, 1);
+
+  if (n == 1)
+    return c;
+  fp->_flags |= n == 0 ? SEOF : SERR;
+  return EOF;
+}
+
+int feof(FILE* fp) {
+  return (fp->_flags & SEOF) != 0;
+}
+
+int ferror(FILE* fp) {
+  return (fp->_flags & SERR) != 0;
 }
 
 int getc(FILE* fp) {
