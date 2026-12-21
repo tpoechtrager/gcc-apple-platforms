@@ -1,4 +1,5 @@
 #include "macho/loader.h"
+#include <algorithm>
 #include <climits>
 #include <cstdlib>
 #include <functional>
@@ -203,8 +204,19 @@ void DynLoader::chainedFixups(Image* img) {
         chain_starts.push_back(ps);
       }
 
+      // The chain stays in its page. Reading and writing through one pointer to the page saves the lookup of
+      // the memory for every entry. A page that has no pointer takes the slow path (rd, wr).
+      uint64_t page_addr = base + seg_off + (uint64_t)pi * page_size;
+      uint64_t page_len = 0;
+
+      if (si < img->segs.size() && (uint64_t)pi * page_size < img->segs[si].vmsize) {
+        page_len = std::min<uint64_t>(page_size, img->segs[si].vmsize - (uint64_t)pi * page_size);
+      }
+
+      uint8_t* page = page_len ? mem.hostPtr(page_addr, page_len, true) : nullptr;
+
       for (uint16_t cs : chain_starts) {
-        uint64_t addr = base + seg_off + (uint64_t)pi * page_size + cs;
+        uint64_t addr = page_addr + cs;
 
         for (;;) {
           uint64_t rel = addr - img->slide - (si < img->segs.size() ? img->segs[si].vmaddr : 0);
@@ -216,7 +228,16 @@ void DynLoader::chainedFixups(Image* img) {
                            (unsigned long long)(addr - img->slide), si));
           }
 
-          uint64_t raw = rd(img, addr, width);
+          uint64_t in_page = addr - page_addr;
+          uint8_t* slot = page && in_page <= page_len && width <= page_len - in_page ? page + in_page : nullptr;
+          uint64_t raw = 0;
+
+          if (slot) {
+            memcpy(&raw, slot, width);
+          } else {
+            raw = rd(img, addr, width);
+          }
+
           uint64_t nxt = fmtp == Pointer32 ? (raw >> 26) & 0x1f : (raw >> 51) & 0xfff, val;
           bool bind = fmtp == Pointer32 ? raw >> 31 : raw >> 63;
 
@@ -244,7 +265,12 @@ void DynLoader::chainedFixups(Image* img) {
             val = (target + (fmtp == Pointer64Offset ? base : img->slide)) | (high8 << 56);
           }
 
-          wr(img, addr, val, width);
+          if (slot) {
+            memcpy(slot, &val, width);
+          } else {
+            wr(img, addr, val, width);
+          }
+
           if (nxt == 0) {
             break;
           }

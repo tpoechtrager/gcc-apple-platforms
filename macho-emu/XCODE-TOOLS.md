@@ -71,3 +71,41 @@ afterwards.
 
 For both arm64 and x86_64 targets, the object files and programs were byte-for-byte identical to  
 those produced by the same tools on a Mac. Native mode and Unicorn also produced identical files.
+
+## Speed
+
+Compile times with `-O2 -c` for `arm64-apple-macos14`:
+
+| Source | Native, x86_64 PC | Native, Dimensity 9000 | Unicorn, x86_64 PC | Host clang 23.1.6, x86_64 PC |
+|---|---:|---:|---:|---:|
+| `hello.c` | 0.07 s | 0.24 s | 0.9 s | 0.01 s |
+| `templates.cpp` (208 lines) | 1.4 s | 3.4 s | 58 s | 1.0 s |
+| SQLite amalgamation (`sqlite3.c`) | 12.5 s | 27 s | 446 s | 9.1 s |
+
+In native mode, the PC ran the x86_64 slice from Command Line Tools 26.3. The phone and Unicorn  
+both ran the arm64 `clang` from Xcode 27.3. The last column shows times for a `clang` built for  
+Linux, using the same target and SDK.
+
+Link times with `ld` from Xcode 27.3:
+
+| Input | Native, Dimensity 9000 | Unicorn, x86_64 PC |
+|---|---:|---:|
+| Hello world | 0.3 s | 4 s |
+| SQLite (1.4 MB of object files) | 0.3 s | 45 s |
+| Dynamic library (320 object files) | 0.3 s | 16 s |
+
+## Tested
+
+On a Redmi K50 Pro (Dimensity 9000) running Arch Linux in a chroot on Android, Xcode 27.3's  
+arm64 `clang` successfully built a native Linux toolchain using macho-emu's `--native` mode.  
+The build used CMake and Ninja to compile LLVM 23.1.7, including Clang, LLD and clang-tools-extra.
+
+Xcode's `clang` targeted Linux with `--target=aarch64-unknown-linux-gnu` and used the host's  
+linker via `--ld-path=/usr/bin/ld`. The resulting Linux Clang runs without any issues.
+
+This works because programs running under macho-emu have direct access to the host's file  
+system and can launch native host programs. Xcode's `clang` can therefore use the host's  
+headers and libraries, including glibc and libstdc++, and invoke the system linker just like  
+a native Linux compiler.
+
+The funny thing is: The Clang we built runs faster than the host’s own Clang.

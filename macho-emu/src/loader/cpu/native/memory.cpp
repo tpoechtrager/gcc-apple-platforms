@@ -3,8 +3,20 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 
+#ifdef MAP_POPULATE
+#define POPULATE MAP_POPULATE
+#else
+#define POPULATE 0
+#endif
+
 namespace native {
 bool NativeCpu::map(uint64_t addr, uint64_t size, int prot) {
+  return mapInit(addr, size, prot, nullptr, 0);
+}
+
+// map, with INITLEN bytes at INIT as the contents. The kernel copies them into the pages of the memfd (pwrite) and
+// the mmap maps the pages that exist in one call. Writing through the mapping takes a page fault for every page.
+bool NativeCpu::mapInit(uint64_t addr, uint64_t size, int prot, const uint8_t* init, uint64_t initlen) {
   uint64_t end = addr + size;
 
   if (addr % PAGE || size % PAGE || size == 0 || end < addr || end > (1ull << 47)) {
@@ -30,8 +42,17 @@ bool NativeCpu::map(uint64_t addr, uint64_t size, int prot) {
   }
 
   void* p = MAP_FAILED;
-  if (ftruncate(fd, (off_t)size) == 0) {
-    p = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  bool ok = ftruncate(fd, (off_t)size) == 0;
+
+  for (uint64_t done = 0; ok && done < initlen;) {
+    ssize_t k = pwrite(fd, init + done, initlen - done, (off_t)done);
+
+    ok = k > 0;
+    done += ok ? (uint64_t)k : 0;
+  }
+
+  if (ok) {
+    p = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED | (initlen ? POPULATE : 0), fd, 0);
   }
 
   if (p == MAP_FAILED) {
@@ -46,6 +67,10 @@ bool NativeCpu::map(uint64_t addr, uint64_t size, int prot) {
   r.local = (uint8_t*)p;
   r.view = std::make_shared<uint64_t>(size);
   regions[addr] = r;
+  if (initlen && (prot & MEM_X)) {
+    flush((uint8_t*)p, initlen);
+  }
+
   ops.push_back({MappingOp::MapShared, addr, size, (uint64_t)prot, fd, true});
   return true;
 }
@@ -96,6 +121,10 @@ bool NativeCpu::unmap(uint64_t addr, uint64_t size) {
 bool NativeCpu::mapFile(uint64_t addr, uint64_t size, int prot, const Bytes& d, uint64_t off,
                         uint64_t filesize, bool guest_writes) {
   uint64_t fp = filesize & ~(PAGE - 1);
+
+  if (guest_writes && filesize) {
+    return mapInit(addr, size, prot, d.data() + off, filesize);
+  }
 
   if (guest_writes || !fp || size % PAGE || addr % PAGE || (d.fileOff() + off) % PAGE) {
     return Memory::mapFile(addr, size, prot, d, off, filesize, guest_writes);

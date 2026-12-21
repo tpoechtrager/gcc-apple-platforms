@@ -63,6 +63,7 @@ public:
                uint64_t filesize, bool guest_writes) override;
 
   uint8_t* hostPtr(uint64_t addr, size_t n, bool write) override;
+  bool mapInit(uint64_t addr, uint64_t size, int prot, const uint8_t* init, uint64_t initlen);
   bool discard(uint64_t addr, uint64_t size) override;
 
   bool read(uint64_t addr, void* buf, size_t n) override;
@@ -213,7 +214,9 @@ private:
 
   Fail helperFailure();
   [[noreturn]] void helperEnded();
-  void killHelper();
+  // WAIT=false: the loader is about to exit and does not need the status. The helper then dies in parallel with the
+  // loader instead of before it, and a mapping of a few hundred MB takes a few ms to tear down.
+  void killHelper(bool wait = true);
 
   // Real threads: serve the channel of a thread until the thread or the program ends. L holds the lock
   // except while the loader waits for the helper.

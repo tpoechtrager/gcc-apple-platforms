@@ -141,7 +141,7 @@ void NativeCpu::setReg(Reg r, uint64_t v) {
 void NativeCpu::stop() {
   if (real) { // exit or abort of a thread: the program ends, all its threads with it
     ended = exited = true;
-    killHelper();
+    killHelper(false);
     endCv.notify_all();
     return;
   }
@@ -179,7 +179,7 @@ bool NativeCpu::run(uint64_t start, uint64_t, uint64_t timeout_us, uint64_t coun
       }
 
       if (rr == TimedOut) {
-        killHelper();
+        killHelper(false);
         return true;
       } // time limit: the caller reports it
 
@@ -200,7 +200,7 @@ bool NativeCpu::run(uint64_t start, uint64_t, uint64_t timeout_us, uint64_t coun
       sendBlock(mainChan);
     }
   } catch (...) {
-    killHelper();
+    killHelper(false);
     throw;
   }
 }
@@ -310,6 +310,16 @@ void NativeCpu::launch() {
       dup2(sv[1], 3);
     } else {
       fcntl(3, F_SETFD, 0);
+    }
+
+    // The helper does not use them. As a holder of the output pipes it would delay the end of file for the reader
+    // until its own exit.
+    int nul = open("/dev/null", O_RDWR);
+
+    if (nul > 2) {
+      dup2(nul, 0);
+      dup2(nul, 1);
+      dup2(nul, 2);
     }
 
     if (syscall(SYS_close_range, 4, ~0u, 0) != 0) { // old kernel: close what can be open
@@ -533,10 +543,15 @@ Fail NativeCpu::helperFailure() {
   throw helperFailure();
 }
 
-void NativeCpu::killHelper() {
+void NativeCpu::killHelper(bool wait) {
   if (pid > 0) {
     kill(pid, SIGKILL);
     int st = 0;
+
+    if (!wait) {
+      pid = -2;
+      return;
+    }
 
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
     }
@@ -591,7 +606,7 @@ void NativeCpu::endProgram(std::exception_ptr e) {
       error = e;
     }
 
-    killHelper();
+    killHelper(false);
   }
 
   endCv.notify_all();
