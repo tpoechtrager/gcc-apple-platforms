@@ -7,7 +7,9 @@
    assumes that no other thread runs between two instructions.
 
    The types are those of Darwin: a mutex, condition, once control and rwlock start with a word with a signature,
-   the rest is ours. pthread_t is the number of the thread (1 is the main thread). */
+   the rest is ours. pthread_t is a pointer to the struct thr of the thread, as in Darwin, where the first two words
+   of the thread (the signature and the list of cleanup handlers) are what pthread_cleanup_push and pop use. The
+   thread number (1 is the main thread) is thr.id. */
 #include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -16,7 +18,7 @@
 #include <time.h>
 
 #define MAXT 4096 /* threads at a time, the main thread included */
-#define MAXKEYS 64
+#define MAXKEYS 512 /* PTHREAD_KEYS_MAX of Darwin */
 #define DEF_STACK (1 << 20)
 #define NOTIMEOUT ((unsigned long)-1)
 #define ACQ __ATOMIC_ACQUIRE
@@ -83,7 +85,22 @@ void emu_unlock(volatile int* l) {
     emu_fwake(l, 1);
 }
 
+#define SIG_THREAD 0x54485244
+struct cleanup {
+  void (*routine)(void*);
+  void* arg;
+  struct cleanup* next;
+};
+
 struct thr {
+  long sig;            /* the first two members are the layout that pthread_cleanup_push expects */
+  struct cleanup* cleanup;
+  int id;
+  volatile int cancel_pending;
+  int cancel_off;       /* pthread_setcancelstate: PTHREAD_CANCEL_DISABLE */
+  int cancel_async;     /* pthread_setcanceltype: stored, a cancel takes place at a cancellation point anyway */
+  volatile unsigned long cwait; /* the word of the wait that pthread_cancel wakes, 0 when not in such a wait */
+  char name[64];
   int state;         /* 0 free, 1 in use (running, or finished and not yet joined or detached) */
   int detached;
   volatile int tid;  /* not 0 while the thread runs; emu_texit sets it to 0 when the stack is free */
@@ -97,7 +114,7 @@ struct thr {
   unsigned long stack_size;
 };
 /* The slots are allocated when a thread first uses them (thr_slot), 4096 of them would be 2 MB. */
-static struct thr main_thr = {.state = 1, .tid = 1};
+static struct thr main_thr = {.sig = SIG_THREAD, .id = 1, .state = 1, .tid = 1};
 static struct thr* T[MAXT + 1] = {[1] = &main_thr};
 static int tmax = 1; /* the highest slot that has a struct */
 volatile unsigned emu_threads; /* started by pthread_create and not ended; free scales the pages it keeps by it */
@@ -183,7 +200,7 @@ int pthread_key_delete(key_t_ key) {
 }
 
 int pthread_setspecific(key_t_ key, const void* v) {
-  if (key >= MAXKEYS)
+  if (key >= MAXKEYS || !key_used[key])
     return EINVAL;
   CUR->keys[key] = (void*)v;
   return 0;
@@ -194,64 +211,149 @@ void* pthread_getspecific(key_t_ key) {
 }
 
 /* --- threads --- */
+/* pthread_attr_t is the signature and 36 (32-bit) or 56 bytes. */
 struct attr {
   long sig;
   size_t stack;
+  size_t guard;
   int detach;
+  int inherit, policy, priority;
 };
+
+#define SIG_ATTR 0x54544152
 
 int pthread_attr_init(void* a) {
   struct attr* p = a;
-  p->sig = 0x54544152;
+  p->sig = SIG_ATTR;
   p->stack = DEF_STACK;
+  p->guard = 4096;
   p->detach = 0;
+  p->inherit = 1; /* PTHREAD_INHERIT_SCHED */
+  p->policy = 1;  /* SCHED_OTHER */
+  p->priority = 31;
   return 0;
 }
 
+#define ATTR(a) ((struct attr*)(a))
+#define CATTR(a) ((const struct attr*)(a))
+#define ATTR_OK(a) ((a) && ATTR(a)->sig == SIG_ATTR)
+
 int pthread_attr_destroy(void* a) {
-  (void)a;
+  if (!ATTR_OK(a))
+    return EINVAL;
+  ATTR(a)->sig = 0;
   return 0;
 }
 
 int pthread_attr_getstacksize(const void* a, size_t* s) {
-  *s = ((const struct attr*)a)->stack;
+  if (!ATTR_OK(a))
+    return EINVAL;
+  *s = CATTR(a)->stack;
   return 0;
 }
 
 int pthread_attr_setstacksize(void* a, size_t s) {
-  if (s < 16384)
+  if (!ATTR_OK(a) || s < 16384 || (s & 4095))
     return EINVAL;
-  ((struct attr*)a)->stack = s;
+  ATTR(a)->stack = s;
+  return 0;
+}
+
+/* The runtime allocates the stack of a thread itself (emu_tself finds the thread by it), so only the size of a stack
+   that the program passes is used. */
+int pthread_attr_setstack(void* a, void* addr, size_t s) {
+  (void)addr;
+  return pthread_attr_setstacksize(a, s);
+}
+
+int pthread_attr_getstack(const void* a, void** addr, size_t* s) {
+  if (!ATTR_OK(a))
+    return EINVAL;
+  *addr = NULL;
+  *s = CATTR(a)->stack;
   return 0;
 }
 
 int pthread_attr_getdetachstate(const void* a, int* d) {
-  *d = ((const struct attr*)a)->detach ? 2 : 1;
+  if (!ATTR_OK(a))
+    return EINVAL;
+  *d = CATTR(a)->detach ? 2 : 1;
   return 0;
 }
 
 int pthread_attr_setdetachstate(void* a, int d) {
-  if (d != 1 && d != 2)
+  if (!ATTR_OK(a) || (d != 1 && d != 2))
     return EINVAL;
-  ((struct attr*)a)->detach = d == 2;
+  ATTR(a)->detach = d == 2;
   return 0;
 }
 
-int pthread_attr_setschedparam(void* a, const void* p) {
-  (void)a;
-  (void)p;
-  return 0;
-}
-
-int pthread_attr_setscope(void* a, int s) {
-  (void)a;
-  (void)s;
+int pthread_attr_getguardsize(const void* a, size_t* s) {
+  if (!ATTR_OK(a))
+    return EINVAL;
+  *s = CATTR(a)->guard;
   return 0;
 }
 
 int pthread_attr_setguardsize(void* a, size_t s) {
-  (void)a;
-  (void)s;
+  if (!ATTR_OK(a))
+    return EINVAL;
+  ATTR(a)->guard = s;
+  return 0;
+}
+
+int pthread_attr_getinheritsched(const void* a, int* v) {
+  if (!ATTR_OK(a))
+    return EINVAL;
+  *v = CATTR(a)->inherit;
+  return 0;
+}
+
+int pthread_attr_setinheritsched(void* a, int v) {
+  if (!ATTR_OK(a) || (v != 1 && v != 2))
+    return EINVAL;
+  ATTR(a)->inherit = v;
+  return 0;
+}
+
+int pthread_attr_getschedpolicy(const void* a, int* v) {
+  if (!ATTR_OK(a))
+    return EINVAL;
+  *v = CATTR(a)->policy;
+  return 0;
+}
+
+int pthread_attr_setschedpolicy(void* a, int v) {
+  if (!ATTR_OK(a) || v < 1 || v > 4) /* SCHED_OTHER, SCHED_FIFO, SCHED_RR */
+    return EINVAL;
+  ATTR(a)->policy = v;
+  return 0;
+}
+
+int pthread_attr_getschedparam(const void* a, int* param) {
+  if (!ATTR_OK(a))
+    return EINVAL;
+  *param = CATTR(a)->priority;
+  return 0;
+}
+
+int pthread_attr_setschedparam(void* a, const int* param) {
+  if (!ATTR_OK(a))
+    return EINVAL;
+  ATTR(a)->priority = *param;
+  return 0;
+}
+
+int pthread_attr_getscope(const void* a, int* v) {
+  if (!ATTR_OK(a))
+    return EINVAL;
+  *v = 1; /* PTHREAD_SCOPE_SYSTEM */
+  return 0;
+}
+
+int pthread_attr_setscope(void* a, int s) {
+  if (!ATTR_OK(a) || s != 1)
+    return s == 2 ? ENOTSUP : EINVAL; /* PTHREAD_SCOPE_PROCESS */
   return 0;
 }
 
@@ -284,8 +386,8 @@ static struct thr* thr_alloc(void) {
 int pthread_create(unsigned long* t, const void* attr, void* (*fn)(void*), void* arg) {
   const struct attr* a = attr;
   int id, e;
-  int detach = a && a->sig == 0x54544152 && a->detach;
-  size_t size = a && a->sig == 0x54544152 ? a->stack : DEF_STACK;
+  int detach = a && a->sig == SIG_ATTR && a->detach;
+  size_t size = a && a->sig == SIG_ATTR ? a->stack : DEF_STACK;
   struct thr* th = NULL;
 
   size = (size + GRAIN - 1) & ~(size_t)(GRAIN - 1);
@@ -316,6 +418,8 @@ int pthread_create(unsigned long* t, const void* attr, void* (*fn)(void*), void*
     return EAGAIN;
   }
 
+  th->sig = SIG_THREAD;
+  th->id = id;
   th->state = 1;
   th->detached = detach;
   th->tid = id;
@@ -357,6 +461,10 @@ int pthread_create(unsigned long* t, const void* attr, void* (*fn)(void*), void*
                             (unsigned long)th->stack, size, id};
   th->result = NULL;
   th->err = 0;
+  th->cleanup = NULL;
+  th->cancel_pending = th->cancel_off = th->cancel_async = 0;
+  th->cwait = 0;
+  th->name[0] = 0;
   memset(th->keys, 0, sizeof th->keys);
   th->sjlj = NULL;
   __atomic_add_fetch(&emu_threads, 1, SEQ);
@@ -368,12 +476,34 @@ int pthread_create(unsigned long* t, const void* attr, void* (*fn)(void*), void*
     th->tid = 0;
     return e;
   }
-  *t = id;
+  *t = (unsigned long)th;
   return 0;
 }
 
+/* The thread of a pthread_t, NULL if there is none (never started, or joined). */
+static struct thr* tptr(unsigned long t) {
+  struct thr* th = (struct thr*)t;
+
+  if (!th || (t & (sizeof(long) - 1)) || th->sig != SIG_THREAD)
+    return NULL;
+  if (th->id < 1 || th->id > MAXT || T[th->id] != th || !th->state)
+    return NULL;
+  return th;
+}
+
+#define PTHREAD_CANCELED ((void*)1)
+
 void pthread_exit(void* r) {
   int id = emu_tself();
+  struct thr* th = T[id];
+
+  /* The cleanup handlers run first, then the destructors of the keys. */
+  while (th->cleanup) {
+    struct cleanup* c = th->cleanup;
+
+    th->cleanup = c->next;
+    c->routine(c->arg);
+  }
 
   /* Destructors of the keys: up to 4 rounds, as PTHREAD_DESTRUCTOR_ITERATIONS is 4 on Darwin.
      As in Apple's libpthread (_pthread_tsd_cleanup_key), the value of every key is set to NULL
@@ -382,9 +512,9 @@ void pthread_exit(void* r) {
     int again = 0;
 
     for (int i = 0; i < MAXKEYS; i++)
-      if (key_used[i] && T[id]->keys[i]) {
-        void* v = T[id]->keys[i];
-        T[id]->keys[i] = NULL;
+      if (key_used[i] && th->keys[i]) {
+        void* v = th->keys[i];
+        th->keys[i] = NULL;
         if (key_dtor[i]) {
           key_dtor[i](v);
           again = 1;
@@ -397,56 +527,135 @@ void pthread_exit(void* r) {
   emu_tls_free();
   if (id != 1)
     __atomic_sub_fetch(&emu_threads, 1, SEQ);
-  T[id]->result = r;
-  emu_texit(&T[id]->tid);
+  th->result = r;
+  emu_texit(&th->tid);
+}
+
+/* --- cancellation --- */
+/* Deferred only: a pending cancel takes effect at a cancellation point (pthread_testcancel, a wait of a condition
+   variable, pthread_join, sleep, usleep, nanosleep), also when the thread is blocked in one. PTHREAD_CANCEL_ASYNCHRONOUS
+   is accepted, but a thread that never reaches a cancellation point is not canceled. Blocking system calls such as
+   read are no cancellation points. */
+static void cancel_point(void) {
+  struct thr* th = CUR;
+
+  if (__atomic_load_n(&th->cancel_pending, SEQ) && !th->cancel_off) {
+    th->cancel_pending = 0;
+    pthread_exit(PTHREAD_CANCELED);
+  }
+}
+
+/* emu_fwait for a cancellation point. A pending cancel ends the wait at once (returns 0: woken). */
+static int cwait(volatile void* addr, unsigned val, unsigned long us) {
+  struct thr* th = CUR;
+  int r;
+
+  __atomic_store_n(&th->cwait, (unsigned long)addr, SEQ);
+  if (__atomic_load_n(&th->cancel_pending, SEQ) && !th->cancel_off)
+    r = 0;
+  else
+    r = emu_fwait(addr, val, us);
+  __atomic_store_n(&th->cwait, 0, SEQ);
+  return r;
+}
+
+void pthread_testcancel(void) {
+  cancel_point();
+}
+
+int pthread_setcancelstate(int state, int* old) {
+  struct thr* th = CUR;
+
+  if (state != 0 && state != 1)
+    return EINVAL;
+  if (old)
+    *old = th->cancel_off ? 0 : 1;
+  th->cancel_off = !state;
+  return 0;
+}
+
+int pthread_setcanceltype(int type, int* old) {
+  struct thr* th = CUR;
+
+  if (type != 0 && type != 2)
+    return EINVAL;
+  if (old)
+    *old = th->cancel_async ? 0 : 2;
+  th->cancel_async = !type;
+  return 0;
+}
+
+int pthread_cancel(unsigned long t) {
+  struct thr* th = tptr(t);
+
+  if (!th || !th->tid)
+    return ESRCH;
+  __atomic_store_n(&th->cancel_pending, 1, SEQ);
+
+  /* The target may be in a wait that it entered after it looked at the flag: wake it again until it has left the wait.
+     A thread that has disabled cancellation goes back to waiting, so stop for it. */
+  for (int i = 0; i < 1000000 && th->tid && !th->cancel_off; i++) {
+    unsigned long a = __atomic_load_n(&th->cwait, SEQ);
+
+    if (!a)
+      break;
+    emu_fwake((volatile void*)a, -1);
+    emu_tyield();
+  }
+  return 0;
 }
 
 int pthread_join(unsigned long t, void** r) {
-  if (t < 1 || t > MAXT || !T[t] || !T[t]->state)
-    return ESRCH;
-  if (t == emu_tself())
-    return EDEADLK;
-  if (T[t]->detached)
-    return EINVAL;
-
+  struct thr* th = tptr(t);
   int tid;
 
-  while ((tid = __atomic_load_n(&T[t]->tid, ACQ)))
-    emu_fwait(&T[t]->tid, tid, NOTIMEOUT);
+  if (!th)
+    return ESRCH;
+  if (th == CUR)
+    return EDEADLK;
+  if (th->detached)
+    return EINVAL;
+
+  cancel_point();
+  while ((tid = __atomic_load_n(&th->tid, ACQ))) {
+    cwait(&th->tid, tid, NOTIMEOUT);
+    cancel_point();
+  }
 
   emu_lock(&tlock);
-  if (T[t]->state != 1 || T[t]->detached) { /* another thread has joined or detached it */
+  if (th->state != 1 || th->detached) { /* another thread has joined or detached it */
     emu_unlock(&tlock);
     return ESRCH;
   }
 
   if (r)
-    *r = T[t]->result;
-  T[t]->state = 0;
+    *r = th->result;
+  th->state = 0;
   emu_unlock(&tlock);
   return 0;
 }
 
 int pthread_detach(unsigned long t) {
+  struct thr* th = tptr(t);
   int e = 0;
 
-  if (t < 1 || t > MAXT || !T[t] || !T[t]->state)
+  if (!th)
     return ESRCH;
   emu_lock(&tlock);
-  if (T[t]->state != 1)
+  if (th->state != 1)
     e = ESRCH;
-  else if (T[t]->detached)
+  else if (th->detached)
     e = EINVAL;
-  else if (!T[t]->tid)
-    T[t]->state = 0; /* it has ended */
+  else if (!th->tid)
+    th->state = 0; /* it has ended */
   else
-    T[t]->detached = 1;
+    th->detached = 1;
   emu_unlock(&tlock);
   return e;
 }
 
 void* pthread_self(void) {
-  return (void*)emu_tself();
+  return CUR;
 }
 
 int pthread_equal(unsigned long a, unsigned long b) {
@@ -458,7 +667,29 @@ int pthread_main_np(void) {
 }
 
 int pthread_threadid_np(unsigned long t, uint64_t* id) {
-  *id = t ? t : emu_tself();
+  struct thr* th = t ? tptr(t) : CUR;
+
+  if (!th)
+    return ESRCH;
+  *id = th->id;
+  return 0;
+}
+
+int pthread_setname_np(const char* name) {
+  strncpy(CUR->name, name, sizeof CUR->name - 1);
+  CUR->name[sizeof CUR->name - 1] = 0;
+  return 0;
+}
+
+int pthread_getname_np(unsigned long t, char* name, size_t len) {
+  struct thr* th = tptr(t);
+
+  if (!th)
+    return ESRCH;
+  if (len) { /* a name that does not fit is cut off */
+    strncpy(name, th->name, len - 1);
+    name[len - 1] = 0;
+  }
   return 0;
 }
 
@@ -506,9 +737,12 @@ static unsigned long rel_us(const struct timespec* ts) {
 }
 
 static void sleep_us(unsigned long long us) {
-  volatile int word = 0; /* nobody wakes it: the wait ends with the timeout */
+  volatile int word = 0; /* nobody wakes it but pthread_cancel: the wait ends with the timeout */
   unsigned long u = us > 0x7ffffff0UL ? 0x7ffffff0UL : (unsigned long)us;
-  emu_fwait(&word, 0, u);
+
+  cancel_point();
+  cwait(&word, 0, u);
+  cancel_point();
 }
 
 int usleep(unsigned us) {
@@ -544,9 +778,11 @@ struct mtx {
   int owner, count, type;
 }; /* type: 0 normal, 1 errorcheck, 2 recursive */
 
+/* pthread_mutexattr_t is the signature and 8 bytes (32-bit) or 8 + 8 bytes. */
 struct mattr {
   long sig;
-  int type;
+  unsigned char type, pshared, protocol, policy;
+  short prioceiling;
 };
 
 #define SIG_MUTEX 0x32AAABA7
@@ -554,13 +790,19 @@ struct mattr {
 #define SIG_RECURSIVE 0x32AAABA2
 
 int pthread_mutexattr_init(void* a) {
-  ((struct mattr*)a)->sig = 0x4D555458;
-  ((struct mattr*)a)->type = 0;
+  struct mattr* p = a;
+
+  p->sig = 0x4D555458;
+  p->type = 0;
+  p->pshared = 2; /* PTHREAD_PROCESS_PRIVATE */
+  p->protocol = 0; /* PTHREAD_PRIO_NONE */
+  p->policy = 1;  /* _PTHREAD_MUTEX_POLICY_FAIRSHARE */
+  p->prioceiling = 0;
   return 0;
 }
 
 int pthread_mutexattr_destroy(void* a) {
-  (void)a;
+  ((struct mattr*)a)->sig = 0;
   return 0;
 }
 
@@ -568,7 +810,7 @@ int pthread_mutexattr_settype(void* a, int t) {
   /* Darwin: PTHREAD_MUTEX_NORMAL 0, ERRORCHECK 1, RECURSIVE 2. */
   if (t < 0 || t > 2)
     return EINVAL;
-  ((struct mattr*)a)->type = t;
+  ((struct mattr*)a)->type = (unsigned char)t;
   return 0;
 }
 
@@ -577,15 +819,64 @@ int pthread_mutexattr_gettype(const void* a, int* t) {
   return 0;
 }
 
-int pthread_mutexattr_setpshared(void* a, int s) {
-  (void)a;
-  (void)s;
+int pthread_mutexattr_getpshared(const void* a, int* v) {
+  *v = ((const struct mattr*)a)->pshared;
   return 0;
 }
 
-int pthread_mutexattr_setprotocol(void* a, int s) {
-  (void)a;
-  (void)s;
+int pthread_mutexattr_setpshared(void* a, int v) {
+  if (v != 1 && v != 2)
+    return EINVAL;
+  ((struct mattr*)a)->pshared = (unsigned char)v;
+  return 0;
+}
+
+int pthread_mutexattr_getprotocol(const void* a, int* v) {
+  *v = ((const struct mattr*)a)->protocol;
+  return 0;
+}
+
+int pthread_mutexattr_setprotocol(void* a, int v) {
+  if (v < 0 || v > 2) /* PTHREAD_PRIO_NONE, INHERIT, PROTECT */
+    return EINVAL;
+  ((struct mattr*)a)->protocol = (unsigned char)v;
+  return 0;
+}
+
+int pthread_mutexattr_getprioceiling(const void* a, int* v) {
+  *v = ((const struct mattr*)a)->prioceiling;
+  return 0;
+}
+
+int pthread_mutexattr_setprioceiling(void* a, int v) {
+  if (v < -32768 || v > 32767)
+    return EINVAL;
+  ((struct mattr*)a)->prioceiling = (short)v;
+  return 0;
+}
+
+int pthread_mutexattr_getpolicy_np(const void* a, int* v) {
+  *v = ((const struct mattr*)a)->policy;
+  return 0;
+}
+
+int pthread_mutexattr_setpolicy_np(void* a, int v) {
+  if (v != 1 && v != 3) /* FAIRSHARE_NP, FIRSTFIT_NP */
+    return EINVAL;
+  ((struct mattr*)a)->policy = (unsigned char)v;
+  return 0;
+}
+
+int pthread_mutex_getprioceiling(const void* m, int* v) {
+  (void)m;
+  *v = 0;
+  return 0;
+}
+
+int pthread_mutex_setprioceiling(void* m, int v, int* old) {
+  (void)m;
+  (void)v;
+  *old = 0;
   return 0;
 }
 
@@ -598,7 +889,13 @@ int pthread_mutex_init(void* m, const void* attr) {
 }
 
 int pthread_mutex_destroy(void* m) {
-  ((struct mtx*)m)->sig = 0;
+  struct mtx* p = m;
+
+  if (p->sig != SIG_MUTEX && p->sig != SIG_ERRORCHECK && p->sig != SIG_RECURSIVE)
+    return EINVAL;
+  if (__atomic_load_n(&p->lock, ACQ))
+    return EBUSY;
+  p->sig = 0;
   return 0;
 }
 
@@ -706,14 +1003,16 @@ static int cond_wait(void* c, void* m, unsigned long us) {
 
   if (p->owner != me)
     return EPERM;
+  cancel_point(); /* with the mutex held, as a cleanup handler expects it */
   int seq = __atomic_load_n(&cv->seq, SEQ);
 
   p->owner = 0;
   emu_unlock(&p->lock);
-  r = emu_fwait(&cv->seq, seq, us);
+  r = cwait(&cv->seq, seq, us);
   emu_lock(&p->lock);
   p->owner = me;
   p->count = count;
+  cancel_point();
   return r == 1 ? ETIMEDOUT : 0;
 }
 
@@ -844,6 +1143,116 @@ int pthread_rwlock_unlock(void* l) {
 
   emu_fwake(&p->state, -1);
   return 0;
+}
+
+/* --- attributes of condition variables and rwlocks, and the rest of the thread interface --- */
+/* Both attribute types are the signature and a word for the sharing; 0 stands for PTHREAD_PROCESS_PRIVATE (2). */
+struct pattr {
+  long sig;
+  int pshared;
+};
+
+int pthread_condattr_getpshared(const void* a, int* v) {
+  int p = ((const struct pattr*)a)->pshared;
+
+  *v = p ? p : 2;
+  return 0;
+}
+
+int pthread_condattr_setpshared(void* a, int v) {
+  if (v != 1 && v != 2)
+    return EINVAL;
+  ((struct pattr*)a)->pshared = v;
+  return 0;
+}
+
+int pthread_rwlockattr_init(void* a) {
+  ((struct pattr*)a)->sig = 0x2DA8B3B0;
+  ((struct pattr*)a)->pshared = 2;
+  return 0;
+}
+
+int pthread_rwlockattr_destroy(void* a) {
+  ((struct pattr*)a)->sig = 0;
+  return 0;
+}
+
+int pthread_rwlockattr_getpshared(const void* a, int* v) {
+  *v = ((const struct pattr*)a)->pshared;
+  return 0;
+}
+
+int pthread_rwlockattr_setpshared(void* a, int v) {
+  return pthread_condattr_setpshared(a, v);
+}
+
+/* There is no signal delivery to another thread. Signal 0 only tests that the thread exists; a signal to the calling
+   thread is raise. */
+int pthread_kill(unsigned long t, int sig) {
+  extern int raise(int);
+  struct thr* th = tptr(t);
+
+  if (!th || !th->tid)
+    return ESRCH;
+  if (sig < 0 || sig >= 32)
+    return EINVAL;
+  if (!sig)
+    return 0;
+  if (th != CUR)
+    return ENOSYS;
+  raise(sig);
+  return 0;
+}
+
+/* Wakes every waiter: a waiter of Darwin's condition variables wakes up for the signal of another thread too, as POSIX
+   allows spurious wakeups. */
+int pthread_cond_signal_thread_np(void* c, unsigned long t) {
+  (void)t;
+  return pthread_cond_broadcast(c);
+}
+
+int pthread_yield_np(void) {
+  emu_tyield();
+  return 0;
+}
+
+int pthread_is_threaded_np(void) {
+  return emu_threads != 0;
+}
+
+int pthread_cpu_number_np(unsigned long* n) {
+  *n = 0;
+  return 0;
+}
+
+int pthread_getconcurrency(void) {
+  return 0;
+}
+
+int pthread_setconcurrency(int n) {
+  return n < 0 ? EINVAL : 0;
+}
+
+int pthread_setschedparam(unsigned long t, int policy, const int* param) {
+  (void)policy;
+  (void)param;
+  return tptr(t) ? 0 : ESRCH;
+}
+
+/* The stack of a thread, the high address and the size. The main thread has the stack of the loader: its size is the
+   8 MB that Darwin gives it, and the address is the top of the page that holds the stack pointer. */
+size_t pthread_get_stacksize_np(unsigned long t) {
+  struct thr* th = tptr(t);
+
+  return !th ? 0 : th->stack ? th->stack_size : (size_t)8 << 20;
+}
+
+void* pthread_get_stackaddr_np(unsigned long t) {
+  struct thr* th = tptr(t);
+
+  if (!th)
+    return NULL;
+  return th->stack ? (char*)th->stack + th->stack_size : (void*)(((unsigned long)__builtin_frame_address(0) | 4095) + 1);
 }
 
 /* --- __ulock and os_sync (libc++ waits and wakes with these) --- */

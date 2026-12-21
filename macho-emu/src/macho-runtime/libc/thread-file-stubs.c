@@ -4,19 +4,6 @@
 #include <errno.h>
 #include <stddef.h>
 
-int pthread_getname_np(void* t, char* s, size_t n) {
-  (void)t;
-
-  if (n)
-    *s = 0;
-  return 0;
-}
-
-int pthread_setname_np(const char* s) {
-  (void)s;
-  return 0;
-}
-
 int pthread_sigmask(int how, const void* set, void* old) {
   (void)how;
   (void)set;

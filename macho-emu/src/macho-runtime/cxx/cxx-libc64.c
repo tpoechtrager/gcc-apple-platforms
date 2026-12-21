@@ -570,7 +570,11 @@ wint ungetwc(wint c, void* f) {
 
 /* The number of the thread: libc++abi tells a recursive initialization of a static from one in another thread by it. */
 int pthread_mach_thread_np(void* t) {
-  return (int)(unsigned long)t;
+  extern int pthread_threadid_np(unsigned long, uint64_t*);
+  uint64_t id = 0;
+
+  pthread_threadid_np((unsigned long)t, &id);
+  return (int)id;
 }
 
 extern void *__stdinp, *__stdoutp, *__stderrp;

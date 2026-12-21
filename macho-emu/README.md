@@ -421,6 +421,16 @@ or yields gives up the rest of its turn. The helper keeps the registers, the fla
 SIMD registers of each thread that does not run. The other rules of the scheduler apply as under  
 Unicorn: no switch inside the C library, the virtual clock and exit 122.
 
+`pthread_t` is a pointer to the thread's structure, as on Darwin, so `pthread_cleanup_push` and  
+`pthread_cleanup_pop` work. `pthread_cancel` takes effect at a cancellation point: `pthread_testcancel`,  
+`pthread_cond_wait` and `pthread_cond_timedwait`, `pthread_join`, `sleep`, `usleep` and `nanosleep`. A thread  
+blocked in one of them is woken. The cleanup handlers and the key destructors run, and `pthread_join` returns  
+`PTHREAD_CANCELED`. `PTHREAD_CANCEL_ASYNCHRONOUS` is accepted but behaves like the deferred type, and a blocking  
+system call such as `read` is no cancellation point. `pthread_kill` with signal 0 checks that the thread exists,  
+and a signal to the calling thread is `raise`; a signal to another thread fails with `ENOSYS`.  
+`pthread_attr_setstack` uses the size and ignores the address. There are up to 511 thread-specific keys  
+(`PTHREAD_KEYS_MAX`).
+
 ### Time and CPUs
 
 `time`, `gettimeofday`, `clock_gettime`, `mach_absolute_time` and the timed waits (`pthread_cond_timedwait`,  
@@ -632,7 +642,8 @@ threads `fork` fails with `ENOTSUP`.
   (see [Native mode](#native-mode)).
 - Up to 4096 threads can run at a time in 64-bit programs. Other programs take thread stacks (1 MB by default)  
   from 1 GB of address space that the heap shares, so they get about 900.  
-  There's no `pthread_cancel` or `sem_*` support.  
+  There's no `sem_*` support.  
+  `pthread_cancel` is deferred only (see [Threads](#threads)).  
   armv6, armv7 and armv7s lack `__thread`.
 - The runtime's image table holds the executable, libSystem and 254 dylibs. Beyond that,  
   initializers, thread-local storage and unwinding can fail. There's no `dlopen` support.

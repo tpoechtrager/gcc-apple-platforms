@@ -184,6 +184,9 @@ thr-preempt thr-preempt 0 -- --timeout 60 --env ROUNDS=400 --slice 1500
 thr-many thr-many 0 -- --timeout 60
 thr-deadlock thr-deadlock 122 -- --timeout 60
 thr-sleep thr-sleep 0 -- --timeout 60
+thr-sync-api thr-sync-api 0 -- --timeout 60
+thr-thread-api thr-thread-api 0 -- --timeout 60
+thr-cancel thr-cancel 0 -- --timeout 60
 thr-stress thr-stress 0 -- --timeout 120
 clock clock 0 -- --timeout 60 --env NOW=@NOW@
 clock-fixed clock 0 -- --timeout 60 --fixed-clock --env FIXED=1
