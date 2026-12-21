@@ -98,8 +98,33 @@ bool isDylibHarmlessCmd(uint32_t c) {
   return false;
 }
 
+static std::string g_openedPath;
+static int g_openedFd = -1;
+
+void useOpenedProgram(const std::string& path, int fd) {
+  g_openedPath = path;
+  g_openedFd = fd;
+}
+
+// A copy of the descriptor of the opened program (at offset 0), or the file itself.
+static int openRead(const std::string& path) {
+  if (g_openedFd >= 0 && path == g_openedPath) {
+    int fd = fcntl(g_openedFd, F_DUPFD_CLOEXEC, 0);
+
+    if (fd >= 0 && lseek(fd, 0, SEEK_SET) == 0) {
+      return fd;
+    }
+
+    if (fd >= 0) {
+      close(fd);
+    }
+  }
+
+  return open(path.c_str(), O_RDONLY | O_CLOEXEC);
+}
+
 static Bytes readFile(const std::string& path) {
-  int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  int fd = openRead(path);
 
   if (fd < 0) {
     throw Fail(EXIT_BAD_IMAGE, "cannot read " + path + ": " + strerror(errno));
@@ -419,9 +444,14 @@ bool isDynamic(const Bytes& d) {
 }
 
 std::string defaultCpu(const std::string& path, bool native) {
-  FILE* f = fopen(path.c_str(), "rb");
+  int fd = openRead(path);
+  FILE* f = fd >= 0 ? fdopen(fd, "rb") : nullptr;
 
   if (!f) {
+    if (fd >= 0) {
+      close(fd);
+    }
+
     return "a8";
   }
 
@@ -809,4 +839,34 @@ uint64_t loadImage(Memory& mem, const Bytes& d, const std::string& path) {
   }
 
   return loadMacho(mem, d, path, 32);
+}
+
+bool hasHostSlice(const std::string& path) {
+#ifdef __linux__
+  Bytes d;
+
+  try {
+    d = readFile(path);
+  } catch (Fail&) {
+    return false;
+  }
+
+#ifdef __x86_64__
+  auto runs = [](uint32_t ct) { return ct == CPU_TYPE_X86_64; };
+#else
+  auto runs = [](uint32_t ct) { return ct == CPU_TYPE_ARM64 || ct == CPU_TYPE_ARM64_32 || ct == CPU_TYPE_ARM; };
+#endif
+  bool found = false;
+
+  if (isFat(d)) {
+    forEachSlice(d, [&](uint32_t ct, uint32_t, const Bytes&) { found = found || runs(ct); });
+  } else if (d.size() >= 12 && (get<uint32_t>(d, 0) == MH_MAGIC || get<uint32_t>(d, 0) == MH_MAGIC_64)) {
+    found = runs(get<uint32_t>(d, 4));
+  }
+
+  return found;
+#else
+  (void)path;
+  return false;
+#endif
 }

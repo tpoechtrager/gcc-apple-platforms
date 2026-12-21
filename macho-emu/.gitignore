@@ -10,3 +10,4 @@ __pycache__/
 /tests/abi/layout.c
 /emu-run
 /emu-run-native
+/emu-binfmt

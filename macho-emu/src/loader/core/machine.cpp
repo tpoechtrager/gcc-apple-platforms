@@ -11,7 +11,7 @@ void Machine::setupArch(ArchKind k) {
   co.checkAlign = args.checkAlign;
 
   if (args.native) {
-    std::vector<std::string> argv = {args.program};
+    std::vector<std::string> argv = {args.argv0};
 
     argv.insert(argv.end(), args.args.begin(), args.args.end());
     cpu_ = makeNativeCpu(k, argv, this, !args.greenThreads);
@@ -144,6 +144,12 @@ int Machine::run() {
                                            : "that the emulator runs";
     throw Fail(EXIT_BAD_IMAGE,
                args.program + ": no slice " + what + " (has " + imageArchs(args.program) + ")");
+  }
+
+  // The kernel's descriptor of a binfmt_misc start has served its purpose.
+  if (args.execFd >= 0) {
+    useOpenedProgram(args.program, -1);
+    close(args.execFd);
   }
 
   setupArch(selectArchitecture(image, *model));

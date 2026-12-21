@@ -1,7 +1,13 @@
 #include "options.h"
 #include "macho/macho.h"
 #include <cstdlib>
+#include <fcntl.h>
 #include <cstring>
+#ifdef __linux__
+#include <sys/auxv.h>
+#endif
+
+extern char** environ;
 
 static const char* const VALUE_OPTS[] = {"--cpu",      "--timeout", "--max-insns", "--env",
                                          "--stack-mb", "--lib-dir", "--slice",  "--slice-us", "--arch"};
@@ -40,11 +46,59 @@ static long long toInt(const std::string& opt, const std::string& v) {
   return x;
 }
 
+// The kernel starts the interpreter of a binfmt_misc entry with the flags P and O (tools/binfmt.sh) as
+//   emu-binfmt PATH ARGV0 ARG...
+// and, with O, the opened program as the descriptor AT_EXECFD of the auxiliary vector. The program
+// runs like a native one: the environment of the process, no time limit, and --native if the file has a
+// slice for the host (EMU_BINFMT_UNICORN=1 selects Unicorn anyway).
+static Options parseBinfmtOptions(int argc, char** argv) {
+#ifdef __linux__
+  Options o;
+
+  if (argc < 3) {
+    usageError("emu-binfmt: started by the kernel as: emu-binfmt PATH ARGV0 ARG... (see tools/binfmt.sh)");
+  }
+
+  o.program = argv[1];
+  o.argv0 = argv[2];
+  o.timeout = 0;
+
+  for (int i = 3; i < argc; i++) {
+    o.args.push_back(argv[i]);
+  }
+
+  for (char** e = environ; *e; e++) {
+    o.env.push_back(*e);
+  }
+
+  unsigned long fd = getauxval(AT_EXECFD);
+
+  if (fd > 0) {
+    o.execFd = (int)fd;
+    fcntl(o.execFd, F_SETFD, FD_CLOEXEC); // the guest and the programs it starts do not inherit it
+    useOpenedProgram(o.program, o.execFd);
+  }
+
+  const char* uni = getenv("EMU_BINFMT_UNICORN");
+  o.native = !(uni && !strcmp(uni, "1")) && hasHostSlice(o.program);
+  o.cpu = defaultCpu(o.program, o.native);
+  return o;
+#else
+  (void)argc;
+  (void)argv;
+  usageError("emu-binfmt: not supported on macOS (binfmt_misc is a Linux feature)");
+#endif
+}
+
 Options parseOptions(int argc, char** argv) {
   Options o;
   bool unicorn = false;
   int i = 1;
   const char* name = strrchr(argv[0], '/');
+
+  if (strcmp(name ? name + 1 : argv[0], "emu-binfmt") == 0) {
+    return parseBinfmtOptions(argc, argv);
+  }
 
   // emu-run-native, a symlink to the loader that make creates, is emu-run --native.
   if (strcmp(name ? name + 1 : argv[0], "emu-run-native") == 0) {
@@ -179,6 +233,7 @@ Options parseOptions(int argc, char** argv) {
   }
 
   o.program = argv[i++];
+  o.argv0 = o.program;
 
   for (; i < argc; i++) {
     o.args.push_back(argv[i]);

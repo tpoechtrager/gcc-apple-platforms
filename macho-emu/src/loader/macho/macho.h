@@ -110,6 +110,12 @@ bool tlsRange(const Bytes& d, TlsRange& out);
 // (its LC_BUILD_VERSION).
 std::string systemDir64(const Bytes& d, const std::string& arch);
 
+// Reads of PATH use the descriptor FD instead of opening the file. Needed for a program that the
+// kernel opened for us (binfmt_misc flag O) and that the user may execute but not read.
+void useOpenedProgram(const std::string& path, int fd);
+// A universal or thin file at PATH has a slice that the host runs natively (Linux only).
+bool hasHostSlice(const std::string& path);
+
 extern std::string g_emu_dir; // the macho-emu directory
 extern std::string g_rt_dir;  // its build/macho-runtime/
 

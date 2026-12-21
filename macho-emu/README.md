@@ -450,6 +450,86 @@ instructions work.
 `SIGILL` gives 111, `SIGSEGV` and `SIGBUS` give 112, and `SIGFPE` and `SIGTRAP` give 121.  
 For a memory fault, rerun under Unicorn to distinguish a bad read from a write or fetch.
 
+### Run Mach-O files directly
+
+On Linux, binfmt_misc can start Mach-O files without `emu-run` in front: `./clang --version`, or  
+`clang` found through `PATH`. The kernel then starts `emu-binfmt`, a symlink to the loader that  
+`make loader` creates, with the path of the file. Check that binfmt_misc is available:
+
+```sh
+tools/binfmt.sh status
+```
+
+If it says that binfmt_misc is not mounted, mount it as root with  
+`mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc`. The kernel needs to be built with  
+`CONFIG_BINFMT_MISC`, which an Android kernel may lack.
+
+Register the entries as root, with `-n` to see first what would be done. Remove them again with  
+`unregister`.
+
+```sh
+tools/binfmt.sh -n register
+sudo tools/binfmt.sh register
+sudo tools/binfmt.sh unregister
+```
+
+Registrations are lost at reboot. For a permanent one, write the entries for systemd-binfmt  
+and let it load them:
+
+```sh
+tools/binfmt.sh conf | sudo tee /etc/binfmt.d/macho-emu.conf
+sudo systemctl restart systemd-binfmt
+```
+
+The interpreter path in the entries is the absolute path of `emu-binfmt`, so register again after  
+you move the directory. `-i PATH` selects another interpreter.
+
+**Entries.** The three entries match the first 8 bytes of a file:
+
+| Entry | Matches |
+|---|---|
+| `macho-emu-64` | thin x86_64 and arm64 (`MH_MAGIC_64`, CPU type 0x01000007 or 0x0100000c) |
+| `macho-emu-32` | thin 32-bit ARM and arm64_32 (`MH_MAGIC`, CPU type 0x0c or 0x0200000c) |
+| `macho-emu-fat` | universal files (`0xcafebabe` or `0xcafebabf`) with at most 31 architectures |
+
+A Java class file starts with the same bytes as a universal file: `0xcafebabe`, then a version.  
+The mask requires the last byte of the architecture count to be below 32, and the major version of a  
+class file is at least 45, so no class file matches. Thin i386 files do not match (the emulator does  
+not run them). [binfmt-magic.sh](tests/binfmt-magic.sh) applies the masks to generated headers  
+and to files that you name.
+
+**Flags.** The entries use `P` and `O`:
+
+- `P` keeps the original `argv[0]`. Without it the kernel replaces `argv[0]` with the full path, and  
+  a program that looks at its own name (a multi-call tool, `clang++`, Clang's driver mode) sees the  
+  wrong one. The kernel runs `emu-binfmt PATH ARGV0 ARG...`.
+- `O` makes the kernel open the file and pass the descriptor. The loader reads the program from it,  
+  so a file that you can execute but not read starts too. The loader reads dylibs and other files  
+  by path as usual.
+- `C` is not used. It would run the loader with the setuid and setgid credentials of the file.
+- `-F` adds `F`: the kernel opens `emu-binfmt` at registration. That makes it work in chroots  
+  and containers where the path does not exist. A rebuilt loader takes effect only after you  
+  register again.
+
+**Behavior.** A program started this way runs like a host program, not like under `emu-run`:  
+it gets the environment of the calling process (`emu-run` starts with an empty one), and there is  
+no time limit (`emu-run` stops after 10 seconds). The loader uses native mode if the file has a  
+slice for the host (x86_64 on x86_64; arm64, arm64_32 and 32-bit ARM on aarch64) and Unicorn  
+otherwise. Set `EMU_BINFMT_UNICORN=1` to use Unicorn anyway, for example on a CPU that lacks  
+instructions the program needs. There is no way to pass `--arch`, `--cpu` or `--env`. Use `emu-run`  
+for that. Programs that the guest starts run through `emu-run` as before.
+
+To try it without root, `unshare -Urm` gives a shell with its own binfmt_misc mount (Linux 6.7 or  
+later) in which `tools/binfmt.sh register` works. [binfmt-run.sh](tests/binfmt-run.sh) does that and  
+checks `argv[0]`, arguments, the environment, the exit status and an unreadable file. `make check`  
+runs only the magic test.
+
+On an Android phone with an Arch chroot, binfmt_misc is part of the kernel, not of the chroot. Check  
+`grep binfmt /proc/filesystems` and `ls /proc/sys/fs/binfmt_misc` from inside the chroot as root. If  
+the directory is missing, mount it as above. The kernel looks up the interpreter path in the  
+namespace of the process that starts the program. If that namespace does not see the chroot's  
+files, register with `-F`. This is not tested.
+
 ## Test a compiler
 
 Start with the same source, target and optimization level in GCC and Clang. If both builds  

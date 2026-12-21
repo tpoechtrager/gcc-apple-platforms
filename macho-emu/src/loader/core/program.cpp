@@ -102,7 +102,7 @@ uint64_t Machine::prepareProgram(const Bytes& d, const CpuModel& model) {
   }
 
   std::vector<std::string> envp = a.env;
-  std::vector<std::string> argv = {a.program};
+  std::vector<std::string> argv = {a.argv0};
   argv.insert(argv.end(), a.args.begin(), a.args.end());
 
   if (ai->x86) {

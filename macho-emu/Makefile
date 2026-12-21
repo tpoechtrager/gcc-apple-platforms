@@ -1,7 +1,8 @@
 # macho-emu: build the C++ loader, the helpers of --native and the runtimes.
 #   make           all three; a runtime only for the architectures and platforms whose SDK is in sdks/
 #   make loader    build/loader/emu-run (the first build fetches and builds Unicorn into tmp/), with the
-#                  symlinks emu-run and emu-run-native (= emu-run --native) next to this Makefile
+#                  symlinks emu-run, emu-run-native (= emu-run --native) and emu-binfmt (the interpreter of
+#                  tools/binfmt.sh) next to this Makefile
 #   make helpers   build/native-runner/helper32, helper64 and helper-x86_64
 #   make rt        build/macho-runtime/*, built again when a file of src/macho-runtime/ or env.sh changed
 #   make rt-all    every runtime again
@@ -22,6 +23,7 @@ loader:
 	$(MAKE) -C src/loader
 	ln -sf build/loader/emu-run emu-run
 	ln -sf build/loader/emu-run emu-run-native
+	ln -sf build/loader/emu-run emu-binfmt
 
 ifeq ($(HOST_OS),Darwin)
 # The helpers belong to --native (Linux only); the runtimes are built on Linux and copied (see README).
@@ -46,6 +48,7 @@ check: loader
 	EMU_NATIVE=0 EMU_ARCH=arm64 tests/selftest.sh
 	EMU_NATIVE=0 EMU_ARCH=armv7 tests/selftest.sh
 	EMU_NATIVE=0 EMU_ARCH=x86_64 tests/selftest.sh
+	tests/binfmt-magic.sh
 ifeq ($(HOST_ARCH)-$(HOST_OS),x86_64-Linux)
 	EMU_NATIVE=1 EMU_ARCH=x86_64 tests/selftest.sh
 endif
@@ -55,6 +58,6 @@ ifeq ($(HOST_ARCH)-$(HOST_OS),aarch64-Linux)
 endif
 
 clean:
-	rm -rf build emu-run emu-run-native
+	rm -rf build emu-run emu-run-native emu-binfmt
 
 .PHONY: all loader helpers rt rt-all check clean
