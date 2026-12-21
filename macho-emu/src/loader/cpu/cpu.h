@@ -127,6 +127,7 @@ public:
 std::unique_ptr<Cpu> makeUnicornCpu(ArchKind arch, const CpuOptions& o, CpuHandler* h);
 
 // Creates the native runner (native/native.cpp): the program runs on the host CPU in a helper
-// process. PROGRAM is for the message when the host does not fit the architecture.
-std::unique_ptr<Cpu> makeNativeCpu(ArchKind arch, const std::string& program, CpuHandler* h,
+// process. ARGV is the program and its arguments: the helper shows them in ps and takes the name of the program for
+// its process name. The program is in the message when the host does not fit the architecture.
+std::unique_ptr<Cpu> makeNativeCpu(ArchKind arch, const std::vector<std::string>& argv, CpuHandler* h,
                                    bool realThreads);

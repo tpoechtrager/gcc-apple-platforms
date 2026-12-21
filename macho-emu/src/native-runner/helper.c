@@ -360,6 +360,11 @@ static int getmsg(struct hthr* t) {
       continue;
     }
 
+    if (op[0] == 10) { /* PR_SET_NAME: the process takes the name of the program */
+      sc(NR_prctl, 15, (long)&op[1], 0, 0, 0, 0);
+      continue;
+    }
+
     if (op[0] >= 4) {
       if (!t->cur_uc || (op[0] < 6 && op[1] >= NSLOTS))
         die(121);

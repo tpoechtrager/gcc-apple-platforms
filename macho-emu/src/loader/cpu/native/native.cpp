@@ -71,8 +71,8 @@ static const char* sigName(int sig) {
 thread_local NativeCpu::Chan* NativeCpu::tc = nullptr;
 thread_local std::unique_lock<std::mutex>* NativeCpu::tlk = nullptr;
 
-NativeCpu::NativeCpu(ArchKind arch, CpuHandler* h, bool realThreads)
-    : handler(h), x86(arch == ARCH_X86_64), real(realThreads) {
+NativeCpu::NativeCpu(ArchKind arch, const std::vector<std::string>& argv, CpuHandler* h, bool realThreads)
+    : handler(h), x86(arch == ARCH_X86_64), real(realThreads), guestArgv(argv) {
 #ifdef __linux__
   if (!real) {
     affinity.reset(new RunnerAffinity);
@@ -165,6 +165,7 @@ bool NativeCpu::run(uint64_t start, uint64_t, uint64_t timeout_us, uint64_t coun
   }
 
   mainChan.regs[slots->pc] = start & wmask;
+  pushName();
 
   try {
     sendBlock(mainChan);
@@ -275,6 +276,17 @@ int NativeCpu::slotOf(Reg r) const {
   }
 }
 
+// The helper names its process (and, by inheritance, its threads) after the program: htop and ps show it in the
+// column of the command. The name has 15 characters at most.
+void NativeCpu::pushName() {
+  const std::string& p = guestArgv[0];
+  std::string name = p.substr(p.rfind('/') == std::string::npos ? 0 : p.rfind('/') + 1).substr(0, 15);
+  uint64_t w[3] = {};
+
+  memcpy(w, name.data(), name.size());
+  ops.push_back({SetName, w[0], w[1], w[2], -1, false});
+}
+
 void NativeCpu::launch() {
   std::string self(4096, 0);
   ssize_t n = readlink("/proc/self/exe", &self[0], self.size() - 1);
@@ -328,8 +340,21 @@ void NativeCpu::launch() {
       }
     }
 
-    char* av[] = {const_cast<char*>(path.c_str()), nullptr};
-    execv(path.c_str(), av);
+    // ps and htop show the program and its arguments, not the path of the helper (which ignores its argv).
+    std::vector<char*> gav;
+
+    for (auto& a : guestArgv) {
+      gav.push_back(const_cast<char*>(a.c_str()));
+    }
+
+    gav.push_back(nullptr);
+    execv(path.c_str(), gav.data());
+
+    if (errno == E2BIG) { // too many or too long arguments: the helper does not need them
+      char* av[] = {const_cast<char*>(path.c_str()), nullptr};
+      execv(path.c_str(), av);
+    }
+
     _exit(127);
   }
 
@@ -698,6 +723,7 @@ int NativeCpu::runThreads(uint64_t start, uint64_t timeout_us) {
   }
 
   mainChan.regs[slots->pc] = start & wmask;
+  pushName();
   ops.push_back({RealThreads, (uint64_t)slots->wsize, 0, 0, -1, false});
   sendBlock(mainChan);
   serve(mainChan, deadline, l);
@@ -756,8 +782,9 @@ int NativeCpu::spawnThread(uint64_t pc, uint64_t sp, uint64_t a0, uint64_t a1, u
 }
 } // namespace
 
-std::unique_ptr<Cpu> makeNativeCpu(ArchKind arch, const std::string& program, CpuHandler* h,
+std::unique_ptr<Cpu> makeNativeCpu(ArchKind arch, const std::vector<std::string>& argv, CpuHandler* h,
                                    bool real) {
+  const std::string& program = argv[0];
   utsname u;
   uname(&u);
   std::string host = u.machine;
@@ -769,7 +796,7 @@ std::unique_ptr<Cpu> makeNativeCpu(ArchKind arch, const std::string& program, Cp
                                    " hosts only, this one is " + host);
   }
 
-  return std::unique_ptr<Cpu>(new native::NativeCpu(arch, h, real));
+  return std::unique_ptr<Cpu>(new native::NativeCpu(arch, argv, h, real));
 }
 
 #else // macOS: the native mode needs seccomp, memfd and Linux system calls; driver/options.cpp
@@ -778,7 +805,7 @@ std::unique_ptr<Cpu> makeNativeCpu(ArchKind arch, const std::string& program, Cp
 #include "cpu/cpu.h"
 #include "support/bytes.h"
 
-std::unique_ptr<Cpu> makeNativeCpu(ArchKind, const std::string&, CpuHandler*, bool) {
+std::unique_ptr<Cpu> makeNativeCpu(ArchKind, const std::vector<std::string>&, CpuHandler*, bool) {
   throw Fail(EXIT_BAD_IMAGE, "--native is not supported on macOS");
 }
 

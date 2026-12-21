@@ -34,7 +34,8 @@ enum MappingOp : uint64_t {
   SetSlice = 6,
   Spawn = 7,
   SpawnArgs = 8,
-  RealThreads = 9
+  RealThreads = 9,
+  SetName = 10 // address, size, prot hold the 24 bytes of the name
 };
 
 // The kind of a message of the helper after the register block.
@@ -45,7 +46,7 @@ enum TrapKind : uint64_t { TrapSyscall = 0, TrapSliceEnd = 1, TrapThreadExit = 2
 // handles a call and releases while it waits for the helper or in a call that blocks.
 class NativeCpu : public Cpu {
 public:
-  NativeCpu(ArchKind arch, CpuHandler* h, bool real);
+  NativeCpu(ArchKind arch, const std::vector<std::string>& argv, CpuHandler* h, bool real);
 
   ~NativeCpu() override;
 
@@ -148,6 +149,7 @@ private:
   static thread_local Chan* tc;                       // the channel that this thread of the loader serves
   static thread_local std::unique_lock<std::mutex>* tlk; // its hold of the lock
   bool real;
+  std::vector<std::string> guestArgv; // the program and its arguments
   std::mutex lock;                // real threads: the lock of the loader state
   std::condition_variable endCv;  // the program ended, or a thread ended
   int live = 1;                   // threads of the program that have not ended
@@ -203,6 +205,7 @@ private:
   void promote(uint64_t addr, uint64_t n);
 
   void launch();
+  void pushName();
 
   // The pending mapping changes, then the registers: the helper continues the program.
   void sendBlock(Chan& c);

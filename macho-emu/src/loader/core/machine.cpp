@@ -11,7 +11,10 @@ void Machine::setupArch(ArchKind k) {
   co.checkAlign = args.checkAlign;
 
   if (args.native) {
-    cpu_ = makeNativeCpu(k, args.program, this, !args.greenThreads);
+    std::vector<std::string> argv = {args.program};
+
+    argv.insert(argv.end(), args.args.begin(), args.args.end());
+    cpu_ = makeNativeCpu(k, argv, this, !args.greenThreads);
     return;
   }
 #if HAVE_UNICORN
