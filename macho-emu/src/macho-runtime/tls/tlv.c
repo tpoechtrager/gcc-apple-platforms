@@ -23,8 +23,9 @@ extern int pthread_setspecific(unsigned long, const void*);
 
 emu_word emu_tls_info[256][6];
 
-/* The block of each thread (thread 1 is the main thread) and image. */
-static void* blocks[65][256];
+/* The blocks of each thread (thread 1 is the main thread), by image; the table of a thread is allocated when it has
+   its first variable. 4096 is MAXT of pthread-stubs.c. */
+static void** blocks[4097];
 
 /* The functions that _tlv_atexit has registered, of each thread, the last one first. */
 struct tlv_dtor {
@@ -32,7 +33,7 @@ struct tlv_dtor {
   void* arg;
   struct tlv_dtor* next;
 };
-static struct tlv_dtor* dtors[65];
+static struct tlv_dtor* dtors[4097];
 
 /* Like dyld: call FUNC(ARG) when the current thread ends. For the main thread, that is at exit. A thread
    runs the functions as the destructor of key 0 (see pthread-stubs.c), so the value of that key must not be NULL. */
@@ -64,12 +65,15 @@ void emu_tlv_run_dtors(void) {
 
 /* A thread ends: free its blocks. */
 void emu_tls_free(void) {
-  void** mine = blocks[emu_tself()];
+  unsigned long me = emu_tself();
+  void** mine = blocks[me];
 
-  for (int i = 0; i < 256; i++) {
+  if (!mine)
+    return;
+  for (int i = 0; i < 256; i++)
     free(mine[i]);
-    mine[i] = 0;
-  }
+  free(mine);
+  blocks[me] = 0;
 }
 
 /* Address of the variable of descriptor DESC (thunk, key, offset); called by __tlv_bootstrap. */
@@ -78,7 +82,15 @@ void* emu_tls_get(emu_word* desc) {
     emu_word* r = emu_tls_info[i];
 
     if ((emu_word)desc >= r[0] && (emu_word)desc < r[1]) {
-      void** b = &blocks[emu_tself()][i];
+      unsigned long me = emu_tself();
+
+      if (!blocks[me]) {
+        blocks[me] = calloc(256, sizeof(void*));
+        if (!blocks[me])
+          return 0;
+      }
+
+      void** b = &blocks[me][i];
 
       if (!*b) {
         size_t size = r[4] ? r[4] : 16;

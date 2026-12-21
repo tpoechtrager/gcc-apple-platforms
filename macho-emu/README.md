@@ -532,7 +532,9 @@ threads `fork` fails with `ENOTSUP`.
   some cores run AArch32 (the Dimensity 9000), the kernel moves the program to them itself  
   (`allow_mismatched_32bit_el0`). The low addresses of 32-bit programs need a low `vm.mmap_min_addr`  
   (see [Native mode](#native-mode)).
-- Up to 64 threads can run at a time. There's no `pthread_cancel` or `sem_*` support.  
+- Up to 4096 threads can run at a time in 64-bit programs. Other programs take thread stacks (1 MB by default)  
+  from 1 GB of address space that the heap shares, so they get about 900.  
+  There's no `pthread_cancel` or `sem_*` support.  
   armv6, armv7 and armv7s lack `__thread`.
 - The runtime's image table holds the executable, libSystem and 254 dylibs. Beyond that,  
   initializers, thread-local storage and unwinding can fail. There's no `dlopen` support.

@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/resource.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
@@ -216,7 +217,7 @@ Cpu::Context NativeCpu::contextSave() {
     s++;
   }
 
-  if (s >= 80) { // NSLOTS in native-runner/helper.c
+  if (s >= 4112) { // NSLOTS in native-runner/helper.c
     delete c;
     throw Fail(EXIT_INTERNAL, "too many thread contexts");
   }
@@ -635,6 +636,14 @@ int NativeCpu::runThreads(uint64_t start, uint64_t timeout_us) {
   std::unique_lock<std::mutex> l(lock);
   started = true;
   mainChan.started = true; // an end of the channel is the end of the helper
+
+  // Every thread has a socket pair: 4096 threads need more than the usual soft limit of 1024 descriptors.
+  rlimit nofile;
+
+  if (getrlimit(RLIMIT_NOFILE, &nofile) == 0 && nofile.rlim_cur < nofile.rlim_max && nofile.rlim_cur < 16384) {
+    nofile.rlim_cur = nofile.rlim_max < 16384 ? nofile.rlim_max : 16384;
+    setrlimit(RLIMIT_NOFILE, &nofile);
+  }
 
   if (pid == -1) {
     launch();

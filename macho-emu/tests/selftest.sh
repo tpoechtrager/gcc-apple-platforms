@@ -195,7 +195,9 @@ thr-exit-mainexit thr-exit 7 -- --timeout 60 --env MODE=mainexit
 thr-malloc thr-malloc 0 -- --timeout 120
 bigheap bigheap 0 -- --timeout 300
 thr-atomic thr-atomic 0 -- --timeout 120
-thr-tlsmany thr-tlsmany 0 -- --timeout 120"
+thr-tlsmany thr-tlsmany 0 -- --timeout 120
+thr-live thr-live 0 -- --timeout 300 --env N=@LIVE@ @LIMIT@
+dispatch-many dispatch-many 0 -- --timeout 300 --env N=64"
 # libdispatch (libc/dispatch.c) and the libSystem functions of Xcode's ld
 TABLE="$TABLE
 thr-dispatch thr-dispatch 0 -- --timeout 120
@@ -239,7 +241,12 @@ fi
 # --native and real threads, else one.
 CPUS=1
 [ -n "$NATIVE_OPT" ] && [ "${EMU_GREEN:-0}" != 1 ] && CPUS=$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)
-TABLE=$(echo "$TABLE" | sed "s/@NOW@/$(date +%s)/; s/@CPUS@/$CPUS/")
+# 1000 threads at once with real threads, fewer where they take turns on one CPU. 64-bit programs also run into the
+# limit of 4096 threads (the stacks of the others come from 1 GB of address space).
+LIVE=200; LIMIT=
+[ "$CPUS" != 1 ] && LIVE=1000
+[ "$CPUS" != 1 ] && { [ $EMU_ARCH = arm64 ] || [ $EMU_ARCH = x86_64 ]; } && LIMIT="--env LIMIT=1"
+TABLE=$(echo "$TABLE" | sed "s/@NOW@/$(date +%s)/; s/@CPUS@/$CPUS/; s/@LIVE@/$LIVE/; s/@LIMIT@/$LIMIT/")
 # EMU_ONLY=<regex of test ids> runs only those tests and skips the checks after the table. EMU_REPEAT=N runs each
 # of them N times (EMU_JOBS at a time, default 6), for stress runs of the thread tests; a run counts as a failure
 # when its exit code is not one the table accepts.

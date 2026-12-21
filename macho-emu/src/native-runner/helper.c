@@ -134,7 +134,7 @@ typedef unsigned long uptr;
 #define MAXOPS 128
 #define SIGSYS 31
 #define SIGALRM 14
-#define NSLOTS 80 /* contexts: one for the start of the program, one for each thread that does not run */
+#define NSLOTS 4112 /* contexts: one for the start of the program, one for each thread that does not run */
 
 #if defined(__arm__)
 static inline long sc(long n, long a, long b, long c, long d, long e, long f) {
@@ -195,7 +195,7 @@ extern void emu_jump(reg_t* regs) __attribute__((noreturn));
 extern long emu_clone(unsigned long flags, void* stack, void* ctid, void (*fn)(void*), void* arg);
 
 #define POOL 65536 /* the memory of one thread: its state at the start, the stack below it (also the signal stack) */
-#define NHT 72     /* threads at a time, one more than the 64 of the runtime and some that have ended */
+#define NHT 4104   /* threads at a time: the 4096 of the runtime, one more and some that have ended */
 #define HDR 8192   /* the state of a thread is in the first HDR bytes of its memory */
 
 /* The state of a thread of the helper. Without real threads there is one, slot 0. */

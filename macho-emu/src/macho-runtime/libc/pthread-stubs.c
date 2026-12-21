@@ -15,7 +15,7 @@
 #include <sys/time.h>
 #include <time.h>
 
-#define MAXT 64 /* threads at a time */
+#define MAXT 4096 /* threads at a time, the main thread included */
 #define MAXKEYS 64
 #define DEF_STACK (1 << 20)
 #define NOTIMEOUT ((unsigned long)-1)
@@ -27,6 +27,7 @@
 extern int emu_tnew(unsigned long* block); /* start a thread: entry, fn, arg, stack base, stack size, number */
 extern void* mmap(void*, size_t, int, int, int, long long);
 extern void* emu_map_low(void*, size_t, int, int, int, long long); /* below 4 GB, see owner[] */
+extern int munmap(void*, size_t);
 /* Wait while *addr == val: 0 woken, 1 timeout, 2 the word differs (no wait). us = -1: no timeout. */
 extern int emu_fwait_raw(volatile void* addr, unsigned val, unsigned long us);
 extern int emu_fwake_raw(volatile void* addr, long n);
@@ -95,23 +96,36 @@ struct thr {
   void* stack;
   unsigned long stack_size;
 };
-static struct thr T[MAXT + 1] = {[1] = {.state = 1, .tid = 1}};
-/* The stacks of the threads by granule of 64 KB: owner[address >> 16] is the number of the thread whose stack
-   contains the address, 0 for the rest. Thread stacks lie in the first 4 GB (emu_map_low: the loader allocates them from
-   0x20000000 to 0x60000000, while mmap of a 64-bit guest gives addresses above 4 GB). */
-static volatile unsigned char owner[65536];
+/* The slots are allocated when a thread first uses them (thr_slot), 4096 of them would be 2 MB. */
+static struct thr main_thr = {.state = 1, .tid = 1};
+static struct thr* T[MAXT + 1] = {[1] = &main_thr};
+static int tmax = 1; /* the highest slot that has a struct */
+
+/* The stacks of the threads by granule: owner[address >> GSHIFT] is the number of the thread whose stack contains the
+   address, 0 for the rest. 64-bit programs take the stacks from the mmap area (up to 256 GB, the granule is 1 MB). The
+   other programs have 4 GB and take them below 4 GB (emu_map_low: the loader allocates them from 0x20000000 to
+   0x60000000, shared with the heap: about 900 stacks of 1 MB). */
+#ifdef __LP64__
+#define GSHIFT 20
+#define NOWNER (1 << 18)
+#else
+#define GSHIFT 16
+#define NOWNER 65536
+#endif
+#define GRAIN (1UL << GSHIFT)
+static volatile unsigned short owner[NOWNER];
 static volatile int tlock;          /* state, detached, the choice of a free slot; the keys and their destructors */
 
 /* The number of the thread that runs this code (1: the main thread). There is no register that
    holds it: the thread is the one whose stack contains the stack pointer. Anything that is not the stack
    of a thread is the stack of the main thread. */
 unsigned long emu_tself(void) {
-  unsigned long g = (unsigned long)__builtin_frame_address(0) >> 16;
-  unsigned id = g < 65536 ? owner[g] : 0;
+  unsigned long g = (unsigned long)__builtin_frame_address(0) >> GSHIFT;
+  unsigned id = g < NOWNER ? owner[g] : 0;
 
   return id ? id : 1;
 }
-#define CUR (&T[emu_tself()])
+#define CUR T[emu_tself()]
 
 int* emu_errno_ptr(void) {
   return &CUR->err;
@@ -149,8 +163,8 @@ int pthread_key_create(key_t_* key, void (*dtor)(void*)) {
     if (!key_used[i]) {
       key_dtor[i] = dtor;
 
-      for (int t = 1; t <= MAXT; t++)
-        T[t].keys[i] = NULL;
+      for (int t = 1; t <= tmax; t++)
+        T[t]->keys[i] = NULL;
       __atomic_store_n(&key_used[i], 1, REL);
       emu_unlock(&tlock);
       *key = i;
@@ -245,59 +259,110 @@ static void thread_main(void* (*fn)(void*), void* arg) {
   pthread_exit(fn(arg));
 }
 
+/* The struct of a new slot, from chunks of the mmap area (malloc takes locks of its own). Called with tlock held. */
+static struct thr* thr_alloc(void) {
+  static char* chunk;
+  static size_t left;
+  struct thr* t;
+
+  if (left < sizeof *t) {
+    void* p = mmap(0, 1 << 16, 3, 0x1002, -1, 0);
+
+    if ((long)p == -1 || !p)
+      return NULL;
+    chunk = p;
+    left = 1 << 16;
+  }
+
+  t = (struct thr*)chunk;
+  chunk += (sizeof *t + 15) & ~(size_t)15;
+  left -= (sizeof *t + 15) & ~(size_t)15;
+  return t;
+}
+
 int pthread_create(unsigned long* t, const void* attr, void* (*fn)(void*), void* arg) {
   const struct attr* a = attr;
   int id, e;
   int detach = a && a->sig == 0x54544152 && a->detach;
   size_t size = a && a->sig == 0x54544152 ? a->stack : DEF_STACK;
+  struct thr* th = NULL;
 
-  size = (size + 0xffff) & ~(size_t)0xffff;
+  size = (size + GRAIN - 1) & ~(size_t)(GRAIN - 1);
 
   /* A free slot: unused, or the thread has ended and nobody will join it. */
   emu_lock(&tlock);
-  for (id = 2; id <= MAXT; id++)
-    if (!T[id].state || (T[id].detached && !T[id].tid))
+  for (id = 2; id <= MAXT; id++) {
+    if (!T[id]) {
+      th = thr_alloc();
+      if (!th)
+        id = MAXT + 1;
+      else {
+        T[id] = th;
+        if (id > tmax)
+          tmax = id;
+      }
       break;
+    }
+
+    if (!T[id]->state || (T[id]->detached && !T[id]->tid)) {
+      th = T[id];
+      break;
+    }
+  }
+
   if (id > MAXT) {
     emu_unlock(&tlock);
     return EAGAIN;
   }
 
-  T[id].state = 1;
-  T[id].detached = detach;
-  T[id].tid = id;
+  th->state = 1;
+  th->detached = detach;
+  th->tid = id;
   emu_unlock(&tlock);
 
-  if (!T[id].stack || T[id].stack_size != size) {
-    void* p = emu_map_low(0, size + 0xffff, 3, 0x1002, -1, 0);
+  if (!th->stack || th->stack_size != size) {
+#ifdef __LP64__
+    void* p = mmap(0, size + GRAIN, 3, 0x1002, -1, 0);
+#else
+    void* p = emu_map_low(0, size + GRAIN, 3, 0x1002, -1, 0);
+#endif
+    unsigned long base;
 
     if ((long)p == -1 || !p) {
-      T[id].state = 0;
-      T[id].tid = 0;
+      th->state = 0;
+      th->tid = 0;
+      return EAGAIN;
+    }
+
+    base = ((unsigned long)p + GRAIN - 1) & ~(GRAIN - 1);
+    if ((base + size) >> GSHIFT > NOWNER) { /* beyond the table: give it back */
+      munmap(p, size + GRAIN);
+      th->state = 0;
+      th->tid = 0;
       return EAGAIN;
     }
 
     /* The stack of another size stays mapped: the thread that ended may still run on it (the slot is free as soon as
        tid is 0), so it cannot be unmapped here. */
-    for (unsigned long g = (unsigned long)T[id].stack >> 16, e = g + (T[id].stack_size >> 16); g < e; g++)
+    for (unsigned long g = (unsigned long)th->stack >> GSHIFT, e = g + (th->stack_size >> GSHIFT); g < e; g++)
       owner[g] = 0;
-    T[id].stack = (void*)(((unsigned long)p + 0xffff) & ~0xfffful);
-    T[id].stack_size = size;
-    for (unsigned long g = (unsigned long)T[id].stack >> 16, e = g + (size >> 16); g < e; g++)
-      owner[g] = (unsigned char)id;
+    th->stack = (void*)base;
+    th->stack_size = size;
+    for (unsigned long g = base >> GSHIFT, e = g + (size >> GSHIFT); g < e; g++)
+      owner[g] = (unsigned short)id;
   }
 
   unsigned long block[6] = {(unsigned long)thread_main, (unsigned long)fn, (unsigned long)arg,
-                            (unsigned long)T[id].stack, size, id};
-  T[id].result = NULL;
-  T[id].err = 0;
-  memset(T[id].keys, 0, sizeof T[id].keys);
-  T[id].sjlj = NULL;
+                            (unsigned long)th->stack, size, id};
+  th->result = NULL;
+  th->err = 0;
+  memset(th->keys, 0, sizeof th->keys);
+  th->sjlj = NULL;
   e = emu_tnew(block);
 
   if (e) {
-    T[id].state = 0;
-    T[id].tid = 0;
+    th->state = 0;
+    th->tid = 0;
     return e;
   }
   *t = id;
@@ -314,9 +379,9 @@ void pthread_exit(void* r) {
     int again = 0;
 
     for (int i = 0; i < MAXKEYS; i++)
-      if (key_used[i] && T[id].keys[i]) {
-        void* v = T[id].keys[i];
-        T[id].keys[i] = NULL;
+      if (key_used[i] && T[id]->keys[i]) {
+        void* v = T[id]->keys[i];
+        T[id]->keys[i] = NULL;
         if (key_dtor[i]) {
           key_dtor[i](v);
           again = 1;
@@ -327,32 +392,32 @@ void pthread_exit(void* r) {
   }
 
   emu_tls_free();
-  T[id].result = r;
-  emu_texit(&T[id].tid);
+  T[id]->result = r;
+  emu_texit(&T[id]->tid);
 }
 
 int pthread_join(unsigned long t, void** r) {
-  if (t < 1 || t > MAXT || !T[t].state)
+  if (t < 1 || t > MAXT || !T[t] || !T[t]->state)
     return ESRCH;
   if (t == emu_tself())
     return EDEADLK;
-  if (T[t].detached)
+  if (T[t]->detached)
     return EINVAL;
 
   int tid;
 
-  while ((tid = __atomic_load_n(&T[t].tid, ACQ)))
-    emu_fwait(&T[t].tid, tid, NOTIMEOUT);
+  while ((tid = __atomic_load_n(&T[t]->tid, ACQ)))
+    emu_fwait(&T[t]->tid, tid, NOTIMEOUT);
 
   emu_lock(&tlock);
-  if (T[t].state != 1 || T[t].detached) { /* another thread has joined or detached it */
+  if (T[t]->state != 1 || T[t]->detached) { /* another thread has joined or detached it */
     emu_unlock(&tlock);
     return ESRCH;
   }
 
   if (r)
-    *r = T[t].result;
-  T[t].state = 0;
+    *r = T[t]->result;
+  T[t]->state = 0;
   emu_unlock(&tlock);
   return 0;
 }
@@ -360,17 +425,17 @@ int pthread_join(unsigned long t, void** r) {
 int pthread_detach(unsigned long t) {
   int e = 0;
 
-  if (t < 1 || t > MAXT || !T[t].state)
+  if (t < 1 || t > MAXT || !T[t] || !T[t]->state)
     return ESRCH;
   emu_lock(&tlock);
-  if (T[t].state != 1)
+  if (T[t]->state != 1)
     e = ESRCH;
-  else if (T[t].detached)
+  else if (T[t]->detached)
     e = EINVAL;
-  else if (!T[t].tid)
-    T[t].state = 0; /* it has ended */
+  else if (!T[t]->tid)
+    T[t]->state = 0; /* it has ended */
   else
-    T[t].detached = 1;
+    T[t]->detached = 1;
   emu_unlock(&tlock);
   return e;
 }

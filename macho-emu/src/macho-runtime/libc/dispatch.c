@@ -3,7 +3,8 @@
    hash in parallel; libcodedirectory uses it for the hashes of a code signature.
 
    Work goes into one list that a pool of threads takes from. The pool starts a thread when more items wait than
-   threads are idle, up to MAXW. A serial queue keeps its own list; one pool thread at a time runs it, in order. The
+   threads are idle, up to the number of CPUs (16 where there is only one), plus the workers that wait in a call
+   of this file (a semaphore, a group, dispatch_sync, dispatch_apply), up to MAXW. A serial queue keeps its own list; one pool thread at a time runs it, in order. The
    thread that calls dispatch_apply or dispatch_group_wait takes part in the work or sleeps; a dispatch_sync on an
    idle queue runs on the calling thread, as libdispatch does. Missing on purpose: the main queue (nothing runs it),
    barriers, timers (dispatch_after), sources, QoS and suspension.
@@ -16,7 +17,8 @@
 #include <string.h>
 #include <sys/time.h>
 
-#define MAXW 16
+#define MAXW 255 /* workers at a time, with those that wait: the limit of libdispatch for overcommit */
+#define MAXT 4096 /* threads of pthread-stubs.c */
 #define NOTIMEOUT ((unsigned long)-1)
 #define ACQ __ATOMIC_ACQUIRE
 #define REL __ATOMIC_RELEASE
@@ -28,6 +30,8 @@ extern void emu_lock(volatile int* lock);
 extern void emu_unlock(volatile int* lock);
 extern int emu_fwait(volatile void* addr, unsigned val, unsigned long us); /* 0 woken, 1 timeout, 2 the word differs */
 extern int emu_fwake(volatile void* addr, long n);
+extern int emu_cpu_count(void);
+extern unsigned long emu_tself(void);
 extern int pthread_create(unsigned long* t, const void* attr, void* (*fn)(void*), void* arg);
 extern int pthread_detach(unsigned long t);
 extern int pthread_attr_init(void* a);
@@ -74,7 +78,8 @@ struct sema {
 
 static volatile int glock;            /* the lists: the pool, the serial queues, the notify lists of groups */
 static struct item *pool_head, *pool_tail;
-static int pool_pending, pool_idle, pool_threads;
+static int pool_pending, pool_idle, pool_threads, pool_blocked;
+static unsigned char is_worker[MAXT + 1]; /* by the number of the thread */
 static volatile int pool_seq;         /* changes when work arrives: an idle thread sleeps while it is unchanged */
 
 #define STATIC_QUEUE(k) {{MAGIC, 1 << 30, k}, 0, 0, 0, 0}
@@ -124,6 +129,7 @@ static void run_item(struct item* it) {
 /* ---- the pool ---- */
 static void* worker(void* arg) {
   (void)arg;
+  is_worker[emu_tself()] = 1;
 
   for (;;) {
     emu_lock(&glock);
@@ -155,7 +161,11 @@ static void start_worker(void) {
   char attr[64] __attribute__((aligned(8)));
 
   pthread_attr_init(attr);
+#ifdef __LP64__
   pthread_attr_setstacksize(attr, 4 << 20);
+#else
+  pthread_attr_setstacksize(attr, 1 << 20); /* the stacks of 32-bit programs share 1 GB of address space */
+#endif
 
   if (pthread_create(&t, attr, worker, 0) == 0) {
     pthread_detach(t);
@@ -164,6 +174,49 @@ static void start_worker(void) {
 
   emu_lock(&glock);
   pool_threads--;
+  emu_unlock(&glock);
+}
+
+/* The threads that work at a time: the CPUs of a program with real threads, else 16 (the green threads of the loader
+   take turns on one CPU, so more of them still help to overlap waits). */
+static int pool_limit(void) {
+  int n = emu_cpu_count();
+
+  return n > 1 ? n : 16;
+}
+
+/* Called with glock held: may another worker start? */
+static int pool_room(void) {
+  return pool_threads < MAXW && pool_threads - pool_blocked < pool_limit();
+}
+
+/* A worker that is about to wait in this file does not count against the limit, and starts a replacement when work
+   waits. Returns what blocking_end needs. */
+static int blocking_begin(void) {
+  unsigned long me = emu_tself();
+  int spawn = 0;
+
+  if (me > MAXT || !is_worker[me])
+    return 0;
+  emu_lock(&glock);
+  pool_blocked++;
+
+  if (pool_pending > pool_idle && pool_room()) {
+    pool_threads++;
+    spawn = 1;
+  }
+
+  emu_unlock(&glock);
+  if (spawn)
+    start_worker();
+  return 1;
+}
+
+static void blocking_end(int blocked) {
+  if (!blocked)
+    return;
+  emu_lock(&glock);
+  pool_blocked--;
   emu_unlock(&glock);
 }
 
@@ -181,7 +234,7 @@ static void pool_push(struct item* it) {
   pool_pending++;
   __atomic_add_fetch(&pool_seq, 1, SEQ);
 
-  if (pool_pending > pool_idle && pool_threads < MAXW) {
+  if (pool_pending > pool_idle && pool_room()) {
     pool_threads++;
     spawn = 1;
   }
@@ -355,8 +408,15 @@ void dispatch_sync_f(void* qp, void* ctx, void (*fn)(void*)) {
   it->done = &done;
   queue_item(q, it);
 
-  while (!__atomic_load_n(&done, ACQ))
+  int b = 0;
+
+  while (!__atomic_load_n(&done, ACQ)) {
+    if (!b)
+      b = blocking_begin();
     emu_fwait(&done, 0, NOTIMEOUT);
+  }
+
+  blocking_end(b);
 }
 
 void dispatch_sync(void* q, void* blk) {
@@ -377,8 +437,11 @@ void dispatch_once_f(intptr_t* pred, void* ctx, void (*fn)(void*)) {
     return;
   }
 
+  int b = blocking_begin();
+
   while (__atomic_load_n(pred, ACQ) != ONCE_DONE)
     emu_fwait((volatile int*)pred, 1, NOTIMEOUT);
+  blocking_end(b);
 }
 
 void dispatch_once(intptr_t* pred, void* blk) {
@@ -491,9 +554,7 @@ void dispatch_group_async_f(void* g, void* q, void* ctx, void (*fn)(void*)) {
   group_async_item(g, q, new_item(fn, ctx));
 }
 
-long dispatch_group_wait(void* gp, uint64_t timeout) {
-  struct group* g = gp;
-
+static long group_wait(struct group* g, uint64_t timeout, int* b) {
   for (;;) {
     int c = __atomic_load_n(&g->count, ACQ);
 
@@ -504,9 +565,19 @@ long dispatch_group_wait(void* gp, uint64_t timeout) {
     if (us == 0)
       return 1;
 
+    if (!*b)
+      *b = blocking_begin();
     if (emu_fwait(&g->count, c, us) == 1)
       return __atomic_load_n(&g->count, ACQ) != 0;
   }
+}
+
+long dispatch_group_wait(void* gp, uint64_t timeout) {
+  int b = 0;
+  long r = group_wait(gp, timeout, &b);
+
+  blocking_end(b);
+  return r;
 }
 
 static void group_notify_item(struct group* g, void* q, struct item* it) {
@@ -546,9 +617,7 @@ void* dispatch_semaphore_create(long value) {
   return s;
 }
 
-long dispatch_semaphore_wait(void* sp, uint64_t timeout) {
-  struct sema* s = sp;
-
+static long semaphore_wait(struct sema* s, uint64_t timeout, int* b) {
   for (;;) {
     int v = __atomic_load_n(&s->value, ACQ);
 
@@ -563,9 +632,19 @@ long dispatch_semaphore_wait(void* sp, uint64_t timeout) {
     if (us == 0)
       return 1;
 
+    if (!*b)
+      *b = blocking_begin();
     if (emu_fwait(&s->value, v, us) == 1 && __atomic_load_n(&s->value, ACQ) <= 0)
       return 1;
   }
+}
+
+long dispatch_semaphore_wait(void* sp, uint64_t timeout) {
+  int b = 0;
+  long r = semaphore_wait(sp, timeout, &b);
+
+  blocking_end(b);
+  return r;
 }
 
 long dispatch_semaphore_signal(void* sp) {
@@ -629,7 +708,7 @@ static void apply_all(size_t count, void* qp, void* blk, void (*fn)(void*, size_
   }
 
   struct apply* a = calloc(1, sizeof *a);
-  size_t helpers = count - 1 < MAXW - 1 ? count - 1 : MAXW - 1;
+  size_t lim = (size_t)pool_limit(), helpers = count - 1 < lim - 1 ? count - 1 : lim - 1;
 
   a->refs = 1 + (int)helpers;
   a->count = count;
@@ -642,13 +721,19 @@ static void apply_all(size_t count, void* qp, void* blk, void (*fn)(void*, size_
   apply_run(a);
 
   /* The helpers that still run an index of ours: wait for them, then the block and its context may go. */
+  int b = 0;
+
   for (;;) {
     int f = __atomic_load_n(&a->finished, ACQ);
 
     if ((size_t)f == count)
       break;
+    if (!b)
+      b = blocking_begin();
     emu_fwait(&a->finished, (unsigned)f, NOTIMEOUT);
   }
+
+  blocking_end(b);
 
   apply_drop(a);
 }
