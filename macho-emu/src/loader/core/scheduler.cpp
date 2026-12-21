@@ -20,17 +20,11 @@ Scheduler::~Scheduler() {
   }
 }
 
-void Scheduler::setup(const SymMap& tsyms, const Bytes& lib_img) {
+void Scheduler::setup(const Bytes& lib_img) {
   const ArchInfo& ai = m.arch();
   mainThread = new Thread(1);
   order.emplace_back(mainThread);
   cur = mainThread;
-
-  auto it = tsyms.find("_emu_thread_current");
-  if (it != tsyms.end()) {
-    cur_addr = it->second;
-    m.mem().writeWord(cur_addr, 1, ai.ws);
-  }
 
   if (!lib_img.empty()) {
     for (const SegInfo& seg : machoSegments(lib_img)) {
@@ -55,7 +49,19 @@ void Scheduler::setup(const SymMap& tsyms, const Bytes& lib_img) {
   initial = m.cpu().contextSave();
 }
 
+uint64_t Scheduler::currentId() const {
+  uint64_t id = m.cpu().threadId();
+
+  return id ? id : cur ? cur->id : 1;
+}
+
 std::string Scheduler::whereSuffix() const {
+  uint64_t id = m.cpu().threadId();
+
+  if (id > 1) {
+    return fmt(" (thread %llu)", (unsigned long long)id);
+  }
+
   if (cur && (order.size() > 1 || cur != mainThread)) {
     return fmt(" (thread %llu)", (unsigned long long)cur->id);
   }
@@ -236,8 +242,6 @@ void Scheduler::switchTo(Thread* nxt) {
       clearMonitor();
       cur->ctx = c.contextSave();
     } else {
-      free_stacks[cur->size].push_back(cur->stack);
-
       if (cur == mainThread) {
         mainThread = nullptr;
       }
@@ -259,9 +263,6 @@ void Scheduler::switchTo(Thread* nxt) {
     }
 
     cur = nxt;
-    if (cur_addr) {
-      m.mem().writeWord(cur_addr, nxt->id, m.arch().ws);
-    }
   }
 
   if (nxt->hasRet) {
@@ -275,36 +276,33 @@ void Scheduler::syscall(uint64_t num, uint64_t r0, uint64_t r1) {
   const ArchInfo& ai = m.arch();
 
   switch (num) {
-    case guest::Call::ThreadCreate: { // emu_tnew(block): block = entry, fn, arg, stack size, number
-                                      // of the thread
-      uint64_t b[5];
+    case guest::Call::ThreadCreate: { // emu_tnew(block): block = entry, fn, arg, stack base, stack
+                                      // size, number of the thread
+      uint64_t b[6];
 
-      for (int i = 0; i < 5; i++) {
+      for (int i = 0; i < 6; i++) {
         b[i] = mem.readWord(r0 + i * ai.ws, ai.ws);
       }
 
-      uint64_t size = roundup(std::max<uint64_t>(b[3], 4 * ai.page), ai.page), base;
-      auto& fl = free_stacks[size];
+      if (m.cpu().realThreads()) { // the thread runs on a thread of the host
+        uint64_t top = (b[3] + b[4]) & ~15ull;
+        uint64_t sp = top;
 
-      if (!fl.empty()) {
-        base = fl.back();
-        fl.pop_back();
-      } else if (m.heapNext + size > HEAP_LIMIT) {
-        m.setRet(35);
-        return;
-      } // EAGAIN
-      else {
-        base = m.heapNext;
-        mem.mmapOrDie(base, size, MEM_R | MEM_W);
-        m.heapNext += size + ai.page; // unmapped guard page below the next block
+        if (ai.x86) {
+          m.mem().writeWord(top - 8, 0, 8); // as after a call: the (zero) return address is at [rsp]
+          sp = top - 8;
+        }
+
+        m.setRet(m.cpu().spawnThread(b[0], sp, b[1], b[2], b[5]));
+        break;
       }
 
-      Thread* t = new Thread(b[4]);
+      Thread* t = new Thread(b[5]);
       t->entry = b[0];
       t->fn = b[1];
       t->arg = b[2];
-      t->stack = base;
-      t->size = size;
+      t->stack = b[3];
+      t->size = b[4];
       order.emplace_back(t);
       rearm = true;
       m.cpu().stop();
@@ -312,25 +310,43 @@ void Scheduler::syscall(uint64_t num, uint64_t r0, uint64_t r1) {
       break;
     }
 
-    case guest::Call::ThreadBlock:
-      block(r0, r1);
-      break;                        // emu_tblock(key, microseconds or -1): 0 woken, 1 timeout
+    case guest::Call::FutexWait: {   // emu_fwait(address, value, microseconds or -1): 0 woken, 1
+                                     // timeout, 2 the word was not equal to the value
+      if ((uint32_t)mem.readWord(r0, 4) != (uint32_t)r1) {
+        m.setRet(2);
+        break;
+      }
 
-    case guest::Call::ThreadWake: { // emu_twake(key, n or -1): the number woken
+      block(r0, m.reg(R_A2));
+      break;
+    }
+
+    case guest::Call::FutexWake: {   // emu_fwake(address, n or -1): the number woken
       int64_t n = ai.ws == 4 ? (int64_t)(int32_t)r1 : (int64_t)r1;
       m.setRet(wake(r0, n));
       break;
     }
 
     case guest::Call::ThreadYield:
+      if (m.cpu().realThreads()) {
+        break; // the helper yields itself; not reached
+      }
+
       switch_ = true;
       m.cpu().stop();
       break;                      // emu_tyield
 
-    case guest::Call::ThreadExit: // emu_texit: the thread ends
+    case guest::Call::ThreadExit: // emu_texit(tid): the thread ends; the word TID becomes 0 and its
+                                  // waiters wake (like CLONE_CHILD_CLEARTID)
       cur->state = DONE;
       switch_ = true;
       m.cpu().stop();
+
+      if (r0) {
+        mem.writeWord(r0, 0, 4);
+        wake(r0, -1);
+      }
+
       break;
 
     default:

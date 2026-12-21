@@ -9,7 +9,7 @@ static const char* const VALUE_OPTS[] = {"--cpu",      "--timeout", "--max-insns
 static const char* USAGE =
     "usage: emu-run [-h] [--arch ARCH] [--cpu CPU] [--timeout TIMEOUT] [--max-insns MAX_INSNS] [--env ENV] "
     "[--check-align]\n"
-    "                   [--stack-mb STACK_MB] [--lib-dir DIR] [--slice N] [--slice-us US] [--trace[=FILE]] [--unicorn | --native]\n"
+    "                   [--stack-mb STACK_MB] [--lib-dir DIR] [--slice N] [--slice-us US] [--trace[=FILE]] [--unicorn | --native [--green-threads]]\n"
     "                   program ...\n";
 
 [[noreturn]] static void usageError(const std::string& msg) {
@@ -142,6 +142,12 @@ Options parseOptions(int argc, char** argv) {
       }
 
       unicorn = true;
+    } else if (a == "--green-threads") {
+      if (has_val) {
+        usageError("argument --green-threads: expected no value");
+      }
+
+      o.greenThreads = true;
     } else if (a == "--native") {
 #ifdef __APPLE__
       usageError("argument --native: not supported on macOS (the native mode needs a Linux host)");

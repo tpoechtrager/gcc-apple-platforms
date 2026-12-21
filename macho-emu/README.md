@@ -57,7 +57,9 @@ programs with your privileges. This applies in both modes.
  │ library; virtual clock, exit      │   │ into SIGSYS, the handler sends    │
  │ 122 on deadlock                   │   │ the registers to the loader       │
  │                                   │   │                                   │
- │                                   │   │ threads: timer slice (--slice-us) │
+ │                                   │   │ threads: one host thread each,    │
+ │                                   │   │ at the same time (default), or    │
+ │                                   │   │ --green-threads: timer slices     │
  └─────────────────┬─────────────────┘   └─────────────────┬─────────────────┘
                    │ svc, syscall                          │ SIGSYS
                    └───────────────────┬───────────────────┘
@@ -321,7 +323,8 @@ Put loader options before the executable. Everything after it goes into the prog
 | `--cpu NAME` | Override the [default CPU](#pick-an-sdk). Other models include `a9`, `a53`, `a57`, `a72`, `nehalem`, `skylake` and `qemu64`. |
 | `--check-align` | Check alignment on 32-bit ARM for instructions such as `ldrd`, `stm` and `vldm`. This slows execution considerably. |
 | `--slice N` | Give each runnable thread N instructions per turn (default 20000). |
-| `--slice-us US` | With `--native`, give each runnable thread US microseconds per turn (default 1000). |
+| `--slice-us US` | With `--native --green-threads`, give each runnable thread US microseconds per turn (default 1000). |
+| `--green-threads` | With `--native`, let the threads take turns on one CPU as under Unicorn, instead of running each on a host thread. Without `--native` it changes nothing. |
 | `--unicorn` | Emulate the CPU with Unicorn (default). |
 | `--native` | Run on the host CPU (Linux only). |
 
@@ -353,12 +356,19 @@ Try a smaller `--slice` to change how threads interleave. The scheduler avoids s
 inside the C library. Tests that depend on two cores executing simultaneously won't reproduce  
 that behaviour here.
 
-With `--native`, the threads also take turns on one CPU. A timer ends each turn instead of an  
-instruction count, so the threads interleave differently than under Unicorn. Use `--slice-us` to  
-set the length of a turn. A thread that blocks or yields gives up the rest of its turn. The helper  
-keeps the registers, the flags and the FP and SIMD registers of each thread that does not run.  
-The other rules of the scheduler apply as under Unicorn: no switch inside the C library, the  
-virtual clock and exit 122.
+With `--native`, every guest thread runs on a thread of the host and the threads run at the  
+same time: atomics, memory ordering and contention are real. `--timeout` is then the only limit  
+for a program that deadlocks (exit 117; the loader cannot see that all threads wait), and  
+`sleep` and timed waits take their real time. The C library and the pthread functions use locks and  
+atomic operations for this, so a program that is correct on a real Mac is correct here.  
+`fork` returns `ENOTSUP` in this mode.
+
+`--native --green-threads` keeps the behavior of Unicorn on the host CPU. The threads take turns  
+on one CPU. A timer ends each turn instead of an instruction count, so the threads interleave  
+differently than under Unicorn. Use `--slice-us` to set the length of a turn. A thread that blocks  
+or yields gives up the rest of its turn. The helper keeps the registers, the flags and the FP and  
+SIMD registers of each thread that does not run. The other rules of the scheduler apply as under  
+Unicorn: no switch inside the C library, the virtual clock and exit 122.
 
 ### Native mode
 
@@ -373,7 +383,13 @@ avoid instructions that Clang emits for its default Apple M1 target.
 
 A helper process maps the program into memory shared with the loader. When the program makes  
 a system call, seccomp traps it and the helper passes the registers to the loader. Both modes  
-use the same system call handlers and C library.
+use the same system call handlers and C library. Each guest thread is a thread of the helper with  
+a channel of its own to a thread of the loader.
+
+The kernel refuses a mapping below `vm.mmap_min_addr`. A static armv7 or arm64_32 program  
+starts at 0x1000 or 0x4000 by default, so on a host with a higher limit (Android: 32768)  
+link it with `-pagezero_size 0x10000` (`EMU_LDFLAGS` for `tests/link-static`) or lower the  
+limit. `EMU_LDFLAGS="-pagezero_size 0x10000" tests/selftest.sh` builds the static test programs that way.
 
 Native mode runs [threads](#threads), up to 64 as under Unicorn. It ignores `--max-insns` and  
 `--check-align`. Use `--timeout` to stop a runaway test. The host CPU determines which  
@@ -452,8 +468,9 @@ Guest file descriptors are host descriptors. `open` and `pipe` create them with 
 the host. A program that is started with `posix_spawn` or `execve` therefore sees only the  
 descriptors that the caller put on 0, 1 and 2 with `dup2` (or with `posix_spawn` file actions).  
 Descriptors above 2 do not reach it, and `fcntl(F_SETFD)` does not change that.  
-A child that `fork` made and that exits without `exec` works with Unicorn. With `--native`, the  
-child of `fork` ends with SIGSEGV.
+A child that `fork` made and that exits without `exec` works with Unicorn and with  
+`--native --green-threads`, where the child of `fork` ends with SIGSEGV. With `--native` and real  
+threads `fork` fails with `ENOTSUP`.
 
 ## Known limits
 
@@ -465,7 +482,7 @@ child of `fork` ends with SIGSEGV.
   kernel whose `vm.mmap_min_addr` allows the program's lowest address. Android sets 32768, so a program whose
   `__TEXT` starts at 0x4000 (the default of armv7) fails with "the helper ended with status 121". Link it
   with `-Wl,-no_pie -Wl,-segaddr,__TEXT,0x10000`; armv7k (`-Wl,-pagezero_size,0x10000`) works the same way.
-- Up to 64 threads can share the CPU. There's no `pthread_cancel` or `sem_*` support.  
+- Up to 64 threads can run at a time. There's no `pthread_cancel` or `sem_*` support.  
   armv6, armv7 and armv7s lack `__thread`.
 - The runtime's image table holds the executable, libSystem and 254 dylibs. Beyond that,  
   initializers, thread-local storage and unwinding can fail. There's no `dlopen` support.

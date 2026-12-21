@@ -33,8 +33,8 @@ enum Call : uint64_t {
   Arc4Random = 0x100e,
   Pipe = 0x100f,
   ThreadCreate = 0x1010,
-  ThreadBlock = 0x1011,
-  ThreadWake = 0x1012,
+  FutexWait = 0x1011,
+  FutexWake = 0x1012,
   ThreadYield = 0x1013,
   ThreadExit = 0x1014,
 };

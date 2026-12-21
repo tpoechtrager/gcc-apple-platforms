@@ -568,9 +568,9 @@ wint ungetwc(wint c, void* f) {
   return -1;
 }
 
+/* The number of the thread: libc++abi tells a recursive initialization of a static from one in another thread by it. */
 int pthread_mach_thread_np(void* t) {
-  (void)t;
-  return 1;
+  return (int)(unsigned long)t;
 }
 
 #if !defined(__arm__) /* the 32-bit ARM variants get these from cxx.c and clang-unsupported.c */

@@ -12,6 +12,12 @@ public:
   explicit Machine(const Options& o) : args(o), sched(*this), calls(*this) {}
 
   int run(); // the exit status of the program; throws Fail
+
+  void shutdown() { // the loader gives up: end the helper
+    if (cpu_) {
+      cpu_->shutdown();
+    }
+  }
   void interrupt(int intno) override;
 
   void syscallInsn() override {
@@ -43,6 +49,19 @@ public:
 
   int exitStatus = -1; // set by exit/abort
 
+  // A host call that can block runs with the lock of the loader state released (real threads).
+  struct HostWait {
+    explicit HostWait(Machine& m) : m(m) {
+      m.cpu().hostWait(true);
+    }
+
+    ~HostWait() {
+      m.cpu().hostWait(false);
+    }
+
+    Machine& m;
+  };
+
   // The trace log (--trace), or null: stderr or the file of --trace=FILE. The loader opens
   // the file itself; the guest never sees its descriptor.
   FILE* traceOut = nullptr;
@@ -50,7 +69,7 @@ public:
 
 private:
   friend class Syscalls;
-  friend class Scheduler; // thread stacks come from heapNext
+  friend class Scheduler;
   Options args;
   const ArchInfo* ai = nullptr;
   std::unique_ptr<Cpu> cpu_;

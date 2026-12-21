@@ -72,6 +72,44 @@ public:
     return false;
   }
 
+  // Real threads (the native runner without --green-threads): every guest thread runs on a host thread.
+  // The loader then does not schedule; runThreads serves the threads until the program ends.
+  virtual bool realThreads() const {
+    return false;
+  }
+
+  enum ThreadsResult { ProgramExit, AllThreadsEnded, TimeLimit };
+
+  // Run the program from START. PROGRAM_EXIT: the program called exit or abort (Machine::exitStatus is set).
+  virtual int runThreads(uint64_t start, uint64_t timeout_us) {
+    (void)start;
+    (void)timeout_us;
+    throw Fail(EXIT_INTERNAL, "runThreads is not supported");
+  }
+
+  // Start a thread that runs at PC with stack pointer SP and the arguments A0 and A1. Returns a Darwin errno, 0
+  // for success.
+  virtual int spawnThread(uint64_t pc, uint64_t sp, uint64_t a0, uint64_t a1, uint64_t id) {
+    (void)pc;
+    (void)sp;
+    (void)a0;
+    (void)a1;
+    (void)id;
+    return 45;
+  }
+
+  virtual uint64_t threadId() const { // of the thread of the loader that handles a call; 0: not known
+    return 0;
+  }
+
+  // Around a host call that can block: BEGIN releases the lock of the loader state, the call with BEGIN false
+  // takes it again.
+  virtual void hostWait(bool begin) {
+    (void)begin;
+  }
+
+  virtual void shutdown() {} // end the helper, before an exec or when the loader gives up
+
   // Threads: save and restore the CPU state of a thread.
   virtual Context contextSave() {
     throw Fail(EXIT_INTERNAL, "contextSave is not supported");
@@ -90,4 +128,5 @@ std::unique_ptr<Cpu> makeUnicornCpu(ArchKind arch, const CpuOptions& o, CpuHandl
 
 // Creates the native runner (native/native.cpp): the program runs on the host CPU in a helper
 // process. PROGRAM is for the message when the host does not fit the architecture.
-std::unique_ptr<Cpu> makeNativeCpu(ArchKind arch, const std::string& program, CpuHandler* h);
+std::unique_ptr<Cpu> makeNativeCpu(ArchKind arch, const std::string& program, CpuHandler* h,
+                                   bool realThreads);

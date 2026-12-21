@@ -35,8 +35,8 @@
   SYSL      _arc4random, 0x100e
   SYSL      _emu_pipe, 0x100f
   SYSL      _emu_tnew, 0x1010
-  SYSL      _emu_tblock, 0x1011
-  SYSL      _emu_twake, 0x1012
+  SYSL      _emu_fwait_raw, 0x1011
+  SYSL      _emu_fwake_raw, 0x1012
   SYSL      _emu_tyield, 0x1013
   SYSL      _emu_texit, 0x1014
   SYS       _close, 6

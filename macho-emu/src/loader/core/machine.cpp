@@ -11,7 +11,7 @@ void Machine::setupArch(ArchKind k) {
   co.checkAlign = args.checkAlign;
 
   if (args.native) {
-    cpu_ = makeNativeCpu(k, args.program, this);
+    cpu_ = makeNativeCpu(k, args.program, this, !args.greenThreads);
     return;
   }
 #if HAVE_UNICORN

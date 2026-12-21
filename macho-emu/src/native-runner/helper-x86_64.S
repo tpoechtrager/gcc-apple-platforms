@@ -36,3 +36,26 @@ emu_jump:
   xorl      %r15d, %r15d
   xorl      %eax, %eax
   jmpq      *%rcx
+
+# long emu_clone(flags, stack, ctid, fn, arg): clone(2) with CLONE_CHILD_CLEARTID at ctid. The child runs fn(arg)
+# on the new stack and never returns; the parent gets the result of the system call.
+  .globl    emu_clone
+emu_clone:
+  andq      $-16, %rsi
+  subq      $16, %rsi
+  movq      %rcx, (%rsi)
+  movq      %r8, 8(%rsi)
+  movq      %rdx, %r10
+  xorl      %edx, %edx
+  xorl      %r8d, %r8d
+  movl      $56, %eax
+  syscall
+  testq     %rax, %rax
+  jnz       1f
+  xorl      %ebp, %ebp
+  popq      %rax
+  popq      %rdi
+  call      *%rax
+  ud2
+1:
+  ret

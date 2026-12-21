@@ -50,3 +50,22 @@ emu_jump:
   mov       x29, xzr
   mov       x30, xzr
   br        x17
+
+// long emu_clone(flags, stack, ctid, fn, arg): clone(2) with CLONE_CHILD_CLEARTID at ctid. The child runs fn(arg)
+// on the new stack and never returns; the parent gets the result of the system call.
+  .globl    emu_clone
+emu_clone:
+  and       x1, x1, #-16
+  stp       x3, x4, [x1, #-16]!
+  mov       x4, x2
+  mov       x2, xzr
+  mov       x3, xzr
+  mov       x8, #220
+  svc       #0
+  cbnz      x0, 1f
+  ldp       x1, x0, [sp], #16
+  mov       x29, xzr
+  blr       x1
+  brk       #0
+1:
+  ret

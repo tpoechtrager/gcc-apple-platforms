@@ -5,8 +5,10 @@
 # EMU_RUN is the loader to test (default emu-run); a relative path is relative to the directory of
 # macho-emu.
 EMU_RUN=${EMU_RUN:-emu-run}; case $EMU_RUN in /*) ;; *) EMU_RUN=$B/$EMU_RUN;; esac
-# EMU_NATIVE=1 runs the programs with emu-run --native.
+# EMU_NATIVE=1 runs the programs with emu-run --native (a host thread for every guest thread); with EMU_GREEN=1 also
+# --green-threads (the threads take turns on one CPU).
 NATIVE_OPT=; NSUF=; [ "${EMU_NATIVE:-0}" = 1 ] && { NATIVE_OPT=--native; NSUF=-native; }   # NSUF only names the output directory
+[ "${EMU_NATIVE:-0}" = 1 ] && [ "${EMU_GREEN:-0}" = 1 ] && { NATIVE_OPT="--native --green-threads"; NSUF=-native-green; }
 OUT=${SELFTEST_OUT:-$TMPDIR/selftest-$EMU_ARCH$NSUF}; mkdir -p "$OUT"
 # EMU_PREBUILT=1: the test programs in $OUT were built on another host (a Linux run of this script, copied over, for
 # example to a Mac, where there are no SDKs and no ld64). Nothing is compiled or linked; every build command is a no-op.
@@ -177,7 +179,15 @@ thr-fp thr-fp 0 -- --timeout 60
 thr-preempt thr-preempt 0 -- --timeout 60 --env ROUNDS=400 --slice 1500
 thr-many thr-many 0 -- --timeout 60
 thr-deadlock thr-deadlock 122 -- --timeout 60
-thr-sleep thr-sleep 0 -- --timeout 60"
+thr-sleep thr-sleep 0 -- --timeout 60
+thr-exit-fault thr-exit 112 -- --timeout 60 --env MODE=fault
+thr-exit-abort thr-exit 134 -- --timeout 60 --env MODE=abort
+thr-exit-exit thr-exit 3 -- --timeout 60 --env MODE=exit
+thr-exit-main thr-exit 0 -- --timeout 60 --env MODE=main
+thr-exit-mainexit thr-exit 7 -- --timeout 60 --env MODE=mainexit
+thr-malloc thr-malloc 0 -- --timeout 120
+thr-atomic thr-atomic 0 -- --timeout 120
+thr-tlsmany thr-tlsmany 0 -- --timeout 120"
 # EMU_HOSTTESTS=1 adds the checks of the host interface (file information, errno values, process creation). They
 # are not part of the default run and need the Unicorn loader (no fork in --native).
 if [ "${EMU_HOSTTESTS:-0}" = 1 ] && [ -z "$NATIVE_OPT" ]; then
@@ -201,10 +211,37 @@ fi
 # highfetch needs a processor that ignores the upper half of a branch target, as the ones of arm64_32 do. An aarch64
 # Linux host branches to the full 64-bit address and faults.
 [ -n "$NATIVE_OPT" ] && [ $EMU_ARCH = arm64_32 ] && TABLE=$(echo "$TABLE" | grep -v '^highfetch ')
-# Natively the timer ends the turns of the threads: shorter turns and more work than under Unicorn.
+# Unicorn and the green threads of the native mode run on one CPU: fewer rounds for the stress tests.
+if [ -z "$NATIVE_OPT" ] || [ "${EMU_GREEN:-0}" = 1 ]; then
+  TABLE=$(echo "$TABLE" | sed -E 's/^(thr-malloc thr-malloc 0 -- --timeout 120)$/\1 --env ROUNDS=300/; s/^(thr-atomic thr-atomic 0 -- --timeout 120)$/\1 --env ROUNDS=3000/; s/^(thr-tlsmany thr-tlsmany 0 -- --timeout 120)$/\1 --env ITER=100/')
+fi
+# Real threads cannot detect a deadlock: the time limit ends the run (117).
+if [ -n "$NATIVE_OPT" ] && [ "${EMU_GREEN:-0}" != 1 ]; then
+  TABLE=$(echo "$TABLE" | sed -E 's/^(thr-deadlock thr-deadlock) 122 -- --timeout 60/\1 117 -- --timeout 3/; s/^(thr-sleep thr-sleep 0 -- --timeout 60)$/\1 --env REAL=1/')
+fi
+# Natively the timer ends the turns of the green threads: shorter turns and more work than under Unicorn.
 if [ -n "$NATIVE_OPT" ]; then
   TABLE=$(echo "$TABLE" | sed -E 's/^(thr-preempt thr-preempt 0 -- --timeout 60) .*/\1 --env ROUNDS=20000 --slice-us 100/; s/^(thr-many thr-many 0 -- --timeout 60)$/\1 --env ROUNDS=2000 --slice-us 200/')
 fi
+# EMU_ONLY=<regex of test ids> runs only those tests and skips the checks after the table. EMU_REPEAT=N runs each
+# of them N times (EMU_JOBS at a time, default 6), for stress runs of the thread tests; a run counts as a failure
+# when its exit code is not one the table accepts.
+stress() { # id mode want opts
+  local id=$1 mode=$2 want=$3 opts=$4 i j=0 bad=0 rc w ok
+  for i in $(seq 1 "$EMU_REPEAT"); do
+    ( "$EMU_RUN" $NATIVE_OPT $opts "$OUT/$id$mode" arg1 > "$OUT/$id$mode.s$i.out" 2> "$OUT/$id$mode.s$i.err"
+      echo $? > "$OUT/$id$mode.s$i.rc" ) &
+    j=$((j+1)); [ $j -ge "${EMU_JOBS:-6}" ] && { wait -n; j=$((j-1)); }
+  done
+  wait
+  for i in $(seq 1 "$EMU_REPEAT"); do
+    rc=$(cat "$OUT/$id$mode.s$i.rc" 2>/dev/null); ok=0
+    for w in $want; do [ "$rc" = "${w#*~}" ] || [ "$rc" = "${w%~*}" ] && ok=1; done
+    if [ $ok = 1 ]; then rm -f "$OUT/$id$mode.s$i".*
+    else bad=$((bad+1)); echo "FAIL $id $mode run $i: exit $rc: $(tail -1 "$OUT/$id$mode.s$i.err")"; fi
+  done
+  [ $bad = 0 ] && echo "stress $id $mode: $EMU_REPEAT runs ok" || fail=$((fail+1))
+}
 fail=0; n=0
 MODES='-marm -mthumb'; [ $EMU_ARCH = armv6 ] && MODES=-marm
 [ $EMU_ARCH = arm64 ] || [ $EMU_ARCH = arm64_32 ] || [ $EMU_ARCH = x86_64 ] && MODES=none
@@ -220,6 +257,7 @@ check() { # id mode
   "${tenv[@]}" "$CLANG_REF" -O2 $modeflags $cflags -c "$src" -o "$OUT/$id$mode.o" 2> "$OUT/$id$mode.cc.log" \
     && "${tenv[@]}" "$LINK_STATIC" -o "$OUT/$id$mode" "$OUT/$id$mode.o" 2> "$OUT/$id$mode.ld.log"
   if [ ! -x "$OUT/$id$mode" ]; then echo "FAIL $id $mode: does not build"; fail=$((fail+1)); return; fi
+  if [ "${EMU_REPEAT:-1}" -gt 1 ]; then n=$((n+1)); stress "$id" "$mode" "$want" "$opts"; return; fi
   "$EMU_RUN" $NATIVE_OPT $opts "$OUT/$id$mode" arg1 > "$OUT/$id$mode.out" 2> "$OUT/$id$mode.err"
   local rc=$? ok=0 w
   for w in $want; do
@@ -230,6 +268,13 @@ check() { # id mode
       [ "$rc" = "$w" ] && ok=1
     fi
   done
+  if [ $ok = 1 ] && [ $id = thr-malloc ]; then   # every line of every thread arrived whole
+    local r=2000 want; [[ $opts =~ ROUNDS=([0-9]+) ]] && r=${BASH_REMATCH[1]}
+    want=$((8 * ((r + 99) / 100)))
+    if [ "$(grep -cE '^thread [1-8] line [0-9]+ ok$' "$OUT/$id$mode.out")" != $want ] || [ "$(wc -l < "$OUT/$id$mode.out")" != $want ]; then
+      ok=0; echo "  output of $id is not $want whole lines"
+    fi
+  fi
   if [ $ok = 1 ] && [ $id = print ]; then
     if ! diff -q "$OUT/print.host.out" "$OUT/$id$mode.out" >/dev/null; then ok=0; echo "  output differs:"; diff "$OUT/print.host.out" "$OUT/$id$mode.out" | head; fi
   fi
@@ -240,9 +285,54 @@ check() { # id mode
 [ "$1" = -v ] && VERBOSE=1
 # Reference output of print.c from the host compiler.
 ${HOSTCC:-cc} -w -o "$OUT/print.host" "$B/tests/selftest/print.c" && env -i "$OUT/print.host" arg1 > "$OUT/print.host.out"
+# Real threads run at the same time: 4 busy threads take about as long as 1 (not 4 times as long). Only with --native
+# without --green-threads, and with at least 4 CPUs.
+parallel_check() {
+if [ -n "$NATIVE_OPT" ] && [ "${EMU_GREEN:-0}" != 1 ] && [ "$(nproc)" -ge 4 ]; then
+  hm=${MODES%% *}; [ "$hm" = none ] && hm=
+  "$CLANG_REF" -O2 $hm -c "$B/tests/selftest/thr-parallel.c" -o "$OUT/thr-parallel.o" 2> "$OUT/thr-parallel.cc.log" \
+    && "$LINK_STATIC" -o "$OUT/thr-parallel" "$OUT/thr-parallel.o" 2> "$OUT/thr-parallel.ld.log"
+  n=$((n+1))
+  if [ ! -x "$OUT/thr-parallel" ]; then echo "FAIL thr-parallel: does not build"; fail=$((fail+1)); else
+    tm() { local t0=$(date +%s.%N); env "$@" "$EMU_RUN" $NATIVE_OPT --timeout 120 "$OUT/thr-parallel" > /dev/null 2>&1; echo "$t0 $(date +%s.%N)" | awk '{printf "%.3f", $2 - $1}'; }
+    # Several tries: the CPUs of a phone or a build host may be busy.
+    best=; t1=; t4=
+    for try in 1 2 3; do
+      t1=$(tm THREADS=1); t4=$(tm THREADS=4)
+      ratio=$(awk -v a=$t1 -v b=$t4 'BEGIN {printf "%.2f", b / a}')
+      [ -z "$best" ] || awk -v a=$ratio -v b=$best 'BEGIN {exit !(a < b)}' && best=$ratio
+      awk -v r=$best 'BEGIN {exit !(r < 2.5)}' && break
+    done
+    if ! awk -v r=$best 'BEGIN {exit !(r < 2.5)}'; then
+      echo "FAIL thr-parallel: 4 threads took $best times as long as 1 (1: ${t1}s, 4: ${t4}s)"; fail=$((fail+1))
+    elif [ "${VERBOSE:-0}" = 1 ]; then echo "ok   thr-parallel: 4 threads took $best times as long as 1"; fi
+  fi
+fi
+}
+cxx_threads_check() {
+# Threads with libc++ (LIBCXX=1): std::thread, mutex and condition variable, exceptions and statics in several threads.
+# The test uses thread_local, which armv6, armv7 and armv7s do not have.
+case $EMU_ARCH in armv6|armv7|armv7s) return;; esac
+if [ -f "$RT/libc++.1.dylib" ]; then
+  if [ "${EMU_PREBUILT:-0}" != 1 ]; then
+    "$CLANG_REF" --driver-mode=g++ -O1 -std=c++20 -fuse-ld="$LD" $EMU_CXXFLAGS "$B/tests/selftest/thr-cxx.cpp" -o "$OUT/thr-cxx" > "$OUT/thr-cxx.ld.log" 2>&1
+  fi
+  if [ -x "$OUT/thr-cxx" ] || [ "${EMU_PREBUILT:-0}" != 1 ]; then
+    n=$((n+1))
+    if [ ! -x "$OUT/thr-cxx" ]; then echo "FAIL thr-cxx: does not build"; fail=$((fail+1)); else
+      "$EMU_RUN" $NATIVE_OPT --timeout 120 "$OUT/thr-cxx" > "$OUT/thr-cxx.out" 2> "$OUT/thr-cxx.err"; rc=$?
+      if [ $rc != 0 ]; then echo "FAIL thr-cxx: exit $rc: $(grep FAIL "$OUT/thr-cxx.out" | tr '\n' ' ')$(tail -1 "$OUT/thr-cxx.err")"; fail=$((fail+1)); fi
+    fi
+  fi
+fi
+}
 for id in $(echo "$TABLE" | awk 'NF {print $1}'); do
+  [ -n "$EMU_ONLY" ] && ! [[ $id =~ $EMU_ONLY ]] && continue
   for mode in $MODES; do check $id $mode; done
 done
+if [ -z "$EMU_ONLY" ] || [[ thr-parallel =~ $EMU_ONLY ]]; then parallel_check; fi
+if [ -n "$EMU_ONLY" ] && [[ thr-cxx =~ $EMU_ONLY ]]; then cxx_threads_check; fi
+[ -n "$EMU_ONLY" ] && { echo "selftest: $n checks, $fail failed"; [ $fail = 0 ]; exit; }
 # Raw exit: atexit handlers do not run when main returns with crt1-raw.o.
 "$LINK_STATIC" --raw-exit -o "$OUT/print-raw" "$OUT/print${MODES%% *}.o" 2>/dev/null
 "$EMU_RUN" $NATIVE_OPT "$OUT/print-raw" arg1 | grep -q '^atexit$' && { echo "FAIL raw exit ran atexit handlers"; fail=$((fail+1)); }
@@ -264,7 +354,7 @@ fi
 # and a switch in between (inside the stub) loses a wakeup. The scheduler only keeps __emulibc free of switches.
 if [ "${EMU_PREBUILT:-0}" != 1 ]; then
   n=$((n+1))
-  outside=$("$CLANG_DIR/llvm-nm" -m "$OUT/thr-cond${MODES%% *}" 2>&1 | grep -E ' _emu_t(block|wake|yield)$' | grep -v '(__TEXT,__emulibc)')
+  outside=$("$CLANG_DIR/llvm-nm" -m "$OUT/thr-cond${MODES%% *}" 2>&1 | grep -E ' _emu_(fwait|fwake|tyield)$' | grep -v '(__TEXT,__emulibc)')
   [ -n "$outside" ] && { echo "FAIL system call stubs outside __emulibc: $(echo $outside)"; fail=$((fail+1)); }
 fi
 n=$((n+1))
@@ -408,6 +498,7 @@ if [ -f "$RT/libc++.1.dylib" ] && [ "${EMU_PREBUILT:-0}" != 1 ]; then
     fi
   done
 fi
+[ -z "$EMU_ONLY" ] && cxx_threads_check
 # zlib of the runtime directory (built with ZLIB=1): a program linked against libz of the SDK runs with libz.1.dylib.
 if [ -f "$RT/libz.1.dylib" ] && [ "${EMU_PREBUILT:-0}" != 1 ]; then
   n=$((n+1))

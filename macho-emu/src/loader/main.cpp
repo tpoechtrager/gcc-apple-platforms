@@ -4,6 +4,16 @@
 #include <unistd.h>
 #include "core/machine.h"
 
+// End the helper (it must not outlive the loader) and leave without running destructors.
+[[noreturn]] static void finish(Machine* machine, int code) {
+  if (machine) {
+    machine->shutdown();
+  }
+
+  fflush(NULL);
+  _exit(code);
+}
+
 int main(int argc, char** argv) {
   signal(SIGPIPE, SIG_IGN); // a write to a closed pipe is an error of the call
 
@@ -16,9 +26,12 @@ int main(int argc, char** argv) {
   g_emu_dir = !self.empty() ? dirnameOf(dirnameOf(dirnameOf(self))) : std::string(".");
   g_rt_dir = g_emu_dir + "/build/macho-runtime";
 
+  // Not deleted: with real threads other threads of the loader may still use it when this one ends the run.
+  Machine* machine = nullptr;
+
   try {
-    Machine machine(o);
-    int rc = machine.run();
+    machine = new Machine(o);
+    int rc = machine->run();
 
     fflush(NULL);
 
@@ -27,9 +40,9 @@ int main(int argc, char** argv) {
     _exit(rc);
   } catch (Fail& e) {
     fprintf(stderr, "emu-run: %s\n", e.what());
-    return e.code;
+    finish(machine, e.code);
   } catch (std::exception& e) { // loader bug: never mistake it for a program result
     fprintf(stderr, "emu-run: internal error: %s\n", e.what());
-    return EXIT_INTERNAL;
+    finish(machine, EXIT_INTERNAL);
   }
 }

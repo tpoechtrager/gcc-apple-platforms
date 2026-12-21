@@ -21,10 +21,9 @@ public:
   Scheduler(const Scheduler&) = delete;
   Scheduler& operator=(const Scheduler&) = delete;
 
-  // Called once before the run: where the C library keeps the number of the running thread
-  // (emu_thread_current), the part of it that is never preempted (section __emulibc), the clrex
-  // page. LIB_IMG is the image of the C library (or of the static program), TSYMS its symbols.
-  void setup(const SymMap& tsyms, const Bytes& lib_img);
+  // Called once before the run: the part of the C library that is never preempted (section
+  // __emulibc), the clrex page. LIB_IMG is the image of the C library (or of the static program).
+  void setup(const Bytes& lib_img);
 
   static bool isThreadCall(uint64_t num) {
     return num >= guest::Call::ThreadCreate && num <= guest::Call::ThreadExit;
@@ -47,9 +46,7 @@ public:
   bool afterRun(uint64_t pc, uint64_t& start, bool& extend);
   std::string whereSuffix() const; // " (thread N)"
 
-  uint64_t currentId() const {
-    return cur ? cur->id : 1;
-  } // the number of the running thread (1 for the main thread)
+  uint64_t currentId() const; // the number of the running thread (1 for the main thread)
 
 private:
   enum State { READY, BLOCKED, DONE };
@@ -77,12 +74,10 @@ private:
   Thread* mainThread = nullptr; // null once it has ended
   Cpu::Context initial =
       nullptr; // the CPU state at the start: threads begin from it (registers cleared)
-  std::map<uint64_t, std::vector<uint64_t>> free_stacks; // stack size -> stacks of ended threads
   double skew = 0; // virtual time: the clock jumps when all threads wait for a timeout
   uint64_t bseq = 0;
   bool switch_ = false;  // a system call asks for a thread switch
   bool rearm = false;    // a system call asks to start the run again (a thread was created)
-  uint64_t cur_addr = 0; // emu_thread_current of the C library
   uint64_t libcLo = 0, libcHi = 0; // the part of the C library in which a thread is not preempted
 
   double now() const;

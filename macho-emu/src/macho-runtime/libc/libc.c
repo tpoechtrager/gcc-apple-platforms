@@ -80,6 +80,9 @@ int isalnum(int), isalpha(int), isblank(int), iscntrl(int), isdigit(int), isgrap
 int isprint(int), ispunct(int), isspace(int), isupper(int), isxdigit(int), toupper(int),
     tolower(int);
 extern int the_errno;
+/* The locks of the C library (emu_lock): the heap, the atexit list, the environment, and the output of one
+   printf or puts (so that the lines of two threads do not mix). */
+extern volatile int heap_lock, atexit_lock, env_lock, stdio_lock;
 
 //@@code
 /* ---- string.h ---- */
@@ -280,7 +283,7 @@ void bcopy(const void* s, void* d, size_t n) {
 /* Size classes with one free list each, no coalescing.  Small blocks are
    cut from 1 MiB chunks.  Big blocks get their own mmap.  munmap does not
    free memory in the emulator, so freed big blocks go to the heap_big
-   list for reuse.  No locks: threads do not switch inside this library.  */
+   list for reuse.  heap_lock protects the lists and the counters.  */
 
 /* What malloc_zone_statistics reports: the usable size of the blocks in use. */
 static void heap_account(size_t size) {
@@ -305,7 +308,7 @@ static int heap_bin(size_t n, size_t* sz) {
   return i;
 }
 
-void* malloc(size_t n) {
+static void* heap_alloc(size_t n) {
   struct blk *b, **pb;
   size_t sz;
   int i;
@@ -354,6 +357,13 @@ void* malloc(size_t n) {
   return b + 1;
 }
 
+void* malloc(size_t n) {
+  emu_lock(&heap_lock);
+  void* p = heap_alloc(n);
+  emu_unlock(&heap_lock);
+  return p;
+}
+
 /* A second header before the aligned address points to the real block.  */
 void* emu_aligned(size_t align, size_t size) {
   if (!align || (align & (align - 1)))
@@ -386,6 +396,7 @@ void free(void* p) {
     b = b->next;
   if (b->size & BLK_FREE)
     abort(); /* double free */
+  emu_lock(&heap_lock);
   sz = b->size;
   b->size |= BLK_FREE;
   heap_blocks--;
@@ -394,12 +405,14 @@ void free(void* p) {
   if (sz > HEAP_BIG) {
     b->next = heap_big;
     heap_big = b;
+    emu_unlock(&heap_lock);
     return;
   }
 
   int i = heap_bin(sz, &c);
   b->next = heap_bins[i];
   heap_bins[i] = b;
+  emu_unlock(&heap_lock);
 }
 
 /* Layout of malloc_statistics_t of <malloc/malloc.h>; the zone is ignored.  The
@@ -458,16 +471,30 @@ void* realloc(void* p, size_t n) {
 /* ---- stdlib.h ---- */
 
 int atexit(void (*f)(void)) {
-  if (atexit_n == MAXATEXIT)
-    return -1;
-  atexit_fn[atexit_n++] = f;
-  return 0;
+  int r = -1;
+
+  emu_lock(&atexit_lock);
+  if (atexit_n != MAXATEXIT) {
+    atexit_fn[atexit_n++] = f;
+    r = 0;
+  }
+  emu_unlock(&atexit_lock);
+  return r;
 }
 
 void exit(int status) {
   emu_tlv_run_dtors();
-  while (atexit_n)
-    atexit_fn[--atexit_n]();
+  for (;;) { /* a handler may register more; none runs under the lock */
+    void (*f)(void);
+
+    emu_lock(&atexit_lock);
+    f = atexit_n ? atexit_fn[--atexit_n] : 0;
+    emu_unlock(&atexit_lock);
+    if (!f)
+      break;
+    f();
+  }
+
   _exit(status);
 }
 
@@ -618,22 +645,27 @@ void* bsearch(const void* key, const void* base, size_t n, size_t sz,
 
 char* getenv(const char* name) {
   char** e;
+  char* r = 0;
   size_t n = strlen(name);
 
+  emu_lock(&env_lock);
   for (e = environ_p; e && *e; e++)
-    if (!strncmp(*e, name, n) && (*e)[n] == '=')
-      return *e + n + 1;
+    if (!strncmp(*e, name, n) && (*e)[n] == '=') {
+      r = *e + n + 1;
+      break;
+    }
 
+  emu_unlock(&env_lock);
   /* The environment of a program starts empty (--env), but a program that looks for a tool (Clang for the linker)
      searches PATH: without a PATH of its own it gets the one that execvp uses. */
-  if (n == 4 && !strcmp(name, "PATH"))
+  if (!r && n == 4 && !strcmp(name, "PATH"))
     return "/usr/local/bin:/usr/bin:/bin";
-  return 0;
+  return r;
 }
 
 /* The initial environ is the array on the stack of the program: a change makes a new array (the old one and
    the replaced strings are not freed, as there is no way to tell where they came from). */
-int setenv(const char* name, const char* value, int overwrite) {
+static int setenv_locked(const char* name, const char* value, int overwrite) {
   char **e, **v;
   char* s;
   size_t n, vl, count = 0;
@@ -682,6 +714,13 @@ int setenv(const char* name, const char* value, int overwrite) {
   return 0;
 }
 
+int setenv(const char* name, const char* value, int overwrite) {
+  emu_lock(&env_lock);
+  int r = setenv_locked(name, value, overwrite);
+  emu_unlock(&env_lock);
+  return r;
+}
+
 int unsetenv(const char* name) {
   char **e, **o;
   size_t n;
@@ -694,12 +733,14 @@ int unsetenv(const char* name) {
   n = strlen(name);
 
   /* The array may be the one of the stack: shift the pointers in place. */
+  emu_lock(&env_lock);
   for (e = o = environ; e && *e; e++)
     if (strncmp(*e, name, n) || (*e)[n] != '=')
       *o++ = *e;
 
   if (o)
     *o = 0;
+  emu_unlock(&env_lock);
   return 0;
 }
 
@@ -1146,8 +1187,10 @@ int vfprintf(FILE* fp, const char* f, va_list ap) {
   s.size = s.pos = 0;
   s.ntmp = 0;
   s.fd = fd_of(fp);
+  emu_lock(&stdio_lock);
   r = vformat(&s, f, ap);
   sink_flush(&s);
+  emu_unlock(&stdio_lock);
   return r;
 }
 
@@ -1229,8 +1272,10 @@ int fputs(const char* s, FILE* fp) {
 }
 
 int puts(const char* s) {
+  emu_lock(&stdio_lock);
   fputs(s, stdout);
   fputc('\n', stdout);
+  emu_unlock(&stdio_lock);
   return 0;
 }
 
@@ -1359,9 +1404,9 @@ char* tmpnam(char* s) {
   while (len)
     *p++ = tmp[--len];
   *p++ = '.';
-  *p++ = '0' + (n / 10) % 10;
-  *p++ = '0' + n % 10;
-  n++;
+  int k = __atomic_fetch_add(&n, 1, __ATOMIC_RELAXED);
+  *p++ = '0' + (k / 10) % 10;
+  *p++ = '0' + k % 10;
   *p = 0;
   return s ? s : buf;
 }
@@ -1861,6 +1906,7 @@ void __libc_init(void* sp) {
 }
 
 //@@data
+volatile int heap_lock, atexit_lock, env_lock, stdio_lock;
 struct blk *heap_bins[HEAP_NBINS], *heap_big;
 char *heap_cur, *heap_end;
 size_t heap_in_use, heap_in_use_max;

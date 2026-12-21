@@ -62,6 +62,27 @@ int Machine::execute(uint64_t entry) {
                                   where().c_str()));
   };
 
+  if (cpu_->realThreads()) { // every guest thread runs on a host thread: nothing to schedule
+    uint64_t left = 0;
+
+    if (wall) {
+      double s = (wall - nowS()) * 1000000;
+      left = s > 1 ? (uint64_t)s : 1;
+    }
+
+    int r = cpu_->runThreads(entry, left);
+
+    if (exitStatus >= 0) {
+      return exitStatus;
+    }
+
+    if (r == Cpu::AllThreadsEnded) {
+      return 0;
+    }
+
+    throw Fail(EXIT_TIMEOUT, fmt("time limit reached after %.1fs", nowS() - t0));
+  }
+
   for (;;) {
     // Single-threaded runs avoid Unicorn's instruction counter. When a slice
     // ends in non-reentrant libc code, poll again after a short extension.

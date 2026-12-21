@@ -1,7 +1,9 @@
-/* Sleeping and timed waits run on a virtual clock: the order is right and a long sleep costs no time. */
+/* Sleeping and timed waits. With green threads they run on a virtual clock, where a long sleep costs no time;
+   with real threads the sleep takes its time, so the test is told (REAL=1) to sleep one second. */
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -28,7 +30,7 @@ int main(void)
   if (order[0] != 2 || order[1] != 3 || order[2] != 1) return 1;
   struct timespec ts = { 0, 50000000 };
   nanosleep(&ts, 0);
-  sleep(3600);                        /* returns at once on the virtual clock */
+  sleep(getenv("REAL") ? 1 : 3600); /* 3600 returns at once on the virtual clock */
   struct timespec rel;
   struct timeval tv;
   gettimeofday(&tv, 0);

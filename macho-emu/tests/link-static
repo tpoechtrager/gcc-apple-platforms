@@ -16,7 +16,9 @@ for a in "$@"; do
 done
 [ -x "$LD" ] || { echo "link-static: no ld64 at '$LD'; run make rt" >&2; exit 2; }
 export SDKROOT=$SDK
-out=$("$LD" -arch "$EMU_ARCH" -static -e start $EMU_LD_MIN "${EMU_VERSION_MIN:-5.0}" $EMU_LD_SDK -syslibroot "$SDK" \
+# EMU_LDFLAGS: more ld options, such as -pagezero_size 0x10000 for a host whose vm.mmap_min_addr is above the
+# 0x1000 (armv7) or 0x4000 (arm64_32) where the image starts (an Android phone: 32768).
+out=$("$LD" -arch "$EMU_ARCH" -static -e start $EMU_LD_MIN "${EMU_VERSION_MIN:-5.0}" $EMU_LD_SDK -syslibroot "$SDK" $EMU_LDFLAGS \
   "$RT/$crt" "${args[@]}" "$RT/libc.a" $helpers 2>&1)
 rc=$?
 # ld64 warns about the missing default framework directory of the SDK; drop that.

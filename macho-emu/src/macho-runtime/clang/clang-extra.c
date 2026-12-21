@@ -24,8 +24,10 @@ int pthread_sigmask(int how, const void* set, void* old) {
   return 0;
 }
 
+extern unsigned long emu_tself(void); /* libc/pthread-stubs.c */
+
 unsigned mach_thread_self(void) {
-  return 1;
+  return (unsigned)emu_tself();
 }
 
 int mach_port_deallocate(unsigned task, unsigned port) {

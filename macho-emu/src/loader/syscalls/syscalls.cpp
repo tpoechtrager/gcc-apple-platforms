@@ -84,7 +84,13 @@ void Syscalls::dispatchCall() {
 
       Bytes data(r2);
       m.mustRead(r1, data.mutableData(), r2);
-      ssize_t n = write((int)r0, data.data(), data.size());
+      ssize_t n;
+
+      {
+        Machine::HostWait unlocked(machine); // a write to a full pipe blocks
+        n = write((int)r0, data.data(), data.size());
+      }
+
       machine.setRet(n);
       return;
     }
@@ -96,7 +102,12 @@ void Syscalls::dispatchCall() {
       }
 
       Bytes data(r2);
-      ssize_t n = r2 ? read((int)r0, data.mutableData(), r2) : 0;
+      ssize_t n = 0;
+
+      if (r2) {
+        Machine::HostWait unlocked(machine);
+        n = read((int)r0, data.mutableData(), r2);
+      }
 
       if (n < 0) {
         machine.setRet(-1);
@@ -267,7 +278,12 @@ void Syscalls::dispatchCall() {
       } // Darwin WNOHANG=1 and WUNTRACED=2 match Linux
 
       int status = 0;
-      pid_t got = waitpid(pid, &status, (int)r2);
+      pid_t got;
+
+      {
+        Machine::HostWait unlocked(machine);
+        got = waitpid(pid, &status, (int)r2);
+      }
 
       if (got < 0) {
         machine.setRet(-processError(errno));
@@ -284,6 +300,11 @@ void Syscalls::dispatchCall() {
     }
 
     case guest::Call::Fork: { // fork: the host child continues with a copy of the emulator state
+      if (machine.cpu().realThreads()) { // the helper and its threads would not be copied
+        machine.setRet(-darwin::NotSupported);
+        return;
+      }
+
       pid_t pid = fork();
 
       if (pid == 0) {

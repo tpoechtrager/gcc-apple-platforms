@@ -80,7 +80,7 @@ With `--trace`, the dispatcher sends each call through `syscalls/trace.cpp`, whi
 with the guest thread, the call name, its arguments and the result. It has its own table of the
 return conventions, so a new call needs a row there. Without `--trace` the cost is one branch.
 
-`core/scheduler.cpp` saves and restores the contexts of the CPU backend. A thread in the runtime's  
+`core/scheduler.cpp` (Unicorn and `--native --green-threads`) saves and restores the contexts of the CPU backend. A thread in the runtime's  
 `__emulibc` section can finish a non-reentrant operation before another thread runs. When no  
 thread is runnable, the scheduler advances virtual time to the earliest deadline or reports  
 deadlock if there is none.
@@ -90,6 +90,47 @@ through `emu-run` again (`isMachO`; on a macOS host only the program of the run)
 the host's `posix_spawn` or `execve`, with the guest's environment and file actions. Directory listing is  
 `FileOp::ListDir` in `syscalls/files.cpp`: the loader reads the whole directory and the C library keeps  
 the list in its `DIR` (`libc/file-extra.c`).  
+
+Wait and wake are one pair of calls, `emu_fwait(address, value, microseconds)` and  
+`emu_fwake(address, n)`, with the meaning of `futex(2)`: the scheduler blocks a thread only if the  
+word still has the value, and `emu_texit(tid)` clears a word and wakes its waiters when the  
+thread has ended. The C library builds its mutexes, condition variables, once controls and  
+rwlocks on them with atomic operations. The running thread is found from the stack pointer  
+(`emu_tself` in `libc/pthread-stubs.c`: the runtime allocates the thread stacks, aligned to  
+64 KB, and keeps a table with the thread number for every 64 KB of them), not from a register or a  
+global that the loader writes.
+
+### Real threads (`--native` without `--green-threads`)
+
+`NativeCpu` then starts the helper in a mode in which every guest thread is a thread of the  
+helper process (`clone` with `CLONE_VM`, `CLONE_FILES`, `CLONE_SIGHAND` and `CLONE_THREAD`, in  
+`spawn` in `native-runner/helper.c`). The seccomp filter is inherited. A thread has its own  
+state in a 64 KB block of the helper (its signal stack, the registers of the message in progress,  
+its channel), found from the stack pointer in the signal handler.
+
+- Each thread has a socket pair to the loader (the loader's end is served by a thread of the  
+  loader, `NativeCpu::serve`). The loader sends the child's end with `SCM_RIGHTS` in the  
+  `Spawn` request (the registers of the new thread follow in `SpawnArgs`).
+- One lock protects the loader state (`NativeCpu::lock`). A thread holds it while it handles  
+  a call and while it sends the reply, and lets go while it waits for the helper and around  
+  host calls that block (`Machine::HostWait`: read, write, wait4).
+- Requests that change the mappings carry a sequence number, and the helper applies them in  
+  that order, whichever thread receives them.
+- `emu_fwait`, `emu_fwake`, `emu_tyield` and `emu_texit` never leave the helper: the SIGSYS handler  
+  calls `futex` (the shared kind, because the kernel wakes the tid word of an ended thread that way)  
+  and `sched_yield`. The thread that ends clears its tid word, tells the loader and exits.  
+  A new thread starts with an empty signal mask, as it inherits the one of the handler.
+- The program ends when a thread calls `exit` or `abort`, faults, the time limit passes, or the last  
+  thread ends. The thread of the loader that notices it records the reason, kills the helper and  
+  wakes the first one, which throws it from `runThreads`. `main.cpp` does not delete the machine, so that  
+  threads of the loader that are still running do not use freed objects.
+- No pinning to one CPU (`RunnerAffinity`) in this mode. The helper asks for `SIGKILL`  
+  when the loader ends. `fork` fails with `ENOTSUP`, and `exec` ends the helper before it replaces  
+  the loader.
+- A deadlock cannot be detected: `--timeout` ends the run with 117.
+
+The loader built with `-fsanitize=thread` (`make -C src/loader CXX=clang++ CXXFLAGS="-std=c++14  
+-O1 -g -fsanitize=thread" OUT=...`) runs the thread tests of x86_64 without a report.
 
 On ARM32 the low bit of `R_PC` selects Thumb mode. Write the PC before the CPSR because Unicorn  
 resets Thumb state on a PC write. On ARM a context switch also clears the exclusive monitor.  

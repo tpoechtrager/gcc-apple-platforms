@@ -92,6 +92,10 @@ int Syscalls::startProcess(bool exec, std::string path, std::vector<std::string>
     // Clang may launch itself for -cc1. Keep that compilation on the same backend.
     if (machine.options().native) {
       a.push_back("--native");
+
+      if (machine.options().greenThreads) {
+        a.push_back("--green-threads");
+      }
     }
 
     for (auto& kv : env) {
@@ -141,7 +145,22 @@ int Syscalls::startProcess(bool exec, std::string path, std::vector<std::string>
 #endif
 
   if (exec) {
+    if (machine.cpu().realThreads()) { // no thread of the helper may outlive the program that this replaces
+      if (access(path.c_str(), X_OK) != 0) {
+        throw std::system_error(errno, std::generic_category());
+      }
+
+      machine.cpu().shutdown();
+    }
+
     execve(path.c_str(), av.data(), ev.data());
+
+    if (machine.cpu().realThreads()) {
+      fprintf(stderr, "emu-run: execve %s failed after the helper ended: %s\n", path.c_str(),
+              strerror(errno));
+      _exit(EXIT_INTERNAL);
+    }
+
     throw std::system_error(errno, std::generic_category());
   }
 

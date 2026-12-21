@@ -197,10 +197,12 @@ int utime(const char* path, const struct emu_utimbuf* t) {
 }
 
 #if defined(__arm__) && __ARM_ARCH >= 7
-/* The 8-byte atomic of libgcc, as the emulator runs one thread: a plain load (armv6 has it in armv6-clang.c). */
+/* The 8-byte atomic load of libgcc (armv6 has it in armv6-clang.c). A plain ldrd is not atomic on every ARMv7
+   CPU, ldrexd is; Clang expands the builtin in place. */
 unsigned long long __atomic_load_8(const volatile void* p, int order) {
-  (void)order;
-  return *(const volatile unsigned long long*)p;
+  typedef unsigned long long __attribute__((aligned(8))) u64a; /* the type of Darwin ARM has 4 byte alignment */
+
+  return __atomic_load_n((const volatile u64a*)p, order);
 }
 #endif
 

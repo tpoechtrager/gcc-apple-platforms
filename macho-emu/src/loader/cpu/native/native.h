@@ -1,7 +1,10 @@
 #pragma once
 #include "affinity.h"
 #include "cpu/cpu.h"
+#include <condition_variable>
+#include <exception>
 #include <map>
+#include <mutex>
 
 namespace native {
 // The address range of the helper (native-runner/build-helpers.sh).
@@ -18,6 +21,9 @@ struct Slots { // slots of the register block per role
 // Each operation occupies four words in the message read by native-runner/helper.c.
 // MapShared and MapPrivate also consume one descriptor in the ancillary data.
 // CtxSave and CtxRestore (address = slot) and SetSlice (address = microseconds) take no descriptor.
+// With real threads: Spawn (address = pc, size = sp) takes the descriptor
+// of the new thread's channel, SpawnArgs follows it (address and size = the two arguments), RealThreads
+// (address = size of a guest word) switches the helper to this mode.
 enum MappingOp : uint64_t {
   MapShared = 0,
   Protect = 1,
@@ -25,15 +31,21 @@ enum MappingOp : uint64_t {
   MapPrivate = 3,
   CtxSave = 4,
   CtxRestore = 5,
-  SetSlice = 6
+  SetSlice = 6,
+  Spawn = 7,
+  SpawnArgs = 8,
+  RealThreads = 9
 };
 
 // The kind of a message of the helper after the register block.
-enum TrapKind : uint64_t { TrapSyscall = 0, TrapSliceEnd = 1 };
+enum TrapKind : uint64_t { TrapSyscall = 0, TrapSliceEnd = 1, TrapThreadExit = 2 };
 
+// With real threads every guest thread has a thread of the helper, a channel to it (a socket) and a thread of the
+// loader that serves the channel. The loader state is protected by one lock, which a thread holds while it
+// handles a call and releases while it waits for the helper or in a call that blocks.
 class NativeCpu : public Cpu {
 public:
-  NativeCpu(ArchKind arch, CpuHandler* h);
+  NativeCpu(ArchKind arch, CpuHandler* h, bool real);
 
   ~NativeCpu() override;
 
@@ -67,6 +79,20 @@ public:
 
   void stop() override;
 
+  bool realThreads() const override {
+    return real;
+  }
+
+  int runThreads(uint64_t start, uint64_t timeout_us) override;
+
+  int spawnThread(uint64_t pc, uint64_t sp, uint64_t a0, uint64_t a1, uint64_t id) override;
+
+  uint64_t threadId() const override;
+
+  void hostWait(bool begin) override;
+
+  void shutdown() override;
+
   // COUNT is the time slice in microseconds for the threads (0: no preemption); run() returns
   // when it ends, like Unicorn when it has executed COUNT instructions.
   bool run(uint64_t start, uint64_t, uint64_t timeout_us, uint64_t count, Fault&) override;
@@ -81,7 +107,7 @@ public:
 
 private:
 #ifdef __linux__
-  RunnerAffinity affinity;
+  std::unique_ptr<RunnerAffinity> affinity; // not with real threads: they must run on several CPUs
 #endif
 
   struct Region {
@@ -106,12 +132,37 @@ private:
   Area area;
 
   uint64_t wmask;
-  std::vector<uint64_t> regs;
+
+  // The channel of a thread of the program: the socket to its thread of the helper and its registers.
+  struct Chan {
+    int sock = -1;
+    std::vector<uint64_t> regs;
+    uint64_t id = 1;       // the number of the guest thread
+    bool started = false;  // the helper thread has sent a message
+  };
+
+  Chan mainChan; // the first thread; with the green threads the only channel
+  std::vector<std::unique_ptr<Chan>> workers;
+  static thread_local Chan* tc;                       // the channel that this thread of the loader serves
+  static thread_local std::unique_lock<std::mutex>* tlk; // its hold of the lock
+  bool real;
+  std::mutex lock;                // real threads: the lock of the loader state
+  std::condition_variable endCv;  // the program ended, or a thread ended
+  int live = 1;                   // threads of the program that have not ended
+  bool ended = false;
+  bool exited = false;            // by exit or abort
+  bool timedOut = false;
+  std::exception_ptr error;       // what ended the program
+  uint64_t opSeq = 0;             // numbers of the messages with operations
+
+  Chan& C() {
+    return tc ? *tc : mainChan;
+  }
+
   std::map<uint64_t, Region> regions;
   std::vector<Op> ops;
   std::map<uint64_t, uint64_t> fileback; // ranges that are still the file (start, end; whole pages)
 
-  int sock = -1;
   pid_t pid = -1;
   bool stopped = false;
   bool started = false;
@@ -152,13 +203,20 @@ private:
   void launch();
 
   // The pending mapping changes, then the registers: the helper continues the program.
-  void sendBlock();
+  void sendBlock(Chan& c);
 
-  // False when the deadline passed. Throws Fail when the helper ended. KIND is how the program
-  // stopped.
-  bool recvBlock(double deadline, uint64_t& kind);
+  enum RecvResult { Received, TimedOut, Eof };
 
+  // KIND is how the program stopped. Eof: the helper ended (see helperFailure).
+  RecvResult recvBlock(Chan& c, double deadline, uint64_t& kind);
+
+  Fail helperFailure();
   [[noreturn]] void helperEnded();
   void killHelper();
+
+  // Real threads: serve the channel of a thread until the thread or the program ends. L holds the lock
+  // except while the loader waits for the helper.
+  void serve(Chan& c, double deadline, std::unique_lock<std::mutex>& l);
+  void endProgram(std::exception_ptr e);
 };
 } // namespace native

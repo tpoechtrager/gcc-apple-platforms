@@ -18,7 +18,7 @@ extern void* calloc(size_t, size_t);
 extern void* malloc(size_t);
 extern void free(void*);
 extern void* emu_aligned(size_t, size_t); /* macho-runtime/libc/libc.c */
-extern unsigned long emu_thread_current;  /* macho-runtime/libc/pthread-stubs.c */
+extern unsigned long emu_tself(void); /* macho-runtime/libc/pthread-stubs.c */
 extern int pthread_setspecific(unsigned long, const void*);
 
 emu_word emu_tls_info[256][6];
@@ -43,17 +43,20 @@ void _tlv_atexit(void (*func)(void*), void* arg) {
     return;
   d->func = func;
   d->arg = arg;
-  d->next = dtors[emu_thread_current];
-  dtors[emu_thread_current] = d;
+  unsigned long me = emu_tself();
+
+  d->next = dtors[me];
+  dtors[me] = d;
   pthread_setspecific(0, d);
 }
 
 /* The current thread ends: call what _tlv_atexit has registered. A function may register more. */
 void emu_tlv_run_dtors(void) {
   struct tlv_dtor* d;
+  unsigned long me = emu_tself();
 
-  while ((d = dtors[emu_thread_current])) {
-    dtors[emu_thread_current] = d->next;
+  while ((d = dtors[me])) {
+    dtors[me] = d->next;
     d->func(d->arg);
     free(d);
   }
@@ -61,9 +64,11 @@ void emu_tlv_run_dtors(void) {
 
 /* A thread ends: free its blocks. */
 void emu_tls_free(void) {
+  void** mine = blocks[emu_tself()];
+
   for (int i = 0; i < 256; i++) {
-    free(blocks[emu_thread_current][i]);
-    blocks[emu_thread_current][i] = 0;
+    free(mine[i]);
+    mine[i] = 0;
   }
 }
 
@@ -73,7 +78,7 @@ void* emu_tls_get(emu_word* desc) {
     emu_word* r = emu_tls_info[i];
 
     if ((emu_word)desc >= r[0] && (emu_word)desc < r[1]) {
-      void** b = &blocks[emu_thread_current][i];
+      void** b = &blocks[emu_tself()][i];
 
       if (!*b) {
         size_t size = r[4] ? r[4] : 16;

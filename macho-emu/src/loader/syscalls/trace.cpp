@@ -1,6 +1,6 @@
 // The system call log of --trace: one line per call, like strace.
 //   [thread] Name(arguments) = result
-// The line of a call that does not return (Exit, Abort, Execv, Execve, ThreadBlock, ThreadYield,
+// The line of a call that does not return (Exit, Abort, Execv, Execve, FutexWait, ThreadYield,
 // ThreadExit, an unknown number) is written before the call runs.
 #include "core/machine.h"
 #include "host.h"
@@ -54,8 +54,8 @@ const CallInfo CALLS[] = {
     {guest::Call::Arc4Random, "Arc4Random", Result::Plain, true},
     {guest::Call::Pipe, "Pipe", Result::NegErrno, true},
     {guest::Call::ThreadCreate, "ThreadCreate", Result::NegErrno, true},
-    {guest::Call::ThreadBlock, "ThreadBlock", Result::Plain, false},
-    {guest::Call::ThreadWake, "ThreadWake", Result::Plain, true},
+    {guest::Call::FutexWait, "FutexWait", Result::Plain, false},
+    {guest::Call::FutexWake, "FutexWake", Result::Plain, true},
     {guest::Call::ThreadYield, "ThreadYield", Result::Plain, false},
     {guest::Call::ThreadExit, "ThreadExit", Result::Plain, false},
 };
@@ -391,11 +391,11 @@ void Syscalls::dispatchTraced() {
       args = ptr(r0);
       break;
 
-    case guest::Call::ThreadBlock: // key, microseconds or -1
-      args = ptr(r0) + ", " + sint(r1);
+    case guest::Call::FutexWait: // address, expected value, microseconds or -1
+      args = ptr(r0) + ", " + sint(r1) + ", " + sint(r2);
       break;
 
-    case guest::Call::ThreadWake:
+    case guest::Call::FutexWake: // address, number of threads or -1
       args = ptr(r0) + ", " + sint(r1);
       break;
 

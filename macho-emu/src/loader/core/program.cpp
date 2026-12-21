@@ -71,10 +71,8 @@ uint64_t Machine::prepareProgram(const Bytes& d, const CpuModel& model) {
       if (!ai->x86) {
         installProcessStubs(syms);
       }
-    } else if (contains(d, "_fork", 6) || contains(d, "_emu_thread_current", 19) ||
-               contains(d, "_emu_tls_info", 14)) {
-      // 32-bit static images: the stubs of the ARM32 port; the thread symbols; the thread-local
-      // variables
+    } else if (contains(d, "_fork", 6) || contains(d, "_emu_tls_info", 14)) {
+      // 32-bit static images: the stubs of the ARM32 port; the thread-local variables
       syms = machoSymbols32(d);
 
       if (contains(d, "_emu_tls_info", 14)) {
@@ -101,9 +99,7 @@ uint64_t Machine::prepareProgram(const Bytes& d, const CpuModel& model) {
 
   cpu_->initState();
 
-  // Threads: where the C library keeps the number of the running thread. A program without the
-  // threads of the C library stays a single thread.
-  sched.setup(syms, dyn ? ld : d);
+  sched.setup(dyn ? ld : d);
 
   return entry;
 }
