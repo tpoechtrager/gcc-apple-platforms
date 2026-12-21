@@ -1,6 +1,7 @@
 
-/* The 8-byte atomics for the armv6 Clang binary. They are atomic only
-   because the emulator cannot run guest threads. */
+/* The 8-byte atomics of libgcc for armv6, which has no ldrexd and strexd.
+   They are atomic only because the emulator cannot run guest threads in
+   parallel on armv6. */
 #include <stdint.h>
 typedef uint64_t u64;
 u64 atomic_load8(const volatile u64* p, int model) __asm("___atomic_load_8");

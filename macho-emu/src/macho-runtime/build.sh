@@ -114,7 +114,7 @@ par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/libc/dispatch
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/libc/corecrypto.c" -o "$O/obj/corecrypto.o"
 par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/libc/libsystem-os.c" -o "$O/obj/libsystem-os.o"
 if [ "$EMU_ARCH" = armv6 ]; then
-  par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/clang/armv6-clang.c" -o "$O/obj/armv6-clang.o"
+  par clang $CL -ffreestanding -fno-builtin -c "$B/src/macho-runtime/libc/atomic8-armv6.c" -o "$O/obj/atomic8-armv6.o"
 fi
 if [ "$EMU_ARCH$EMU_PLATFORM" = x86_64macos ] || [ "$EMU_ARCH$EMU_PLATFORM" = x86_64macabi ]; then # SDK of macOS
   par clang $CF -c "$B/src/macho-runtime/libc/macos-x86_64.c" -o "$O/obj/macos-x86_64.o"
