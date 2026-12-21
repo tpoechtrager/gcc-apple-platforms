@@ -184,6 +184,7 @@ thr-preempt thr-preempt 0 -- --timeout 60 --env ROUNDS=400 --slice 1500
 thr-many thr-many 0 -- --timeout 60
 thr-deadlock thr-deadlock 122 -- --timeout 60
 thr-sleep thr-sleep 0 -- --timeout 60
+thr-stress thr-stress 0 -- --timeout 120
 clock clock 0 -- --timeout 60 --env NOW=@NOW@
 clock-fixed clock 0 -- --timeout 60 --fixed-clock --env FIXED=1
 cpus cpus 0 -- --timeout 60 --env CPUS=@CPUS@
