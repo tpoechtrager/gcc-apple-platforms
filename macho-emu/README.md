@@ -652,7 +652,7 @@ For a missing system call, check [the guest ABI](src/loader/syscalls/abi.h) and
 For a loader error, start with [Mach-O parsing](src/loader/macho/macho.cpp),  
 [dylib lookup](src/loader/macho/loader.cpp) or [symbol binding](src/loader/macho/binding.cpp).  
 [Machine::run](src/loader/core/machine.cpp) shows how the pieces fit together. See the  
-[loader design notes](loader-design.md) for the execution loop and CPU backends.
+[loader design notes](LOADER-DESIGN.md) for the execution loop and CPU backends.
 
 ## License
 
