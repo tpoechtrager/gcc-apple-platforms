@@ -3273,16 +3273,21 @@ operator_cast::op1_range (irange &r, tree type,
   return true;
 }
 
-// VIEW_CONVERT_EXPR works like a cast between integral values.
-// If the number of bits are not the same, behaviour is undefined,
-// so cast behaviour still works.
+// VIEW_CONVERT_EXPR works like a cast between integral values
+// in some cases.
 
 bool
 operator_view::fold_range (irange &r, tree type,
 			   const irange &op1, const irange &op2,
 			   relation_trio rel) const
 {
-  return m_cast.fold_range (r, type, op1, op2, rel);
+  if (op1.undefined_p ())
+    return false;
+  unsigned lhs_prec = TYPE_PRECISION (type);
+  unsigned op1_prec = TYPE_PRECISION (op1.type ());
+  if (lhs_prec <= op1_prec || TREE_CODE (op1.type ()) == BOOLEAN_TYPE)
+    return m_cast.fold_range (r, type, op1, op2, rel);
+  return false;
 }
 
 bool
@@ -3290,14 +3295,27 @@ operator_view::fold_range (prange &r, tree type,
 			   const prange &op1, const prange &op2,
 			   relation_trio rel) const
 {
-  return m_cast.fold_range (r, type, op1, op2, rel);
+  if (op1.undefined_p ())
+    return false;
+  unsigned lhs_prec = TYPE_PRECISION (type);
+  unsigned op1_prec = TYPE_PRECISION (op1.type ());
+  if (lhs_prec <= op1_prec)
+    return m_cast.fold_range (r, type, op1, op2, rel);
+  return false;
 }
+
 bool
 operator_view::fold_range (irange &r, tree type,
 			   const prange &op1, const irange &op2,
 			   relation_trio rel) const
 {
-  return m_cast.fold_range (r, type, op1, op2, rel);
+  if (op1.undefined_p ())
+    return false;
+  unsigned lhs_prec = TYPE_PRECISION (type);
+  unsigned op1_prec = TYPE_PRECISION (op1.type ());
+  if (lhs_prec <= op1_prec)
+    return m_cast.fold_range (r, type, op1, op2, rel);
+  return false;
 }
 
 bool
@@ -3305,7 +3323,13 @@ operator_view::fold_range (prange &r, tree type,
 			   const irange &op1, const prange &op2,
 			   relation_trio rel) const
 {
-  return m_cast.fold_range (r, type, op1, op2, rel);
+  if (op1.undefined_p ())
+    return false;
+  unsigned lhs_prec = TYPE_PRECISION (type);
+  unsigned op1_prec = TYPE_PRECISION (op1.type ());
+  if (lhs_prec <= op1_prec)
+    return m_cast.fold_range (r, type, op1, op2, rel);
+  return false;
 }
 
 bool
@@ -3313,7 +3337,13 @@ operator_view::op1_range (irange &r, tree type,
 			  const irange &lhs, const irange &op2,
 			  relation_trio rel) const
 {
-  return m_cast.op1_range (r, type, lhs, op2, rel);
+  if (lhs.undefined_p ())
+    return false;
+  unsigned op1_prec = TYPE_PRECISION (type);
+  unsigned lhs_prec = TYPE_PRECISION (lhs.type ());
+  if (lhs_prec >= op1_prec)
+    return m_cast.op1_range (r, type, lhs, op2, rel);
+  return false;
 }
 
 bool
@@ -3321,7 +3351,13 @@ operator_view::op1_range (prange &r, tree type,
 			  const prange &lhs, const prange &op2,
 			  relation_trio rel) const
 {
-  return m_cast.op1_range (r, type, lhs, op2, rel);
+  if (lhs.undefined_p ())
+    return false;
+  unsigned op1_prec = TYPE_PRECISION (type);
+  unsigned lhs_prec = TYPE_PRECISION (lhs.type ());
+  if (lhs_prec >= op1_prec)
+    return m_cast.op1_range (r, type, lhs, op2, rel);
+  return false;
 }
 
 bool
@@ -3329,7 +3365,13 @@ operator_view::op1_range (irange &r, tree type,
 			  const prange &lhs, const irange &op2,
 			  relation_trio rel) const
 {
-  return m_cast.op1_range (r, type, lhs, op2, rel);
+  if (lhs.undefined_p ())
+    return false;
+  unsigned op1_prec = TYPE_PRECISION (type);
+  unsigned lhs_prec = TYPE_PRECISION (lhs.type ());
+  if (lhs_prec >= op1_prec)
+    return m_cast.op1_range (r, type, lhs, op2, rel);
+  return false;
 }
 
 bool
@@ -3337,14 +3379,25 @@ operator_view::op1_range (prange &r, tree type,
 			  const irange &lhs, const prange &op2,
 			  relation_trio rel) const
 {
-  return m_cast.op1_range (r, type, lhs, op2, rel);
+  if (lhs.undefined_p ())
+    return false;
+  unsigned op1_prec = TYPE_PRECISION (type);
+  unsigned lhs_prec = TYPE_PRECISION (lhs.type ());
+  if (lhs_prec >= op1_prec)
+    return m_cast.op1_range (r, type, lhs, op2, rel);
+  return false;
 }
 
 void
 operator_view::update_bitmask (irange &r, const irange &lh,
 			       const irange &rh) const
 {
-  m_cast.update_bitmask (r, lh, rh);
+  if (r.undefined_p () || lh.undefined_p ())
+    return;
+  unsigned r_prec = TYPE_PRECISION (r.type ());
+  unsigned lh_prec = TYPE_PRECISION (lh.type ());
+  if (r_prec <= lh_prec || TREE_CODE (lh.type ()) == BOOLEAN_TYPE)
+    m_cast.update_bitmask (r, lh, rh);
 }
 
 
