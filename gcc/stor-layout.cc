@@ -1187,7 +1187,9 @@ darwin_place_bit_field (record_layout_info rli, tree field)
       || (maximum_field_alignment == 0
 	  && (pos & (align - 1)) + size > unit))
     pos = ROUND_UP (pos, (unsigned HOST_WIDE_INT) align);
-  else if (explicit_align)
+  else if (explicit_align
+	   && (maximum_field_alignment == 0
+	       || explicit_align <= maximum_field_alignment))
     pos = ROUND_UP (pos, (unsigned HOST_WIDE_INT) explicit_align);
   end = pos + size;
 
