@@ -2330,9 +2330,13 @@ classify_argument (machine_mode mode, const_tree type,
 	  if (TREE_CODE (field) == FIELD_DECL
 	      && TREE_TYPE (field) != error_mark_node
 	      && (TYPE_ATOMIC (strip_array_types (TREE_TYPE (field)))
-		  /* An array of zero elements has a size.  */
+		  /* An array of zero elements has a size.  A flexible array
+		     member that is handled with a note below is left to that
+		     code.  */
 		  || (TREE_CODE (TREE_TYPE (field)) == ARRAY_TYPE
-		      && !TYPE_SIZE (TREE_TYPE (field)))))
+		      && !TYPE_SIZE (TREE_TYPE (field))
+		      && (TREE_CODE (type) != RECORD_TYPE
+			  || !TYPE_DOMAIN (TREE_TYPE (field))))))
 	    return 0;
 #endif
 
@@ -2350,10 +2354,13 @@ classify_argument (machine_mode mode, const_tree type,
 		  if (TREE_TYPE (field) == error_mark_node)
 		    continue;
 
-		  /* Clang ignores unnamed bit-fields on Darwin.  */
+		  /* Clang ignores unnamed bit-fields on Darwin.  Those of zero
+		     width are left to the code below, which notes the change in
+		     GCC 12.1.  */
 		  if (TARGET_MACHO
 		      && DECL_BIT_FIELD_TYPE (field)
-		      && !DECL_NAME (field))
+		      && !DECL_NAME (field)
+		      && !integer_zerop (DECL_SIZE (field)))
 		    continue;
 
 		  /* Bitfields are always classified as integer.  Handle them
@@ -2403,6 +2410,8 @@ classify_argument (machine_mode mode, const_tree type,
 				      " a flexible array member has"
 				      " changed in GCC 4.4");
 			    }
+			  if (TARGET_MACHO)
+			    return 0;
 			  continue;
 			}
 		      num = classify_argument (TYPE_MODE (type), type,
