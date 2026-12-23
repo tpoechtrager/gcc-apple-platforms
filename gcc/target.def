@@ -6788,6 +6788,14 @@ Clang and GCC differ.  The default is to return @code{false}.",
  hook_bool_void_false)
 
 DEFHOOK
+(clang_abi_compat,
+ "This hook returns the version of Clang whose C++ ABI\n\
+@option{-fclang-abi-compat} selects, or 0 for the newest one.  The default is\n\
+to return 0.",
+ int, (void),
+ hook_int_void_0)
+
+DEFHOOK
 (determine_class_data_visibility,
 "@var{decl} is a virtual table, virtual table table, typeinfo object,\n\
 or other similar implicit class data object that will be emitted with\n\

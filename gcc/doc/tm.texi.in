@@ -7302,6 +7302,8 @@ floating-point support; they are not included in this mechanism.
 
 @hook TARGET_CXX_CLANG_CLASS_LAYOUT
 
+@hook TARGET_CXX_CLANG_ABI_COMPAT
+
 @hook TARGET_CXX_DETERMINE_CLASS_DATA_VISIBILITY
 
 @hook TARGET_CXX_CLASS_DATA_ALWAYS_COMDAT

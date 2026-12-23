@@ -1044,7 +1044,8 @@ Objective-C and Objective-C++ Dialects}.
 -dead_strip
 -dependency-file  -dylib_file  -dylinker  -dylinker_install_name
 -dynamic  -dynamiclib  -exported_symbols_list
--fapple-kext  -fapplication-extension  -fconstant-cfstrings
+-fapple-kext  -fapplication-extension  -fclang-abi-compat=@var{version}
+-fconstant-cfstrings
 -fdefine-target-os-macros  -femulated-tls
 -ffix-and-continue
 -filelist  -findirect-data  -flat_namespace  -force_cpusubtype_ALL
@@ -25783,6 +25784,21 @@ Predefine the @code{TARGET_OS_*} macros and @code{TARGET_IPHONE_SIMULATOR}
 for the deployment target.  This is the default.  Use
 @option{-fno-define-target-os-macros} to leave these definitions to
 @code{TargetConditionals.h} in the SDK.
+
+@opindex fclang-abi-compat
+@item -fclang-abi-compat=@var{version}
+Follow the C++ ABI of the given version of Clang, as Clang's option of the
+same name does.  The only old version that is supported is @samp{4} (or
+@samp{4.0}), the ABI that the Clang of Xcode uses.  @samp{latest}, the
+default, and @samp{23} select the ABI of current Clang.  Other versions are
+rejected.  All object files that exchange C++ classes or templates have to use
+the same ABI, and libstdc++ and libgcc are built with the default.
+
+With @samp{4}, a class with a move constructor or move assignment operator is
+passed in registers as if it had none.
+
+Some differences between Clang 4 and current Clang are not followed, among
+them that @code{alignof} returns the preferred alignment.
 
 @opindex femulated-tls
 @opindex fno-emulated-tls

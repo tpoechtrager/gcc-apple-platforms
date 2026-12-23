@@ -2426,7 +2426,7 @@ finish_struct_bits (tree t)
      mode to be BLKmode, and force its TREE_ADDRESSABLE bit to be
      nonzero.  This will cause it to be passed by invisible reference
      and prevent it from being returned in a register.  */
-  if (type_has_nontrivial_copy_init (t)
+  if (type_has_nontrivial_copy_for_call_p (t)
       || TYPE_HAS_NONTRIVIAL_DESTRUCTOR (t))
     {
       SET_DECL_MODE (TYPE_MAIN_DECL (t), BLKmode);
@@ -3954,6 +3954,16 @@ bool
 clang_class_layout_p (void)
 {
   return targetm.cxx.clang_class_layout () && abi_version_at_least (21);
+}
+
+/* Return true if -fclang-abi-compat asks for the ABI of Clang VERSION or of an
+   older one, so that a change that Clang made after VERSION does not apply.  */
+
+bool
+clang_abi_compat_p (int version)
+{
+  int compat = targetm.cxx.clang_abi_compat ();
+  return compat != 0 && compat <= version;
 }
 
 /* Check the data members (both static and non-static), class-scoped

@@ -45,6 +45,28 @@ fdefine-target-os-macros
 Target Var(darwin_define_target_os_macros) Init(1)
 Predefine the TARGET_OS_* macros for the deployment target.
 
+fclang-abi-compat=
+Target RejectNegative Joined Enum(darwin_clang_abi) Var(darwin_clang_abi_compat) Init(0)
+-fclang-abi-compat=<version>	Follow the C++ ABI of the given version of Clang.
+
+Enum
+Name(darwin_clang_abi) Type(int)
+
+EnumValue
+Enum(darwin_clang_abi) String(4) Value(4) Canonical
+
+EnumValue
+Enum(darwin_clang_abi) String(4.0) Value(4)
+
+EnumValue
+Enum(darwin_clang_abi) String(latest) Value(0) Canonical
+
+EnumValue
+Enum(darwin_clang_abi) String(23) Value(0)
+
+EnumValue
+Enum(darwin_clang_abi) String(23.0) Value(0)
+
 femulated-tls
 Target Var(darwin_emulated_tls) Init(-1)
 Use emulated thread-local storage, not the Darwin thread-local variables.

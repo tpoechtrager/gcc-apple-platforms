@@ -4166,6 +4166,14 @@ darwin_insert_attributes (tree node, tree *)
 			 darwin_tls_min_version ());
 }
 
+/* Implement TARGET_CXX_CLANG_ABI_COMPAT.  */
+
+int
+darwin_cxx_clang_abi_compat (void)
+{
+  return darwin_clang_abi_compat;
+}
+
 void
 darwin_override_options (void)
 {

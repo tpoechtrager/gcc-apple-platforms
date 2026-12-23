@@ -895,6 +895,10 @@ ASM_OPTIONS ASM_MMACOSX_VERSION_MIN_SPEC
 #undef TARGET_CXX_CLANG_CLASS_LAYOUT
 #define TARGET_CXX_CLANG_CLASS_LAYOUT hook_bool_void_true
 
+/* -fclang-abi-compat selects the C++ ABI of an older Clang.  */
+#undef TARGET_CXX_CLANG_ABI_COMPAT
+#define TARGET_CXX_CLANG_ABI_COMPAT darwin_cxx_clang_abi_compat
+
 /* We make exception information linkonce. */
 #undef TARGET_USES_WEAK_UNWIND_INFO
 #define TARGET_USES_WEAK_UNWIND_INFO 1

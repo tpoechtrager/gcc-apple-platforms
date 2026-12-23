@@ -4937,6 +4937,21 @@ type_has_nontrivial_copy_init (const_tree type)
     return 0;
 }
 
+/* Returns true iff the copy of an object of type T is not trivial for the
+   purpose of passing it to or returning it from a function.  */
+
+bool
+type_has_nontrivial_copy_for_call_p (const_tree type)
+{
+  /* Clang 4 and older only look at the copy constructor.  */
+  if (clang_abi_compat_p (4))
+    {
+      tree t = strip_array_types (const_cast<tree> (type));
+      return CLASS_TYPE_P (t) && TYPE_HAS_COMPLEX_COPY_CTOR (t);
+    }
+  return type_has_nontrivial_copy_init (type);
+}
+
 /* Returns 1 iff type T is a trivially copyable type, as defined in
    [basic.types] and [class].  */
 

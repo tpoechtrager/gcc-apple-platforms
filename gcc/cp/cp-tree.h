@@ -7467,6 +7467,7 @@ extern bool conv_binds_to_reference_parm_p	(tree, tree);
 
 /* in class.cc */
 extern bool clang_class_layout_p		(void);
+extern bool clang_abi_compat_p			(int);
 extern tree build_vfield_ref			(tree, tree);
 extern tree build_if_in_charge			(tree true_stmt, tree false_stmt = void_node);
 extern tree build_base_path			(enum tree_code, tree,
@@ -8765,6 +8766,7 @@ extern bool scalarish_type_p			(const_tree);
 extern bool structural_type_p			(tree, bool = false);
 extern bool type_has_nontrivial_default_init	(const_tree);
 extern bool type_has_nontrivial_copy_init	(const_tree);
+extern bool type_has_nontrivial_copy_for_call_p	(const_tree);
 extern void maybe_warn_parm_abi			(tree, location_t);
 extern bool class_tmpl_impl_spec_p		(const_tree);
 extern int zero_init_p				(const_tree);
