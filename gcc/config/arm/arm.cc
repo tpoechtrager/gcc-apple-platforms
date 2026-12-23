@@ -6951,7 +6951,13 @@ aapcs_vfp_is_call_or_return_candidate (enum arm_pcs pcs_variant,
       unsigned int warn_psabi_flags = 0;
       int ag_count = aapcs_vfp_sub_candidate (type, &new_mode,
 					      &warn_psabi_flags);
-      if (ag_count > 0 && ag_count <= 4)
+      if (ag_count > 0 && ag_count <= 4
+	  /* Clang for armv7k does not make homogeneous aggregates of
+	     half-precision members.  */
+	  && !(TARGET_MACHO
+	       && TARGET_AAPCS16
+	       && AGGREGATE_TYPE_P (type)
+	       && (new_mode == HFmode || new_mode == BFmode)))
 	{
 	  static unsigned last_reported_type_uid;
 	  unsigned uid = TYPE_UID (TYPE_MAIN_VARIANT (type));
