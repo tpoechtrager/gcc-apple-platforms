@@ -8230,6 +8230,15 @@ on_stack:
 
   if (TARGET_MACHO)
     {
+      /* Clang passes a named homogeneous aggregate as an array of its
+	 elements, so only the element type aligns it on the stack, not
+	 packed or aligned on the aggregate.  */
+      if (arg.named && is_ha && type && AGGREGATE_TYPE_P (type))
+	{
+	  alignment = GET_MODE_ALIGNMENT (pcum->aapcs_vfp_rmode);
+	  pcum->darwinpcs_arg_boundary = alignment;
+	}
+
       if (TARGET_ILP32)
 	{
 	  /* Clang coerces ordinary composites to integer chunks based
@@ -8240,16 +8249,10 @@ on_stack:
 
 	  if (type && is_ha && pcum->aapcs_vfp_rmode == HFmode)
 	    {
-	      if (arg.named)
-		{
-		  /* A named half HFA spills as consecutive half elements.  */
-		  alignment = GET_MODE_ALIGNMENT (HFmode);
-		  pcum->darwinpcs_arg_boundary = alignment;
-		}
-	      else
-		/* Keep the object layout used by GCC's va_arg.  Clang
-		   widens the outgoing elements but reads the original
-		   object layout in va_arg.  */
+	      /* Keep the object layout used by GCC's va_arg.  Clang
+		 widens the outgoing elements but reads the original
+		 object layout in va_arg.  */
+	      if (!arg.named)
 		alignment = TYPE_ALIGN (type);
 	    }
 	  else if (type && AGGREGATE_TYPE_P (type) && is_ha && !arg.named)
@@ -8669,6 +8672,10 @@ gcc_checking_assert (named_p == pcum->named_p);
   /* See aarch64_layout_arg for comment about mode sizes.  */
   int size = (type) ? int_size_in_bytes (type)
 		    : GET_MODE_SIZE (mode).to_constant ();
+
+  /* See aarch64_layout_arg for the alignment of homogeneous aggregates.  */
+  if (named_p && is_ha && !in_reg && type && AGGREGATE_TYPE_P (type))
+    alignment = GET_MODE_ALIGNMENT (comp_mode);
 
   if ((named_p && (!no_pack || size == 0)) || in_reg)
     ; /* Leave the alignment as natural.  */

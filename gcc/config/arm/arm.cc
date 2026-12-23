@@ -202,6 +202,7 @@ static void arm_function_arg_advance (cumulative_args_t,
 				      const function_arg_info &);
 static pad_direction arm_function_arg_padding (machine_mode, const_tree);
 static unsigned int arm_function_arg_boundary (machine_mode, const_tree);
+static unsigned int arm_aapcs16_ha_alignment (machine_mode, const_tree);
 static rtx aapcs_allocate_return_reg (machine_mode, const_tree,
 				      const_tree);
 static rtx aapcs_libcall_value (machine_mode);
@@ -7428,6 +7429,9 @@ aapcs_layout_arg (CUMULATIVE_ARGS *pcum, machine_mode mode,
   if (ncrn & 1)
     {
       int res = arm_needs_doubleword_align (mode, type);
+      unsigned int ha_align = arm_aapcs16_ha_alignment (mode, type);
+      if (ha_align)
+	res = ha_align > PARM_BOUNDARY;
       /* Only warn during RTL expansion of call stmts, otherwise we would
 	 warn e.g. during gimplification even on functions that will be
 	 always inlined, and we'd warn multiple times.  Don't warn when
@@ -7674,6 +7678,18 @@ arm_function_arg_boundary (machine_mode mode, const_tree type)
   if (!ARM_DOUBLEWORD_ALIGN)
     return PARM_BOUNDARY;
 
+  if (TARGET_AAPCS16 && type)
+    {
+      unsigned int align = arm_aapcs16_ha_alignment (mode, type);
+      if (align)
+	return MAX (align, PARM_BOUNDARY);
+
+      /* A 128-bit vector keeps its alignment on the stack.  */
+      if (VECTOR_TYPE_P (type)
+	  && TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) >= 128)
+	return 128;
+    }
+
   int res = arm_needs_doubleword_align (mode, type);
   if (res < 0 && warn_psabi)
     inform (input_location, "parameter passing for argument of type %qT "
@@ -7683,6 +7699,31 @@ arm_function_arg_boundary (machine_mode mode, const_tree type)
 	    "%qT changed in GCC 9.1", type);
 
   return res > 0 ? DOUBLEWORD_ALIGNMENT : PARM_BOUNDARY;
+}
+
+/* Clang for armv7k passes a homogeneous aggregate as an array of its
+   elements, so only the element type aligns it, not packed or aligned on the
+   aggregate, also for va_arg.  Return that alignment, or 0 if TYPE is not
+   such an aggregate.  */
+
+static unsigned int
+arm_aapcs16_ha_alignment (machine_mode mode ATTRIBUTE_UNUSED,
+			  const_tree type ATTRIBUTE_UNUSED)
+{
+#if TARGET_MACHO
+  machine_mode elt_mode;
+  int count;
+
+  if (TARGET_AAPCS16
+      && type
+      && AGGREGATE_TYPE_P (type)
+      && !TYPE_EMPTY_P (type)
+      && aapcs_vfp_is_call_or_return_candidate (ARM_PCS_AAPCS_VFP, mode, type,
+						&elt_mode, &count))
+    /* Not GET_MODE_ALIGNMENT, which is at most 64 for vectors.  */
+    return GET_MODE_BITSIZE (elt_mode);
+#endif
+  return 0;
 }
 
 static int
