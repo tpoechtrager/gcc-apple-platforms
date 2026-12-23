@@ -899,7 +899,7 @@ write_tparms_constraints (tree constraints)
      finish_shorthand_constraint, and convert_generic_types_to_packs having
      UNKNOWN_LOCATION.  If they need to have an actual location, we could move
      to using a TREE_LANG_FLAG.  */
-  if (constraints && abi_check (19))
+  if (constraints && !clang_abi_compat_p (17) && abi_check (19))
     {
       tree probe = constraints;
       while (probe
@@ -983,7 +983,7 @@ write_encoding (const tree decl)
 				d);
 
       if (tree c = get_trailing_function_requirements (decl))
-	if (abi_check (19))
+	if (!clang_abi_compat_p (17) && abi_check (19))
 	  {
 	    ++G.parm_depth;
 	    write_char ('Q');
@@ -1050,6 +1050,15 @@ maybe_write_module (tree decl)
     write_module (m, false);
 }
 
+/* Return true if the constrained friend DECL is mangled like a member of the
+   class that declares it.  Clang 17 and older do not.  */
+
+static bool
+mangle_as_member_p (tree decl)
+{
+  return !clang_abi_compat_p (17) && member_like_constrained_friend_p (decl);
+}
+
 /* Lambdas can have a bit more context for mangling, specifically VAR_DECL
    or PARM_DECL context, which doesn't belong in DECL_CONTEXT.  */
 
@@ -1084,7 +1093,7 @@ decl_mangling_context (tree decl)
 
   tcontext = CP_DECL_CONTEXT (decl);
 
-  if (member_like_constrained_friend_p (decl))
+  if (mangle_as_member_p (decl))
     tcontext = DECL_FRIEND_CONTEXT (decl);
 
   /* Ignore the artificial declare reduction functions.  */
@@ -1569,7 +1578,7 @@ write_unqualified_name (tree decl)
 
       /* A constrained hidden friend is mangled like a member function, with
 	 the name prefixed by 'F'.  */
-      if (member_like_constrained_friend_p (decl))
+      if (mangle_as_member_p (decl))
 	write_char ('F');
 
       if (DECL_CONSTRUCTOR_P (decl))
@@ -1952,7 +1961,7 @@ write_template_param_decl (tree parm)
 	tree type = TREE_TYPE (decl);
 	/* TODO: We need to also mangle constrained auto*, auto&, etc, but
 	   it's not clear how.  See finish_constrained_parameter.  */
-	if (tree c = (is_auto (type)
+	if (tree c = (is_auto (type) && !clang_abi_compat_p (17)
 		      ? TEMPLATE_PARM_CONSTRAINTS (parm)
 		      : NULL_TREE))
 	  {
@@ -1992,8 +2001,13 @@ write_template_param_decl (tree parm)
 	    }
 	  if (TREE_CODE (decl) == TYPE_DECL)
 	    {
-	      write_string ("Tk");
-	      write_type_constraint (c);
+	      if (clang_abi_compat_p (17))
+		write_string ("Ty");
+	      else
+		{
+		  write_string ("Tk");
+		  write_type_constraint (c);
+		}
 	    }
 	}
       else
@@ -3371,6 +3385,7 @@ write_template_args (tree args, tree parms /*= NULL_TREE*/,
 	      ++G.parm_depth;
 	    }
 	  if (!template_parm_natural_p (arg, parm)
+	      && !clang_abi_compat_p (17)
 	      && abi_check (19))
 	    write_template_param_decl (parm);
 	}
@@ -3778,6 +3793,17 @@ write_expression (tree expr)
     }
   else if (dependent_splice_p (expr))
     write_splice (expr);
+  else if (TREE_CODE (expr) == TEMPLATE_ID_EXPR
+	   && clang_abi_compat_p (17)
+	   && concept_check_p (expr))
+    {
+      /* Clang 17 and older mangle a concept-id like the name of an
+	 entity.  */
+      write_string ("L_Z");
+      write_name (get_concept_check_template (expr), 0);
+      write_template_args (TREE_OPERAND (expr, 1));
+      write_char ('E');
+    }
   else if (TREE_CODE (expr) == TEMPLATE_ID_EXPR)
     {
       tree fn = TREE_OPERAND (expr, 0);
