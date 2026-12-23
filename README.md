@@ -564,7 +564,7 @@ A version in the triple, as in `aarch64-apple-ios15.0`, replaces the default. Th
 ## Differences from iains' branch and from older GCC
 
 <details>
-<summary>ABI changes on arm64, static libstdc++ in dylibs, 64-bit atomics on 32-bit ARM, hot/cold splitting</summary>
+<summary>ABI changes, static libstdc++ in dylibs, 64-bit atomics on 32-bit ARM, hot/cold splitting</summary>
 
 <blockquote>
 
@@ -579,6 +579,15 @@ The port follows Clang instead of AAPCS64 where the two differ, so that objects 
 - Structures passed on the stack get a slot rounded up to 8 bytes, and the unnamed arguments of a variadic function start at a multiple of 8 bytes.
 
 This breaks the ABI towards iains' branch and older GCC for such arguments and structures. Do not mix objects of both that pass them.
+
+### Class and structure layouts and calls (all Apple platforms)
+
+Class layouts, structure layouts, the passing of some arguments and return values and some mangled names follow Clang 23 too. Among the affected types are classes that are not POD, packed and `alignas` classes, `[[no_unique_address]]` members, `#pragma pack` with empty or virtual bases, some bit-fields, `#pragma ms_struct`, `_Atomic` structures, `max_align_t`, some `_BitInt`, vector and homogeneous aggregate arguments, and, on i386, some structure and vector return values.
+
+Compile all objects again that were built with an older version of this port and share such types.
+
+- `-fabi-version=20` or lower selects the class layout that GCC used for that version. It does not undo the other changes.
+- `-fclang-abi-compat=4` follows Clang 4, the C++ ABI that the Clang of Xcode uses. The default is the ABI of current Clang, and libstdc++ and libgcc are built with the default. All objects that exchange C++ classes or templates must use the same ABI.
 
 ### Static libstdc++ in dylibs and bundles
 

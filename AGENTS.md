@@ -133,6 +133,17 @@ The code of the port was written by an LLM. GCC does not accept such code.
   like structs (`__simd64_int8_t`), as Clang does. These changes broke the ABI
   against older objects of the port.
 
+## C++ and C ABI
+
+- The layouts of classes and structures, argument passing and mangled names
+  follow current Clang on Darwin. `TARGET_CXX_CLANG_CLASS_LAYOUT` selects the
+  class layout, `-fabi-version=20` or lower the old one of GCC.
+- `-fclang-abi-compat=4` follows Clang 4 (the Clang of Xcode).
+  `clang_abi_compat_p` asks for it in the C++ front end. libstdc++ and libgcc
+  are built with the default.
+- Both differ from earlier versions of the port: objects that share affected
+  types must be compiled again.
+
 ## Targets and options
 
 - Besides `*-apple-darwin<N>`, configure accepts the target names of Clang,
