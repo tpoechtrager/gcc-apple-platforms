@@ -52,6 +52,11 @@ along with GCC; see the file COPYING3.  If not see
 #include "contracts.h"
 #include "escaped_string.h"
 
+/* Not every target defines TARGET_MACHO.  */
+#ifndef TARGET_MACHO
+#define TARGET_MACHO 0
+#endif
+
 /* The type of functions taking a tree, and some additional data, and
    returning an int.  */
 typedef int (*tree_fn_t) (tree, void*);
@@ -8024,6 +8029,24 @@ convert_nontype_argument (tree type, tree expr, tsubst_flags_t complain)
 
       expr = decayed;
 
+      /* The address of the first element of an array is the decayed array,
+	 and Clang takes the two for the same argument.  */
+      if (TARGET_MACHO && !val_dep_p)
+	{
+	  tree addr = expr;
+	  STRIP_NOPS (addr);
+	  if (TREE_CODE (addr) == ADDR_EXPR
+	      && TREE_CODE (TREE_OPERAND (addr, 0)) == ARRAY_REF
+	      && integer_zerop (TREE_OPERAND (TREE_OPERAND (addr, 0), 1)))
+	    {
+	      tree array = TREE_OPERAND (TREE_OPERAND (addr, 0), 0);
+	      tree first = decay_conversion (array, complain);
+	      if (first != error_mark_node
+		  && same_type_p (TREE_TYPE (first), TREE_TYPE (addr)))
+		expr = first;
+	    }
+	}
+
       expr = perform_qualification_conversions (type, expr);
       if (expr == error_mark_node)
 	return error_mark_node;
@@ -9855,6 +9878,16 @@ template_args_equal (tree ot, tree nt)
     }
   else
     {
+      /* A placeholder type takes the type of the argument, so pointers of
+	 different types to the same object are different arguments, as in
+	 Clang.  The stripping below would make them equivalent.  */
+      if (TARGET_MACHO
+	  && TREE_TYPE (ot) && TREE_TYPE (nt)
+	  && TYPE_PTR_P (TREE_TYPE (ot)) && TYPE_PTR_P (TREE_TYPE (nt))
+	  && !uses_template_parms (ot) && !uses_template_parms (nt)
+	  && !same_type_p (TREE_TYPE (ot), TREE_TYPE (nt)))
+	return false;
+
       /* Try to treat a template non-type argument that has been converted
 	 to the parameter type as equivalent to one that hasn't yet.  */
       for (enum tree_code code1 = TREE_CODE (ot);

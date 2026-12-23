@@ -10,4 +10,5 @@ template <int* P> struct A { };
 Derived<4> d;
 void f(A<&((Derived<0>&)d).i>) {}
 
-// { dg-final { scan-assembler _Z1f1AIXaddtcvR7DerivedILi0EEL_Z1dE1iEE } }
+// { dg-final { scan-assembler _Z1f1AIXaddtcvR7DerivedILi0EEL_Z1dE1iEE { target { ! *-*-darwin* } } } }
+// { dg-final { scan-assembler _Z1f1AIXadsoiL_Z1dEEEE { target *-*-darwin* } } }

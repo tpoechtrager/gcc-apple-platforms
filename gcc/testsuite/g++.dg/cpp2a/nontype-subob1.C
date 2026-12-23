@@ -14,11 +14,13 @@ struct B: C
   int j[3];
 } b;
 
-// { dg-final { scan-assembler _Z1f1AIXaddtL_Z1bE1iEE } }
+// { dg-final { scan-assembler _Z1f1AIXaddtL_Z1bE1iEE { target { ! *-*-darwin* } } } }
+// { dg-final { scan-assembler _Z1f1AIXadsoiL_Z1bEEEE { target *-*-darwin* } } }
 void f(A<&b.i>) {}
 TEQ(&b.i,&((C*)&b)->i);
 
-// { dg-final { scan-assembler "_Z1g1AIXadixdtL_Z1bE1jL\[silx]1EEE" } }
+// { dg-final { scan-assembler "_Z1g1AIXadixdtL_Z1bE1jL\[silx]1EEE" { target { ! *-*-darwin* } } } }
+// { dg-final { scan-assembler "_Z1g1AIXadsoiL_Z1bE8EEE" { target *-*-darwin* } } }
 void g(A<&b.j[0]+1>) {}
 TEQ(&b.j[1],&b.j[1]);
 TEQ(&b.j[1],&b.j[0]+1);
