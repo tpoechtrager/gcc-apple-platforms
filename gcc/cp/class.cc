@@ -7640,6 +7640,15 @@ layout_class_type (tree t, tree *virtuals_p)
   else
     CLASSTYPE_AS_BASE (t) = t;
 
+  /* Clang takes every dynamic class that is not larger than its virtual
+     table pointer as nearly empty, for example one that also has an empty
+     [[no_unique_address]] member.  */
+  if (clang_class_layout_p ())
+    CLASSTYPE_NEARLY_EMPTY_P (t)
+      = (TYPE_CONTAINS_VPTR_P (t)
+	 && tree_int_cst_equal (CLASSTYPE_SIZE_UNIT (t),
+				TYPE_SIZE_UNIT (vtbl_ptr_type_node)));
+
   /* Every empty class contains an empty class.  */
   if (CLASSTYPE_EMPTY_P (t))
     CLASSTYPE_CONTAINS_EMPTY_CLASS_P (t) = 1;
