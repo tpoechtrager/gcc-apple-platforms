@@ -30279,13 +30279,15 @@ arm_cxx_layout_pod_is_cxx11 (void)
 /* Implement TARGET_EMPTY_RECORD_P.  Clang for Darwin does not pass empty
    structures, see darwin_empty_record_p.  On armv7k this includes empty
    classes; with APCS, a C++ class is passed like any other, so only C
-   structures can be empty there.  */
+   structures can be empty there.  Clang 19 and older do not pass empty classes
+   with APCS either.  */
 
 static bool
 arm_is_empty_record (const_tree type ATTRIBUTE_UNUSED)
 {
 #if TARGET_MACHO
-  if (TARGET_AAPCS16)
+  if (TARGET_AAPCS16
+      || (darwin_clang_abi_compat != 0 && darwin_clang_abi_compat <= 19))
     return darwin_empty_record_p (type, darwin_cxx_p ());
   return !darwin_cxx_p () && darwin_empty_record_p (type, false);
 #else
