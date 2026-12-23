@@ -2321,6 +2321,12 @@ classify_argument (machine_mode mode, const_tree type,
 		  if (TREE_TYPE (field) == error_mark_node)
 		    continue;
 
+		  /* Clang ignores unnamed bit-fields on Darwin.  */
+		  if (TARGET_MACHO
+		      && DECL_BIT_FIELD_TYPE (field)
+		      && !DECL_NAME (field))
+		    continue;
+
 		  /* Bitfields are always classified as integer.  Handle them
 		     early, since later code would consider them to be
 		     misaligned integers.  */
@@ -2422,6 +2428,11 @@ classify_argument (machine_mode mode, const_tree type,
 		  int num;
 
 		  if (TREE_TYPE (field) == error_mark_node)
+		    continue;
+
+		  if (TARGET_MACHO
+		      && DECL_BIT_FIELD_TYPE (field)
+		      && !DECL_NAME (field))
 		    continue;
 
 		  num = classify_argument (TYPE_MODE (TREE_TYPE (field)),
