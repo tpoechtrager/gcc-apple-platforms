@@ -7838,6 +7838,23 @@ aarch64_darwin_ilp32_ha_alignment (const_tree type, machine_mode element_mode)
   return 0;
 }
 
+/* Return true if an argument of TYPE takes whole 8-byte slots on the stack of
+   darwinpcs: complex types, and structures and unions that are not
+   homogeneous aggregates.  IS_HA and COMP_MODE are what
+   aarch64_vfp_is_call_or_return_candidate gave for TYPE.  */
+
+static bool
+aarch64_darwin_full_slot_p (const_tree type, bool is_ha, machine_mode comp_mode)
+{
+  if (TREE_CODE (type) == COMPLEX_TYPE)
+    return true;
+  if (is_ha)
+    return false;
+  return (TREE_CODE (type) == UNION_TYPE
+	  || (TREE_CODE (type) == RECORD_TYPE
+	      && !SCALAR_FLOAT_MODE_P (comp_mode)));
+}
+
 /* Layout a function argument according to the AAPCS64 rules.  The rule
    numbers refer to the rule numbers in the AAPCS64.  ORIG_MODE is the
    mode that was originally given to us by the target hook, whereas the
@@ -8272,10 +8289,7 @@ on_stack:
       gcc_checking_assert (arg.named == pcum->named_p);
       pcum->darwinpcs_arg_padding = BITS_PER_UNIT;
       if (!pcum->named_p
-	  || TREE_CODE (type) == COMPLEX_TYPE
-	  || (TREE_CODE (type) == RECORD_TYPE
-	      && !is_ha && !SCALAR_FLOAT_MODE_P (pcum->aapcs_vfp_rmode))
-	  || TREE_CODE (type) == UNION_TYPE)
+	  || aarch64_darwin_full_slot_p (type, is_ha, pcum->aapcs_vfp_rmode))
 	{
 	  pcum->aapcs_stack_words = size / UNITS_PER_WORD;
 	  pcum->darwinpcs_sub_word_offset = 0;
@@ -8647,10 +8661,7 @@ gcc_checking_assert (named_p == pcum->named_p);
   bool is_ha;
   aarch64_vfp_is_call_or_return_candidate (mode, type, &comp_mode, &nregs,
 					   &is_ha, /*silent*/true);
-  bool no_pack = (TREE_CODE (type) == COMPLEX_TYPE
-      || (TREE_CODE (type) == RECORD_TYPE
-	  && !is_ha && !SCALAR_FLOAT_MODE_P (comp_mode))
-      || TREE_CODE (type) == UNION_TYPE);
+  bool no_pack = aarch64_darwin_full_slot_p (type, is_ha, comp_mode);
 
   bool in_reg = pcum->aapcs_reg != NULL_RTX;
 //		 || pcum->aapcs_nextncrn < num_pcs_arg_regs (pcum->pcs_variant);
@@ -8703,10 +8714,7 @@ gcc_checking_assert (named_p == pcum->named_p);
      on the stack is a multiple of 8 bytes.  */
   bool no_pack = (type
 		  && int_size_in_bytes (type) != 0
-		  && (TREE_CODE (type) == COMPLEX_TYPE
-		      || (TREE_CODE (type) == RECORD_TYPE
-			  && !is_ha && !SCALAR_FLOAT_MODE_P (comp_mode))
-		      || TREE_CODE (type) == UNION_TYPE));
+		  && aarch64_darwin_full_slot_p (type, is_ha, comp_mode));
 
   unsigned boundary = BITS_PER_UNIT;
   if (no_pack && pcum->aapcs_reg == NULL_RTX)
