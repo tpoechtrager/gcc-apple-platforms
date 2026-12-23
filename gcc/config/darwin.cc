@@ -3979,12 +3979,34 @@ darwin_use_anchors_for_symbol_p (const_rtx symbol)
     return false;
 }
 
+/* The ms_struct attribute of the ARM ports; i386 has its own.  */
+
+tree
+darwin_handle_ms_struct_attribute (tree *node, tree name, tree, int,
+				   bool *no_add_attrs)
+{
+  if (!RECORD_OR_UNION_TYPE_P (*node))
+    {
+      warning (OPT_Wattributes, "%qE attribute ignored", name);
+      *no_add_attrs = true;
+    }
+  return NULL_TREE;
+}
+
+/* TARGET_MS_BITFIELD_LAYOUT_P of the ARM ports.  */
+
+bool
+darwin_ms_bitfield_layout_p (const_tree record_type)
+{
+  return lookup_attribute ("ms_struct", TYPE_ATTRIBUTES (record_type));
+}
+
 /* Set the darwin specific attributes on TYPE.  */
 void
 darwin_set_default_type_attributes (tree type)
 {
   if (darwin_ms_struct
-      && TREE_CODE (type) == RECORD_TYPE)
+      && RECORD_OR_UNION_TYPE_P (type))
     TYPE_ATTRIBUTES (type) = tree_cons (get_identifier ("ms_struct"),
                                         NULL_TREE,
                                         TYPE_ATTRIBUTES (type));

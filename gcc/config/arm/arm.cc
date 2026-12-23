@@ -357,6 +357,10 @@ static const attribute_spec arm_gnu_attributes[] =
 #ifdef SUBTARGET_ATTRIBUTE_TABLE
   SUBTARGET_ATTRIBUTE_TABLE,
 #endif
+#if TARGET_MACHO
+  { "ms_struct", 0, 0, false, true, false, false,
+    darwin_handle_ms_struct_attribute, NULL },
+#endif
   /* Function calls made to this symbol must be done indirectly, because
      it may lie outside of the 26 bit addressing range of a normal function
      call.  */
@@ -8146,6 +8150,11 @@ arm_comp_type_attributes (const_tree type1, const_tree type2)
 static void
 arm_set_default_type_attributes (tree type)
 {
+#if TARGET_MACHO
+  /* This hook replaces the one of darwin.h.  */
+  darwin_set_default_type_attributes (type);
+#endif
+
   /* Add __attribute__ ((long_call)) to all functions, when
      inside #pragma long_calls or __attribute__ ((short_call)),
      when inside #pragma no_long_calls.  */
@@ -36587,6 +36596,11 @@ arm_mode_base_reg_class (machine_mode mode)
 
 #undef TARGET_DOCUMENTATION_NAME
 #define TARGET_DOCUMENTATION_NAME "ARM"
+
+#if TARGET_MACHO
+#undef TARGET_MS_BITFIELD_LAYOUT_P
+#define TARGET_MS_BITFIELD_LAYOUT_P darwin_ms_bitfield_layout_p
+#endif
 
 struct gcc_target targetm = TARGET_INITIALIZER;
 

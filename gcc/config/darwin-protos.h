@@ -77,6 +77,9 @@ extern void darwin_pragma_ignore (struct cpp_reader *);
 extern void darwin_pragma_options (struct cpp_reader *);
 extern void darwin_pragma_unused (struct cpp_reader *);
 extern void darwin_pragma_ms_struct (struct cpp_reader *);
+extern tree darwin_handle_ms_struct_attribute (tree *, tree, tree, int,
+					       bool *);
+extern bool darwin_ms_bitfield_layout_p (const_tree);
 
 extern void darwin_file_start (void);
 extern void darwin_file_end (void);
