@@ -2979,7 +2979,13 @@ type_has_new_extended_alignment (tree t)
 unsigned
 malloc_alignment ()
 {
+#ifdef DARWIN_NEW_ALIGNMENT
+  /* The alignment of operator new as Clang has it, whatever the code
+     assumes of malloc.  */
+  return DARWIN_NEW_ALIGNMENT;
+#else
   return MAX (max_align_t_align(), MALLOC_ABI_ALIGNMENT);
+#endif
 }
 
 /* Determine whether an allocation function is a namespace-scope
