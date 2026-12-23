@@ -8746,6 +8746,113 @@ atomic_bitint_fetch_using_cas_loop (location_t loc,
 }
 
 
+#ifdef DARWIN_ATOMIC_PROMOTE_WIDTH
+/* Darwin pads _Atomic aggregate and complex types.  The other operands of a
+   generic atomic operation have the size of the type without the padding,
+   so pass padded temporaries in their place.  Return NULL_TREE if PARAMS
+   need no change.  */
+
+static tree
+darwin_resolve_padded_atomic (location_t loc, tree function,
+			      vec<tree, va_gc> *params, bool complain)
+{
+  unsigned int n_param, inputs, outputs;
+
+  switch (DECL_FUNCTION_CODE (function))
+    {
+    case BUILT_IN_ATOMIC_EXCHANGE:
+      n_param = 4, inputs = 1 << 1, outputs = 1 << 2;
+      break;
+    case BUILT_IN_ATOMIC_COMPARE_EXCHANGE:
+      n_param = 6, inputs = 1 << 1 | 1 << 2, outputs = 1 << 1;
+      break;
+    case BUILT_IN_ATOMIC_LOAD:
+      n_param = 3, inputs = 0, outputs = 1 << 1;
+      break;
+    case BUILT_IN_ATOMIC_STORE:
+      n_param = 3, inputs = 1 << 1, outputs = 0;
+      break;
+    default:
+      return NULL_TREE;
+    }
+
+  if (vec_safe_length (params) != n_param
+      || !POINTER_TYPE_P (TREE_TYPE ((*params)[0])))
+    return NULL_TREE;
+  tree atomic = TREE_TYPE (TREE_TYPE ((*params)[0]));
+  if (!TYPE_ATOMIC (atomic) || !darwin_atomic_padded_size (atomic))
+    return NULL_TREE;
+  /* int_size_in_bytes gives the size of the main variant.  */
+  HOST_WIDE_INT size = tree_to_uhwi (TYPE_SIZE_UNIT (atomic));
+  HOST_WIDE_INT unpadded = int_size_in_bytes (TYPE_MAIN_VARIANT (atomic));
+
+  tree before = NULL_TREE, after = NULL_TREE;
+  tree itype = c_common_type_for_size (size * BITS_PER_UNIT, 1);
+  vec<tree, va_gc> *args;
+  vec_alloc (args, n_param);
+  for (unsigned int i = 0; i < n_param; i++)
+    {
+      tree arg = (*params)[i];
+      if (((inputs | outputs) & 1 << i)
+	  && POINTER_TYPE_P (TREE_TYPE (arg))
+	  && int_size_in_bytes (TREE_TYPE (TREE_TYPE (arg))) == unpadded
+	  && unpadded != size)
+	{
+	  tree tmp = create_tmp_var_raw (itype);
+	  SET_DECL_ALIGN (tmp, size * BITS_PER_UNIT);
+	  DECL_USER_ALIGN (tmp) = 1;
+	  TREE_ADDRESSABLE (tmp) = 1;
+	  suppress_warning (tmp);
+	  arg = save_expr (arg);
+	  tree user = fold_convert_loc (loc, ptr_type_node, arg);
+	  tree addr = build_fold_addr_expr_loc (loc, tmp);
+	  tree copy = builtin_decl_explicit (BUILT_IN_MEMCPY);
+	  tree step = build4 (TARGET_EXPR, itype, tmp,
+			      build_zero_cst (itype), NULL_TREE, NULL_TREE);
+	  /* Keep the declaration of TMP, whose value is not used here.  */
+	  TREE_SIDE_EFFECTS (step) = 1;
+	  if (inputs & 1 << i)
+	    step = build2 (COMPOUND_EXPR, void_type_node, step,
+			   build_call_expr_loc (loc, copy, 3, addr, user,
+						size_int (unpadded)));
+	  before = (before
+		    ? build2 (COMPOUND_EXPR, void_type_node, before, step)
+		    : step);
+	  if (outputs & 1 << i)
+	    {
+	      step = build_call_expr_loc (loc, copy, 3, user, addr,
+					  size_int (unpadded));
+	      after = (after
+		       ? build2 (COMPOUND_EXPR, void_type_node, after, step)
+		       : step);
+	    }
+	  arg = addr;
+	}
+      args->quick_push (arg);
+    }
+  if (!before)
+    return NULL_TREE;
+
+  tree call = resolve_overloaded_builtin (loc, function, args, complain);
+  if (call == error_mark_node)
+    return call;
+  if (!call)
+    call = build_function_call_vec (loc, vNULL, function, args, NULL);
+
+  tree value = NULL_TREE;
+  if (!VOID_TYPE_P (TREE_TYPE (call)))
+    value = call = save_expr (call);
+  if (after)
+    call = build2 (COMPOUND_EXPR, void_type_node, call, after);
+  call = build2 (COMPOUND_EXPR, value ? TREE_TYPE (value) : void_type_node,
+		 before,
+		 value
+		 ? build2 (COMPOUND_EXPR, TREE_TYPE (value), call, value)
+		 : call);
+  return call;
+}
+#endif
+
 /* Some builtin functions are placeholders for other expressions.  This
    function should be called immediately after parsing the call expression
    before surrounding code has committed to the type of the expression.
@@ -8850,6 +8957,11 @@ resolve_overloaded_builtin (location_t loc, tree function,
       {
 	/* Handle these 4 together so that they can fall through to the next
 	   case if the call is transformed to an _N variant.  */
+#ifdef DARWIN_ATOMIC_PROMOTE_WIDTH
+	if (tree call = darwin_resolve_padded_atomic (loc, function, params,
+						      complain))
+	  return call;
+#endif
         switch (orig_code)
 	  {
 	  case BUILT_IN_ATOMIC_EXCHANGE:
