@@ -7670,7 +7670,9 @@ layout_class_type (tree t, tree *virtuals_p)
 	  if (clang_class_layout_p ())
 	    {
 	      DECL_BIT_FIELD (field) = bit_field;
-	      DECL_BIT_FIELD_TYPE (field) = bit_field_type;
+	      /* layout_decl did not record the type of the bit-field.  */
+	      DECL_BIT_FIELD_TYPE (field)
+		= bit_field ? TREE_TYPE (field) : bit_field_type;
 	    }
 	  if (was_unnamed_p)
 	    DECL_NAME (field) = NULL_TREE;
