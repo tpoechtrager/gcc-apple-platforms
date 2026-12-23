@@ -4868,29 +4868,45 @@ layout_empty_base_or_field (record_layout_info rli, tree binfo_or_decl,
       type = TREE_TYPE (decl);
     }
 
-  /* For Clang, the field ends a run of bit-fields, so the next member starts
-     at a byte boundary.  */
-  if (decl
-      && TREE_CODE (rli->t) != UNION_TYPE
-      && clang_class_layout_p ())
-    {
-      rli->bitpos = round_up_loc (input_location, rli->bitpos, BITS_PER_UNIT);
-      normalize_rli (rli);
-    }
-
-  /* On some platforms (ARM), even empty classes will not be
-     byte-aligned.  */
-  tree eoc = round_up_loc (input_location,
-			   rli_size_unit_so_far (rli),
-			   CLASSTYPE_ALIGN_UNIT (type));
-
   /* This routine should only be used for empty classes.  */
   gcc_assert (is_empty_class (type));
 
-  if (decl && DECL_USER_ALIGN (decl))
-    alignment = size_int (DECL_ALIGN_UNIT (decl));
-  else
-    alignment = size_int (CLASSTYPE_ALIGN_UNIT (type));
+  bool clang_layout_p = clang_class_layout_p ();
+  unsigned int align = CLASSTYPE_ALIGN (type);
+  if (clang_layout_p && decl)
+    {
+      if (DECL_PACKED (decl))
+	align = BITS_PER_UNIT;
+      if (DECL_USER_ALIGN (decl))
+	align = MAX (align, DECL_ALIGN (decl));
+      if (maximum_field_alignment != 0)
+	align = MIN (align, maximum_field_alignment);
+
+      /* The field ends a run of bit-fields, so the next member starts at a
+	 byte boundary.  */
+      if (TREE_CODE (rli->t) != UNION_TYPE)
+	{
+	  rli->bitpos = round_up_loc (input_location, rli->bitpos,
+				      BITS_PER_UNIT);
+	  normalize_rli (rli);
+	}
+    }
+  else if (decl && DECL_USER_ALIGN (decl))
+    align = DECL_ALIGN (decl);
+
+  /* #pragma pack applies to an empty base only if it cannot be placed at
+     offset zero.  */
+  unsigned int atend_align = align;
+  if (clang_layout_p && maximum_field_alignment != 0)
+    atend_align = MIN (align, maximum_field_alignment);
+
+  /* On some platforms (ARM), even empty classes will not be
+     byte-aligned.  */
+  tree eoc = round_up_loc (input_location, rli_size_unit_so_far (rli),
+			   (clang_layout_p ? atend_align / BITS_PER_UNIT
+			    : CLASSTYPE_ALIGN_UNIT (type)));
+
+  alignment = size_int (atend_align / BITS_PER_UNIT);
 
   /* This is an empty base class.  We first try to put it at offset
      zero.  */
@@ -4904,6 +4920,7 @@ layout_empty_base_or_field (record_layout_info rli, tree binfo_or_decl,
       /* That didn't work.  Now, we move forward from the next
 	 available spot in the class.  */
       atend = true;
+      align = atend_align;
       offset = eoc;
       while (1)
 	{
@@ -4919,7 +4936,18 @@ layout_empty_base_or_field (record_layout_info rli, tree binfo_or_decl,
 	}
     }
 
-  if (decl && DECL_USER_ALIGN (decl))
+  if (clang_layout_p)
+    {
+      /* Clang aligns the class even if the empty class has no explicit
+	 alignment.  */
+      rli->record_align = MAX (rli->record_align, align);
+      if (warn_packed)
+	rli->unpacked_align = MAX (rli->unpacked_align, align);
+      if (decl ? DECL_USER_ALIGN (decl) || TYPE_USER_ALIGN (type)
+	  : CLASSTYPE_USER_ALIGN (type))
+	TYPE_USER_ALIGN (rli->t) = 1;
+    }
+  else if (decl && DECL_USER_ALIGN (decl))
     {
       rli->record_align = MAX (rli->record_align, DECL_ALIGN (decl));
       if (warn_packed)
