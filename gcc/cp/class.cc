@@ -6538,6 +6538,18 @@ clang_non_cxx11_std_layout_p (tree t)
   return false;
 }
 
+/* Return true if T has the alignas specifier.  */
+
+static bool
+has_alignas_p (tree t)
+{
+  for (tree attr = TYPE_ATTRIBUTES (t); attr; attr = TREE_CHAIN (attr))
+    if (is_attribute_p ("aligned", get_attribute_name (attr))
+	&& get_attribute_namespace (attr) == internal_identifier)
+      return true;
+  return false;
+}
+
 /* Return true if a member function of T is not trivial, which makes T a
    non-POD by the rules of C++11.  This tests the flags, as the implicitly
    declared functions are not declared yet.  */
@@ -6556,6 +6568,8 @@ clang_nontrivial_p (tree t)
      which only matters if T has that function itself.  */
   bool has_move_ctor_p = CLASSTYPE_LAZY_MOVE_CTOR (t);
   bool has_move_assign_p = CLASSTYPE_LAZY_MOVE_ASSIGN (t);
+  bool trivial_move_assign_p = !TYPE_HAS_COMPLEX_MOVE_ASSIGN (t);
+  bool alignas_p = has_alignas_p (t);
   for (tree fn = TYPE_FIELDS (t); fn; fn = DECL_CHAIN (fn))
     if (TREE_CODE (fn) == FUNCTION_DECL && !DECL_ARTIFICIAL (fn))
       {
@@ -6573,10 +6587,29 @@ clang_nontrivial_p (tree t)
 	   by value is not trivial.  */
 	if (assign_p && DECL_DELETED_FN (fn) && copy_fn_p (fn) < 0)
 	  return true;
+
+	/* Clang checks the alignment of the alignas specifier before it knows
+	   whether the defaulted and deleted functions are trivial, and that
+	   check already decides whether T is a POD.  Such a function then
+	   counts as nontrivial, but a move assignment operator as
+	   trivial.  */
+	if (alignas_p
+	    && (DECL_DEFAULTED_IN_CLASS_P (fn) || DECL_DELETED_FN (fn)))
+	  {
+	    if (DECL_DESTRUCTOR_P (fn)
+		|| (DECL_CONSTRUCTOR_P (fn)
+		    && (default_ctor_p (fn)
+			|| copy_fn_p (fn)
+			|| move_fn_p (fn)))
+		|| (assign_p && copy_fn_p (fn)))
+	      return true;
+	    if (assign_p && move_fn_p (fn))
+	      trivial_move_assign_p = true;
+	  }
       }
 
   return ((has_move_ctor_p && TYPE_HAS_COMPLEX_MOVE_CTOR (t))
-	  || (has_move_assign_p && TYPE_HAS_COMPLEX_MOVE_ASSIGN (t)));
+	  || (has_move_assign_p && !trivial_move_assign_p));
 }
 
 /* Set CLASSTYPE_NON_LAYOUT_POD_P of T as Clang does.  Clang uses the rules of
