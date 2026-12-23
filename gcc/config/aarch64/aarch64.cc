@@ -7364,6 +7364,20 @@ aarch64_darwin_ilp32_variadic_result_p (const_tree type, const_tree fn)
 	  && stdarg_p (TREE_CODE (fn) == FUNCTION_DECL ? TREE_TYPE (fn) : fn));
 }
 
+/* Return true if TYPE is a vector of at most 32 bits for Darwin.  Clang passes
+   such an argument like a 32-bit integer: in a general register, or in a slot
+   of four bytes on the stack.  */
+
+static bool
+aarch64_darwin_small_vector_p (const_tree type)
+{
+  return (TARGET_MACHO
+	  && type
+	  && VECTOR_TYPE_P (type)
+	  && !aarch64_sve::builtin_type_p (type)
+	  && IN_RANGE (int_size_in_bytes (type), 1, 4));
+}
+
 /* Implement TARGET_FUNCTION_VALUE.
    Define how to find the value returned by a function.  */
 
@@ -7398,6 +7412,13 @@ aarch64_function_value (const_tree type, const_tree func,
 	  mode = int_mode_for_size (size * BITS_PER_UNIT, 0).require ();
 	}
     }
+
+  /* Clang returns a small vector of one element, or of floating-point
+     elements, in the low part of v0.  */
+  if (aarch64_darwin_small_vector_p (type)
+      && (known_eq (TYPE_VECTOR_SUBPARTS (type), 1U)
+	  || SCALAR_FLOAT_TYPE_P (TREE_TYPE (type))))
+    return gen_rtx_REG (mode, V0_REGNUM);
 
   int count;
   machine_mode ag_mode;
@@ -8049,6 +8070,12 @@ aarch64_layout_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
 #endif
   gcc_assert (!sve_p || !allocate_nvrn);
 
+  if (arg.named && aarch64_darwin_small_vector_p (type))
+    {
+      allocate_ncrn = true;
+      allocate_nvrn = false;
+    }
+
   unsigned int alignment
     = aarch64_function_arg_alignment (mode, type, &abi_break_gcc_9,
 				      &abi_break_gcc_13, &abi_break_gcc_14);
@@ -8239,6 +8266,18 @@ on_stack:
 	  pcum->darwinpcs_arg_boundary = alignment;
 	}
 
+      if (arg.named && aarch64_darwin_small_vector_p (type))
+	{
+	  alignment = PARM_BOUNDARY / 2;
+	  pcum->darwinpcs_stack_bytes = 4;
+	  pcum->darwinpcs_arg_boundary = alignment;
+	  if (TARGET_ILP32)
+	    {
+	      pcum->darwinpcs_arg_padding = alignment;
+	      return;
+	    }
+	}
+
       if (TARGET_ILP32)
 	{
 	  /* Clang coerces ordinary composites to integer chunks based
@@ -8291,6 +8330,8 @@ on_stack:
 
       gcc_checking_assert (arg.named == pcum->named_p);
       pcum->darwinpcs_arg_padding = BITS_PER_UNIT;
+      if (arg.named && aarch64_darwin_small_vector_p (type))
+	pcum->darwinpcs_arg_padding = PARM_BOUNDARY / 2;
       if (!pcum->named_p
 	  || aarch64_darwin_full_slot_p (type, is_ha, pcum->aapcs_vfp_rmode))
 	{
@@ -8677,6 +8718,9 @@ gcc_checking_assert (named_p == pcum->named_p);
   if (named_p && is_ha && !in_reg && type && AGGREGATE_TYPE_P (type))
     alignment = GET_MODE_ALIGNMENT (comp_mode);
 
+  if (named_p && !in_reg && aarch64_darwin_small_vector_p (type))
+    alignment = PARM_BOUNDARY / 2;
+
   if ((named_p && (!no_pack || size == 0)) || in_reg)
     ; /* Leave the alignment as natural.  */
   else
@@ -8726,6 +8770,9 @@ gcc_checking_assert (named_p == pcum->named_p);
   unsigned boundary = BITS_PER_UNIT;
   if (no_pack && pcum->aapcs_reg == NULL_RTX)
     boundary = PARM_BOUNDARY;
+  else if (named_p && pcum->aapcs_reg == NULL_RTX
+	   && aarch64_darwin_small_vector_p (type))
+    boundary = PARM_BOUNDARY / 2;
   else if (named_p)
     /* Named args are naturally aligned, but with no rounding.  */
     ;
