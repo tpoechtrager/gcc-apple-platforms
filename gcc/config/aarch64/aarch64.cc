@@ -34716,6 +34716,13 @@ aarch64_cxx_guard_type (void)
 #undef TARGET_CXX_GUARD_MASK_BIT
 #define TARGET_CXX_GUARD_MASK_BIT hook_bool_void_true
 
+#if TARGET_MACHO
+/* Clang's AppleARM64 and watchOS ABIs do not take an inline function for
+   the key function of a class.  */
+#undef TARGET_CXX_KEY_METHOD_MAY_BE_INLINE
+#define TARGET_CXX_KEY_METHOD_MAY_BE_INLINE hook_bool_void_false
+#endif
+
 #undef TARGET_C_MODE_FOR_SUFFIX
 #define TARGET_C_MODE_FOR_SUFFIX aarch64_c_mode_for_suffix
 
