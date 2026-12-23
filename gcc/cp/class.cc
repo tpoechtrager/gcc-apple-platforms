@@ -3649,6 +3649,8 @@ add_implicitly_declared_members (tree t, tree* access_decls,
     {
       TYPE_HAS_COPY_CTOR (t) = 1;
       TYPE_HAS_CONST_COPY_CTOR (t) = !cant_have_const_cctor;
+      if (cant_have_const_cctor && clang_abi_compat_p (14))
+	TYPE_HAS_COMPLEX_COPY_CTOR (t) = 1;
       CLASSTYPE_LAZY_COPY_CTOR (t) = 1;
       if (move_ok)
 	CLASSTYPE_LAZY_MOVE_CTOR (t) = 1;
@@ -3662,6 +3664,8 @@ add_implicitly_declared_members (tree t, tree* access_decls,
     {
       TYPE_HAS_COPY_ASSIGN (t) = 1;
       TYPE_HAS_CONST_COPY_ASSIGN (t) = !cant_have_const_assignment;
+      if (cant_have_const_assignment && clang_abi_compat_p (14))
+	TYPE_HAS_COMPLEX_COPY_ASSIGN (t) = 1;
       CLASSTYPE_LAZY_COPY_ASSIGN (t) = 1;
       if (move_ok && !LAMBDA_TYPE_P (t))
 	CLASSTYPE_LAZY_MOVE_ASSIGN (t) = 1;
@@ -5206,6 +5210,26 @@ build_base_fields (record_layout_info rli,
     }
 }
 
+/* Return true if FN is a defaulted or deleted copy constructor or copy
+   assignment operator that Clang 14 and older take as not trivial: its
+   parameter is not exactly a reference to const.  */
+
+static bool
+clang14_nontrivial_copy_p (tree fn)
+{
+  if (!clang_abi_compat_p (14)
+      || TREE_CODE (fn) == TEMPLATE_DECL
+      || !copy_fn_p (fn))
+    return false;
+
+  tree args = FUNCTION_FIRST_USER_PARMTYPE (fn);
+  if (DECL_XOBJ_MEMBER_FUNCTION_P (fn))
+    args = TREE_CHAIN (TYPE_ARG_TYPES (TREE_TYPE (fn)));
+  tree parm = TREE_VALUE (args);
+  return !(TYPE_REF_P (parm)
+	   && cp_type_quals (TREE_TYPE (parm)) == TYPE_QUAL_CONST);
+}
+
 /* Go through the TYPE_FIELDS of T issuing any appropriate
    diagnostics, figuring out which methods override which other
    methods, and so forth.  */
@@ -5278,7 +5302,11 @@ check_methods (tree t)
   for (tree fn : ovl_range (CLASSTYPE_CONSTRUCTORS (t)))
     {
       if (!user_provided_p (fn))
-	/* Might be trivial.  */;
+	{
+	  /* Might be trivial.  */
+	  if (clang14_nontrivial_copy_p (fn))
+	    TYPE_HAS_COMPLEX_COPY_CTOR (t) = true;
+	}
       else if (TREE_CODE (fn) == TEMPLATE_DECL)
 	/* Templates are never special members.  */;
       else if (copy_fn_p (fn)
@@ -5292,7 +5320,11 @@ check_methods (tree t)
   for (tree fn : ovl_range (get_class_binding_direct (t, assign_op_identifier)))
     {
       if (!user_provided_p (fn))
-	/* Might be trivial.  */;
+	{
+	  /* Might be trivial.  */
+	  if (clang14_nontrivial_copy_p (fn))
+	    TYPE_HAS_COMPLEX_COPY_ASSIGN (t) = true;
+	}
       else if (TREE_CODE (fn) == TEMPLATE_DECL)
 	/* Templates are never special members.  */;
       else if (copy_fn_p (fn)
