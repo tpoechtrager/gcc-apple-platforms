@@ -25799,8 +25799,8 @@ passed in registers as if it had none, and a copy constructor or copy
 assignment operator whose parameter is not a reference to @code{const} is not
 trivial.  The @code{packed} attribute applies to base classes too, and a class
 whose only members are unnamed bit-fields is empty.  The names of constrained
-templates and of templates with @code{auto} parameters are mangled as in
-Clang 4.
+templates, of templates with @code{auto} parameters, of @code{__alignof__} and
+of some other expressions are mangled as in Clang 4.
 
 Some differences between Clang 4 and current Clang are not followed, among
 them that @code{alignof} returns the preferred alignment.

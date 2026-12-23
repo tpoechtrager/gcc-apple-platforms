@@ -1351,7 +1351,14 @@ write_prefix (const tree node)
       return;
     }
 
-  if (find_substitution (node))
+  /* Clang 14 and older do not substitute a dependent name that is a
+     prefix.  */
+  bool unsubstitutable_p
+    = (clang_abi_compat_p (14)
+       && TREE_CODE (node) == TYPENAME_TYPE
+       && TREE_CODE (TYPENAME_TYPE_FULLNAME (node)) != TEMPLATE_ID_EXPR);
+
+  if (!unsubstitutable_p && find_substitution (node))
     return;
 
   tree template_info = NULL_TREE;
@@ -1424,7 +1431,8 @@ write_prefix (const tree node)
 	}
     }
 
-  add_substitution (node);
+  if (!unsubstitutable_p)
+    add_substitution (node);
 }
 
 /* <template-prefix> ::= <prefix> <template component>
@@ -3727,7 +3735,7 @@ write_expression (tree expr)
     {
       if (!ALIGNOF_EXPR_STD_P (expr))
 	{
-	  if (abi_check (16))
+	  if (!clang_abi_compat_p (11) && abi_check (16))
 	    {
 	      /* We used to mangle __alignof__ like alignof.  */
 	      write_string ("u11__alignof__");
@@ -4752,6 +4760,25 @@ write_address_template_arg (tree value, tree type, bool top_level)
 	  past_end = true;
       }
 
+  /* Clang 11 and older mangle an array that decays to a pointer to its first
+     element like the array itself.  */
+  if (clang_abi_compat_p (11)
+      && top_level
+      && !is_ref
+      && offset == 0
+      && !past_end
+      && TREE_CODE (TREE_TYPE (base)) == ARRAY_TYPE
+      && same_type_ignoring_top_level_qualifiers_p (pointee,
+						    TREE_TYPE (TREE_TYPE (base)))
+      && (path.is_empty ()
+	  || (path.length () == 1 && TREE_CODE (object) == ARRAY_REF)))
+    {
+      write_string ("Xad");
+      write_expression (base);
+      write_char ('E');
+      return true;
+    }
+
   /* An array that decays designates its first element.  */
   tree object_type = TREE_TYPE (object);
   if (!VOID_TYPE_P (pointee))
@@ -4768,7 +4795,9 @@ write_address_template_arg (tree value, tree type, bool top_level)
       && !same_type_ignoring_top_level_qualifiers_p (object_type, pointee))
     subobject = true;
 
+  /* Clang 11 and older do not write the conversion of a whole variable.  */
   bool cast = (G.exact_nttp_type && top_level && !is_ref
+	       && (subobject || !clang_abi_compat_p (11))
 	       && (subobject
 		   ? VOID_TYPE_P (pointee)
 		   : !same_type_p (pointee, object_type)));
