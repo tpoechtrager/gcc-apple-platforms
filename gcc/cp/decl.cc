@@ -13921,6 +13921,15 @@ maybe_diagnose_non_c_class_typedef_for_linkage (tree type, tree orig, tree t)
 	/* FALLTHRU */
       case FUNCTION_DECL:
       case TEMPLATE_DECL:
+	/* With Clang's class layout, type_has_nontrivial_copy_init declares
+	   implicit constructors, and with them implicit destructors of
+	   members, before the class has its name.  The user did not declare
+	   those.  */
+	if (TREE_CODE (field) == FUNCTION_DECL
+	    && DECL_ARTIFICIAL (field)
+	    && DECL_DEFAULTED_FN (field)
+	    && clang_class_layout_p ())
+	  continue;
 	{
 	  auto_diagnostic_group d;
 	  if (diagnose_non_c_class_typedef_for_linkage (type, orig))
