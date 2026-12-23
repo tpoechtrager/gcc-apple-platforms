@@ -4952,6 +4952,15 @@ or 3-byte structure is returned at the most significant end of a
 @code{SImode} rtx.
 @end deftypefn
 
+@deftypefn {Target Hook} machine_mode TARGET_RETURN_WIDENED_VECTOR_MODE (const_tree @var{type})
+Return the integer mode of the register or registers that hold a return
+value of the vector type @var{type} if each of its elements is returned in a
+wider lane, and @code{VOIDmode} otherwise.  The size of the mode is a
+multiple of the number of elements, element @var{i} is at the start of lane
+@var{i}, and the bits above an element are undefined.
+@code{TARGET_FUNCTION_VALUE} should give a register of that mode.
+@end deftypefn
+
 @node Aggregate Return
 @subsection How Large Values Are Returned
 @cindex aggregates as return values

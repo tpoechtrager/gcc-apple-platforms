@@ -755,4 +755,9 @@ extern void used_types_insert (tree);
 
 extern bool currently_expanding_function_start;
 
+/* Spread the elements of VALUE of the vector TYPE over the lanes of the
+   integer mode WIDE_MODE, or gather them again.  */
+extern rtx convert_widened_vector_return (rtx value, const_tree type,
+					  machine_mode wide_mode, bool widen);
+
 #endif  /* GCC_FUNCTION_H */

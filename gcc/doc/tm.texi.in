@@ -3587,6 +3587,8 @@ saving and restoring an arbitrary return value.
 
 @hook TARGET_RETURN_IN_MSB
 
+@hook TARGET_RETURN_WIDENED_VECTOR_MODE
+
 @node Aggregate Return
 @subsection How Large Values Are Returned
 @cindex aggregates as return values

@@ -7378,6 +7378,21 @@ aarch64_darwin_small_vector_p (const_tree type)
 	  && IN_RANGE (int_size_in_bytes (type), 1, 4));
 }
 
+/* Implement TARGET_RETURN_WIDENED_VECTOR_MODE.  Clang for Darwin returns a
+   vector of integers of less than 8 bytes like a vector of 8 bytes.  */
+
+static machine_mode
+aarch64_return_widened_vector_mode (const_tree type)
+{
+  if (TARGET_MACHO
+      && VECTOR_TYPE_P (type)
+      && INTEGRAL_TYPE_P (TREE_TYPE (type))
+      && known_gt (TYPE_VECTOR_SUBPARTS (type), 1U)
+      && IN_RANGE (int_size_in_bytes (type), 2, 4))
+    return DImode;
+  return VOIDmode;
+}
+
 /* Implement TARGET_FUNCTION_VALUE.
    Define how to find the value returned by a function.  */
 
@@ -7412,6 +7427,11 @@ aarch64_function_value (const_tree type, const_tree func,
 	  mode = int_mode_for_size (size * BITS_PER_UNIT, 0).require ();
 	}
     }
+
+  /* Clang returns each element of other vectors of less than 8 bytes in a
+     wider lane of d0.  */
+  if (type && aarch64_return_widened_vector_mode (type) != VOIDmode)
+    return gen_rtx_REG (aarch64_return_widened_vector_mode (type), V0_REGNUM);
 
   /* Clang returns a small vector of one element, or of floating-point
      elements, in the low part of v0.  */
@@ -34820,6 +34840,9 @@ aarch64_cxx_guard_type (void)
 
 #undef TARGET_FUNCTION_OK_FOR_SIBCALL
 #define TARGET_FUNCTION_OK_FOR_SIBCALL aarch64_function_ok_for_sibcall
+
+#undef TARGET_RETURN_WIDENED_VECTOR_MODE
+#define TARGET_RETURN_WIDENED_VECTOR_MODE aarch64_return_widened_vector_mode
 
 #undef TARGET_FUNCTION_VALUE
 #define TARGET_FUNCTION_VALUE aarch64_function_value

@@ -5087,6 +5087,56 @@ init_dummy_function_start (void)
   prepare_function_start ();
 }
 
+/* Return true if the elements of a return value of the vector TYPE are in
+   wider lanes.  */
+
+static bool
+widened_vector_return_p (const_tree type)
+{
+  return targetm.calls.return_widened_vector_mode (type) != VOIDmode;
+}
+
+/* Spread the elements of VALUE, a return value of the vector TYPE, over the
+   lanes of the integer mode WIDE_MODE if WIDEN, or gather them from the lanes
+   into a value of the mode of TYPE.  See TARGET_RETURN_WIDENED_VECTOR_MODE.  */
+
+rtx
+convert_widened_vector_return (rtx value, const_tree type,
+			       machine_mode wide_mode, bool widen)
+{
+  unsigned int nunits = TYPE_VECTOR_SUBPARTS (type).to_constant ();
+  unsigned int bits = TYPE_PRECISION (TREE_TYPE (type));
+  unsigned int lane_bits
+    = GET_MODE_BITSIZE (wide_mode).to_constant () / nunits;
+  scalar_int_mode elt_mode = int_mode_for_size (bits, 0).require ();
+  scalar_int_mode lane_mode = int_mode_for_size (lane_bits, 0).require ();
+  machine_mode narrow_mode = int_mode_for_size (nunits * bits, 0).require ();
+  machine_mode src_mode = widen ? narrow_mode : wide_mode;
+  machine_mode dst_mode = widen ? wide_mode : narrow_mode;
+
+  rtx src = force_reg (GET_MODE (value), value);
+  if (GET_MODE (src) != src_mode)
+    src = force_reg (src_mode, gen_lowpart (src_mode, src));
+  rtx dst = gen_reg_rtx (dst_mode);
+  emit_move_insn (dst, CONST0_RTX (dst_mode));
+
+  for (unsigned int i = 0; i < nunits; i++)
+    {
+      rtx elt = extract_bit_field (src, bits, i * (widen ? bits : lane_bits),
+				   1, NULL_RTX, elt_mode, elt_mode, false,
+				   NULL);
+      if (widen)
+	elt = convert_to_mode (lane_mode, elt, 1);
+      store_bit_field (dst, widen ? lane_bits : bits,
+		       i * (widen ? lane_bits : bits), 0, 0,
+		       widen ? lane_mode : elt_mode, elt, false, false);
+    }
+
+  if (!widen && TYPE_MODE (type) != narrow_mode)
+    dst = gen_lowpart (TYPE_MODE (type), dst);
+  return dst;
+}
+
 /* Generate RTL for the start of the function SUBR (a FUNCTION_DECL tree node)
    and initialize static variables for generating RTL for the statements
    of the function.  */
@@ -5250,10 +5300,12 @@ expand_function_start (tree subr)
       if (promoted_mode != BLKmode)
 	set_parm_rtl (res, gen_reg_rtx (promoted_mode));
       else if (TYPE_MODE (return_type) != BLKmode
-	       && targetm.calls.return_in_msb (return_type))
-	/* expand_function_end will insert the appropriate padding in
-	   this case.  Use the return value's natural (unpadded) mode
-	   within the function proper.  */
+	       && (targetm.calls.return_in_msb (return_type)
+		   || (VECTOR_TYPE_P (return_type)
+		       && widened_vector_return_p (return_type))))
+	/* expand_function_end will insert the appropriate padding, or
+	   widen the elements, in this case.  Use the return value's natural
+	   (unpadded) mode within the function proper.  */
 	set_parm_rtl (res, gen_reg_rtx (TYPE_MODE (return_type)));
       else
 	{
@@ -5578,6 +5630,13 @@ expand_function_end (void)
 			      decl_rtl);
 	      shift_return_value (GET_MODE (decl_rtl), true, real_decl_rtl);
 	    }
+	  else if (REG_P (real_decl_rtl)
+		   && VECTOR_TYPE_P (TREE_TYPE (decl_result))
+		   && widened_vector_return_p (TREE_TYPE (decl_result)))
+	    emit_move_insn (real_decl_rtl,
+			    convert_widened_vector_return
+			      (decl_rtl, TREE_TYPE (decl_result),
+			       GET_MODE (real_decl_rtl), true));
 	  else if (GET_CODE (real_decl_rtl) == PARALLEL)
 	    {
 	      /* If expand_function_start has created a PARALLEL for decl_rtl,

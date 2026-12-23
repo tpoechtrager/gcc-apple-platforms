@@ -174,6 +174,7 @@ static machine_mode arm_promote_function_mode (const_tree,
 						    const_tree, int);
 static bool arm_return_in_memory (const_tree, const_tree);
 static rtx arm_function_value (const_tree, const_tree, bool);
+static machine_mode arm_return_widened_vector_mode (const_tree);
 static rtx arm_libcall_value_1 (machine_mode);
 static rtx arm_libcall_value (machine_mode, const_rtx);
 static bool arm_function_value_regno_p (const unsigned int);
@@ -536,6 +537,11 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 
 #undef  TARGET_FUNCTION_OK_FOR_SIBCALL
 #define TARGET_FUNCTION_OK_FOR_SIBCALL arm_function_ok_for_sibcall
+
+#if TARGET_MACHO
+#undef  TARGET_RETURN_WIDENED_VECTOR_MODE
+#define TARGET_RETURN_WIDENED_VECTOR_MODE arm_return_widened_vector_mode
+#endif
 
 #undef  TARGET_FUNCTION_VALUE
 #define TARGET_FUNCTION_VALUE arm_function_value
@@ -6040,6 +6046,28 @@ arm_canonicalize_comparison (int *code, rtx *op0, rtx *op1,
 }
 
 
+/* Implement TARGET_RETURN_WIDENED_VECTOR_MODE.  Clang for Darwin returns a
+   vector of integers of less than 8 bytes like a vector of 8 bytes, or
+   without NEON with one element in each register.  */
+
+static machine_mode
+arm_return_widened_vector_mode (const_tree type ATTRIBUTE_UNUSED)
+{
+#if TARGET_MACHO
+  if (VECTOR_TYPE_P (type)
+      && INTEGRAL_TYPE_P (TREE_TYPE (type))
+      && known_gt (TYPE_VECTOR_SUBPARTS (type), 1U)
+      && IN_RANGE (int_size_in_bytes (type), 2, 4))
+    {
+      unsigned int nunits = TYPE_VECTOR_SUBPARTS (type).to_constant ();
+      if (TARGET_NEON)
+	return DImode;
+      return int_mode_for_size (nunits * BITS_PER_WORD, 0).require ();
+    }
+#endif
+  return VOIDmode;
+}
+
 /* Define how to find the value returned by a function.  */
 
 static rtx
@@ -6059,6 +6087,14 @@ arm_function_value(const_tree type, const_tree func,
       && known_eq (TYPE_VECTOR_SUBPARTS (type), 1U)
       && TYPE_MODE (TREE_TYPE (type)) == SFmode)
     return gen_rtx_REG (mode, FIRST_VFP_REGNUM);
+
+  /* Clang returns the elements of a small vector in wider lanes, which are
+     in r0 to r3, or in d0 for armv7k.  */
+  if (VECTOR_TYPE_P (type)
+      && arm_return_widened_vector_mode (type) != VOIDmode)
+    return gen_rtx_REG (arm_return_widened_vector_mode (type),
+			(TARGET_AAPCS16 && TARGET_HARD_FLOAT
+			 ? FIRST_VFP_REGNUM : R0_REGNUM));
 
   if (TARGET_AAPCS_PCS)
     return aapcs_allocate_return_reg (mode, type, func);

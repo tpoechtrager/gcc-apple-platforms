@@ -5028,6 +5028,17 @@ or 3-byte structure is returned at the most significant end of a\n\
  bool, (const_tree type),
  hook_bool_const_tree_false)
 
+DEFHOOK
+(return_widened_vector_mode,
+ "Return the integer mode of the register or registers that hold a return\n\
+value of the vector type @var{type} if each of its elements is returned in a\n\
+wider lane, and @code{VOIDmode} otherwise.  The size of the mode is a\n\
+multiple of the number of elements, element @var{i} is at the start of lane\n\
+@var{i}, and the bits above an element are undefined.\n\
+@code{TARGET_FUNCTION_VALUE} should give a register of that mode.",
+ machine_mode, (const_tree type),
+ default_return_widened_vector_mode)
+
 /* Return true if a parameter must be passed by reference.  TYPE may
    be null if this is a libcall.  CA may be null if this query is
    from __builtin_va_arg.  */

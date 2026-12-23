@@ -43,6 +43,7 @@ extern machine_mode default_cc_modes_compatible (machine_mode,
 						      machine_mode);
 
 extern bool default_return_in_memory (const_tree, const_tree);
+extern machine_mode default_return_widened_vector_mode (const_tree);
 
 extern rtx default_expand_builtin_saveregs (void);
 extern void default_setup_incoming_varargs (cumulative_args_t,

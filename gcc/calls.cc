@@ -3824,6 +3824,19 @@ expand_call (tree exp, rtx target, int ignore)
 	  valreg = gen_rtx_REG (TYPE_MODE (rettype), REGNO (valreg));
 	}
 
+      /* Gather the elements of a vector that is returned in wider lanes.  */
+      if (!structure_value_addr
+	  && !pcc_struct_value
+	  && TYPE_MODE (rettype) != VOIDmode
+	  && VECTOR_TYPE_P (rettype)
+	  && REG_P (valreg)
+	  && targetm.calls.return_widened_vector_mode (rettype) != VOIDmode)
+	{
+	  valreg = convert_widened_vector_return (valreg, rettype,
+						  GET_MODE (valreg), false);
+	  sibcall_failure = true;
+	}
+
       /* If the return register exists, for malloc like
 	 function calls, mark the return register with the
 	 alignment and noalias reg note.  */

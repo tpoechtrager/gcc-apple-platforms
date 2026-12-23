@@ -162,6 +162,14 @@ default_promote_function_mode_always_promote (const_tree type,
   return promote_mode (type, mode, punsignedp);
 }
 
+/* The default implementation of TARGET_RETURN_WIDENED_VECTOR_MODE.  */
+
+machine_mode
+default_return_widened_vector_mode (const_tree)
+{
+  return VOIDmode;
+}
+
 /* Sign-extend signed 8/16-bit integer arguments to 32 bits and
    zero-extend unsigned 8/16-bit integer arguments to 32 bits.  */
 
