@@ -1059,6 +1059,22 @@ mangle_as_member_p (tree decl)
   return !clang_abi_compat_p (17) && member_like_constrained_friend_p (decl);
 }
 
+/* Return the variable or data member whose initializer contains the closure
+   type TYPE, if Clang 12 and older write it as a part of the name of TYPE
+   instead of its scope, or NULL_TREE.  */
+
+static tree
+clang_12_lambda_variable (const_tree type)
+{
+  tree extra = LAMBDA_TYPE_EXTRA_SCOPE (type);
+  if (extra
+      && clang_abi_compat_p (12)
+      && (VAR_P (extra) || TREE_CODE (extra) == FIELD_DECL)
+      && DECL_NAME (extra))
+    return extra;
+  return NULL_TREE;
+}
+
 /* Lambdas can have a bit more context for mangling, specifically VAR_DECL
    or PARM_DECL context, which doesn't belong in DECL_CONTEXT.  */
 
@@ -1078,7 +1094,7 @@ decl_mangling_context (tree decl)
       && LAMBDA_TYPE_P (TREE_TYPE (decl)))
     {
       tree extra = LAMBDA_TYPE_EXTRA_SCOPE (TREE_TYPE (decl));
-      if (extra)
+      if (extra && !clang_12_lambda_variable (TREE_TYPE (decl)))
 	return extra;
       tcontext = CP_DECL_CONTEXT (decl);
       if (LAMBDA_TYPE_P (tcontext))
@@ -2071,6 +2087,16 @@ write_closure_type_name (const tree type)
   tree parms = TYPE_ARG_TYPES (TREE_TYPE (fn));
 
   MANGLE_TRACE_TREE ("closure-type-name", type);
+
+  /* The <data-member-prefix> of Clang 12 and older is not a substitution
+     candidate, but its template arguments can be.  */
+  if (tree var = clang_12_lambda_variable (type))
+    {
+      write_source_name (DECL_NAME (var));
+      if (tree info = maybe_template_info (var))
+	write_template_args (TI_ARGS (info), NULL_TREE, TI_TEMPLATE (info));
+      write_char ('M');
+    }
 
   write_string ("Ul");
 
