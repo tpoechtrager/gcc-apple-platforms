@@ -36730,7 +36730,10 @@ arm_bitint_type_info (int n, struct bitint_info *info)
   else
     info->abi_limb_mode = info->limb_mode;
   info->big_endian = TARGET_BIG_END;
-  info->extended = bitint_ext_full;
+  /* Clang for Darwin extends a _BitInt of up to 32 bits to a register, but
+     does not define the bits above it in memory, nor above a wider one.  */
+  info->extended = TARGET_MACHO ? bitint_ext_undef : bitint_ext_full;
+  info->extended_in_registers = TARGET_MACHO && n <= 32;
   return true;
 }
 
