@@ -108,7 +108,12 @@ struct flex2_struct
 void
 check_struct_passing7 (struct flex1_struct is ATTRIBUTE_UNUSED)
 {
+#ifdef __APPLE__
+  /* Darwin follows Clang, which passes it on the stack.  */
+  assert ((unsigned long)&is.i == rsp+8);
+#else
   check_int_arguments;
+#endif
 }
 
 void

@@ -8,5 +8,5 @@ struct M1 : pr106381 {
 };
 
 struct M2 : pr120012 {
-  unsigned char y;  // { dg-warning "offset" "" { target c++20 } }
+  unsigned char y;  // { dg-warning "offset" "" { target { c++20 && { ! *-*-darwin* } } } }
 };
