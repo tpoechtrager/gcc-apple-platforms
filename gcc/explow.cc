@@ -872,10 +872,11 @@ promote_function_mode (cumulative_args_t args_so_far,
 
       struct bitint_info info;
       bool ok;
+      info.extended_in_registers = false;
       ok = targetm.c.bitint_type_info (TYPE_PRECISION (type), &info);
       gcc_assert (ok);
 
-      if (!info.extended)
+      if (!info.extended && !info.extended_in_registers)
 	return mode;
     }
   switch (TREE_CODE (type))
@@ -937,10 +938,11 @@ promote_mode (const_tree type ATTRIBUTE_UNUSED, machine_mode mode,
 
       struct bitint_info info;
       bool ok;
+      info.extended_in_registers = false;
       ok = targetm.c.bitint_type_info (TYPE_PRECISION (type), &info);
       gcc_assert (ok);
 
-      if (!info.extended)
+      if (!info.extended && !info.extended_in_registers)
 	return mode;
     }
   switch (code)

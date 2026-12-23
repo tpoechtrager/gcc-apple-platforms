@@ -387,6 +387,7 @@ process_assignment (gassign *stmt,
 		return FAIL;
 	      struct bitint_info info;
 	      unsigned dest_prec = TYPE_PRECISION (TREE_TYPE (dest));
+	      info.extended_in_registers = false;
 	      bool ok = targetm.c.bitint_type_info (dest_prec, &info);
 	      gcc_assert (ok);
 	      if (TYPE_PRECISION (TREE_TYPE (dest))
@@ -394,8 +395,9 @@ process_assignment (gassign *stmt,
 		{
 		  /* Narrowing conversion or possibly same precision
 		     different sign.  This is fine on bitint_ext_undef
-		     targets only.  */
-		  if (info.extended != bitint_ext_undef)
+		     targets only, unless they extend return values.  */
+		  if (info.extended != bitint_ext_undef
+		      || info.extended_in_registers)
 		    return FAIL;
 		}
 	      /* Widening conversion.  This is fine on bitint_ext_full
