@@ -24151,12 +24151,19 @@ x86_field_alignment (tree type, int computed)
   if (TARGET_IAMCU)
     return iamcu_alignment (type, computed);
   type = strip_array_types (type);
+  /* Clang never lowers the alignment of a structure or union.  */
+  if (TARGET_MACHO && RECORD_OR_UNION_TYPE_P (type))
+    return computed;
   mode = TYPE_MODE (type);
   if (mode == DFmode || mode == DCmode
       || GET_MODE_CLASS (mode) == MODE_INT
       || GET_MODE_CLASS (mode) == MODE_COMPLEX_INT)
     {
-      if (TYPE_ATOMIC (type) && computed > 32)
+      /* Clang for Darwin does not raise the alignment of the _Atomic types
+	 that are wider than its atomic operations.  */
+      if (TYPE_ATOMIC (type) && computed > 32
+	  && !(TARGET_MACHO && TREE_CODE (type) == COMPLEX_TYPE
+	       && TYPE_PRECISION (TREE_TYPE (type)) > 32))
 	{
 	  static bool warned;
 
