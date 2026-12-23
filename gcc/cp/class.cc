@@ -4183,6 +4183,12 @@ check_field_decls (tree t, tree *access_decls,
 	/* We don't treat zero-width bitfields as making a class
 	   non-empty.  */
 	;
+      else if (DECL_C_BIT_FIELD (field)
+	       && DECL_UNNAMED_BIT_FIELD (field)
+	       && clang_class_layout_p ()
+	       && clang_abi_compat_p (6))
+	/* Nor any other unnamed bit-field for Clang 6 and older.  */
+	;
       else if (field_poverlapping_p (field)
 	       && is_empty_class (TREE_TYPE (field)))
 	/* Empty data members also don't make a class non-empty.  */
