@@ -926,6 +926,10 @@ static const attribute_spec aarch64_gnu_attributes[] =
 {
   /* { name, min_len, max_len, decl_req, type_req, fn_type_req,
        affects_type_identity, handler, exclude } */
+#if TARGET_MACHO
+  { "ms_struct", 0, 0, false, true, false, false,
+    darwin_handle_ms_struct_attribute, NULL },
+#endif
   { "aarch64_vector_pcs", 0, 0, false, true,  true,  true,
 			  handle_aarch64_vector_pcs_attribute,
 			  aarch64_pcs_exclusions },
@@ -37207,6 +37211,11 @@ aarch64_libgcc_floating_mode_supported_p
 
 #undef TARGET_DOCUMENTATION_NAME
 #define TARGET_DOCUMENTATION_NAME "AArch64"
+
+#if TARGET_MACHO
+#undef TARGET_MS_BITFIELD_LAYOUT_P
+#define TARGET_MS_BITFIELD_LAYOUT_P darwin_ms_bitfield_layout_p
+#endif
 
 struct gcc_target targetm = TARGET_INITIALIZER;
 
