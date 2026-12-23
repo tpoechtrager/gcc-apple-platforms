@@ -4868,6 +4868,16 @@ layout_empty_base_or_field (record_layout_info rli, tree binfo_or_decl,
       type = TREE_TYPE (decl);
     }
 
+  /* For Clang, the field ends a run of bit-fields, so the next member starts
+     at a byte boundary.  */
+  if (decl
+      && TREE_CODE (rli->t) != UNION_TYPE
+      && clang_class_layout_p ())
+    {
+      rli->bitpos = round_up_loc (input_location, rli->bitpos, BITS_PER_UNIT);
+      normalize_rli (rli);
+    }
+
   /* On some platforms (ARM), even empty classes will not be
      byte-aligned.  */
   tree eoc = round_up_loc (input_location,
