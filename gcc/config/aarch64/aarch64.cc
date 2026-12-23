@@ -28732,11 +28732,12 @@ aarch64_darwin_mangle_keep_type_attributes (const_tree type)
 	  != NULL_TREE);
 }
 
-/* darwinpcs D.17a, D.17b.  */
+/* darwinpcs D.17a, D.17b.  The cookie holds two size_t, which is 8 bytes on
+   arm64_32.  */
 static tree
 aarch64_darwin_cxx_get_cookie_size (tree type)
 {
-  return size_int (MAX (2 * UNITS_PER_WORD, TYPE_ALIGN_UNIT (type)));
+  return size_int (MAX (2 * POINTER_BYTES, TYPE_ALIGN_UNIT (type)));
 }
 #endif
 
@@ -36510,6 +36511,11 @@ aarch64_run_selftests (void)
 #undef TARGET_CXX_CDTOR_RETURNS_THIS
 #define TARGET_CXX_CDTOR_RETURNS_THIS hook_bool_void_true
 
+/* Clang uses the POD rules of C++11 for the class layout on every Apple arm64
+   target, including arm64_32.  */
+#undef TARGET_CXX_LAYOUT_POD_IS_CXX11
+#define TARGET_CXX_LAYOUT_POD_IS_CXX11 hook_bool_void_true
+
 /* darwinpcs D.17a, D.17b.  */
 #undef TARGET_CXX_GET_COOKIE_SIZE
 #define TARGET_CXX_GET_COOKIE_SIZE aarch64_darwin_cxx_get_cookie_size
@@ -36602,10 +36608,33 @@ aarch64_run_selftests (void)
 #undef TARGET_MEMBER_TYPE_FORCES_BLK
 #define TARGET_MEMBER_TYPE_FORCES_BLK aarch64_member_type_forces_blk
 
+/* Implement TARGET_CXX_GUARD_TYPE.  Apple's arm64_32 uses the 32-bit
+   guard variable of 32-bit ARM, as Clang does.  */
+
+#if TARGET_MACHO
+static tree
+aarch64_cxx_guard_type (void)
+{
+  if (TARGET_ILP32)
+    return integer_type_node;
+  return default_cxx_guard_type ();
+}
+
+#undef TARGET_CXX_GUARD_TYPE
+#define TARGET_CXX_GUARD_TYPE aarch64_cxx_guard_type
+#endif
+
 /* Only the least significant bit is used for initialization guard
    variables.  */
 #undef TARGET_CXX_GUARD_MASK_BIT
 #define TARGET_CXX_GUARD_MASK_BIT hook_bool_void_true
+
+#if TARGET_MACHO
+/* Clang's AppleARM64 and watchOS ABIs do not take an inline function for
+   the key function of a class.  */
+#undef TARGET_CXX_KEY_METHOD_MAY_BE_INLINE
+#define TARGET_CXX_KEY_METHOD_MAY_BE_INLINE hook_bool_void_false
+#endif
 
 #undef TARGET_C_MODE_FOR_SUFFIX
 #define TARGET_C_MODE_FOR_SUFFIX aarch64_c_mode_for_suffix
