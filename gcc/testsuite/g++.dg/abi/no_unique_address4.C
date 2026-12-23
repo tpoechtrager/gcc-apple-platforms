@@ -22,4 +22,11 @@ struct C2: B2 {
 };
 
 #define SA(X) static_assert((X),#X)
+// Darwin follows Clang: C1 puts d into the tail padding of B1, except with
+// the C++11 POD rule of arm64 and armv7k.
+#if (defined (__APPLE__) && !defined (__aarch64__) \
+     && !defined (__ARM_ARCH_7K__))
+SA(sizeof(C1) < sizeof(C2));
+#else
 SA(sizeof(C1) == sizeof(C2));
+#endif
