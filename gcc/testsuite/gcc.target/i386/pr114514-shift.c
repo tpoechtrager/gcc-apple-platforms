@@ -1,6 +1,9 @@
 /* { dg-do compile  } */
 /* { dg-options "-mavx512vl -mavx512bw -O2" } */
-/* { dg-final { scan-assembler-times "vpxor" 4 } } */
+/* Darwin follows Clang and returns v8qi in memory on ia32, so that one vpxor
+   less is needed.  */
+/* { dg-final { scan-assembler-times "vpxor" 4 { target { ! { ia32 && *-*-darwin* } } } } } */
+/* { dg-final { scan-assembler-times "vpxor" 3 { target { ia32 && *-*-darwin* } } } } */
 /* { dg-final { scan-assembler-times "vpcmpgtb" 4 { target { ! ia32 } } } } */
 /* { dg-final { scan-assembler-times "vpcmpgtb" 5 { target  ia32 } } } */
 /* { dg-final { scan-assembler-times "vpmovb2m" 1 } } */
