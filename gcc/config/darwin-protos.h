@@ -81,6 +81,10 @@ extern tree darwin_handle_ms_struct_attribute (tree *, tree, tree, int,
 					       bool *);
 extern bool darwin_ms_bitfield_layout_p (const_tree);
 
+extern bool darwin_empty_field_p (const_tree, bool);
+extern bool darwin_empty_record_p (const_tree, bool);
+extern bool darwin_cxx_p (void);
+
 extern void darwin_file_start (void);
 extern void darwin_file_end (void);
 

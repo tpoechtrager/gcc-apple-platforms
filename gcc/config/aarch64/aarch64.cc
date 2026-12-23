@@ -34509,76 +34509,20 @@ aarch64_run_selftests (void)
 #undef TARGET_ADDRESS_COST
 #define TARGET_ADDRESS_COST aarch64_address_cost
 
-static bool aarch64_darwin_empty_class_p (const_tree);
-
-/* Return true if the non-static data member or base class FIELD does not
-   make its class non-empty for Clang (isEmptyField).  */
-
-static bool
-aarch64_darwin_empty_field_p (const_tree field)
-{
-  /* Unnamed bit-fields, of any width.  */
-  if (DECL_BIT_FIELD_TYPE (field) && !DECL_NAME (field))
-    return true;
-
-  tree type = TREE_TYPE (field);
-  bool array_p = false;
-  while (TREE_CODE (type) == ARRAY_TYPE)
-    {
-      /* A flexible array member makes the class not empty.  */
-      if (!TYPE_DOMAIN (type))
-	return false;
-      if (integer_minus_onep (array_type_nelts_minus_one (type)))
-	return true;
-      type = TREE_TYPE (type);
-      array_p = true;
-    }
-
-  if (!RECORD_OR_UNION_TYPE_P (type))
-    return false;
-
-  /* A base class (an artificial field) is empty if all of its members are.
-     A member of class type is not empty, except for a
-     [[no_unique_address]] member that is not an array.  */
-  if (!DECL_ARTIFICIAL (field)
-      && (array_p
-	  || !lookup_attribute ("no_unique_address", DECL_ATTRIBUTES (field))))
-    return false;
-
-  return aarch64_darwin_empty_class_p (type);
-}
-
-/* Return true if TYPE is a class that Clang ignores as an argument and as a
-   return value on Darwin (isEmptyRecord).  */
-
-static bool
-aarch64_darwin_empty_class_p (const_tree type)
-{
-  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
-    if (TREE_CODE (field) == FIELD_DECL
-	&& !DECL_PADDING_P (field)
-	&& !aarch64_darwin_empty_field_p (field))
-      return false;
-  return true;
-}
-
 /* Implement TARGET_EMPTY_RECORD_P.  Clang for Darwin does not pass empty
-   classes in C++, while AAPCS64 passes them in a register or on the stack,
-   as GCC does for other aarch64 targets.  Clang's notion of "empty" differs
-   from is_empty_type: a member of class type, and an array of such members,
-   make a class not empty.  C needs no hook: a structure without members has
-   size 0 and takes no register.  */
+   classes, while AAPCS64 passes them in a register or on the stack, as GCC
+   does for other aarch64 targets.  Clang's notion of "empty" differs from
+   is_empty_type, see darwin_empty_record_p: a structure with only unnamed
+   bit-fields is empty, and in C++ a member of class type is not.  */
 
 static bool
-aarch64_is_empty_record (const_tree type)
+aarch64_is_empty_record (const_tree type ATTRIBUTE_UNUSED)
 {
-  if (!TARGET_MACHO || !lang_GNU_CXX ()
-      || !RECORD_OR_UNION_TYPE_P (type)
-      || !abi_version_at_least (12)
-      || TREE_ADDRESSABLE (type))
-    return false;
-
-  return aarch64_darwin_empty_class_p (TYPE_MAIN_VARIANT (type));
+#if TARGET_MACHO
+  return darwin_empty_record_p (type, darwin_cxx_p ());
+#else
+  return false;
+#endif
 }
 
 #undef TARGET_EMPTY_RECORD_P

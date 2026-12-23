@@ -3276,6 +3276,9 @@ ix86_function_arg_advance (cumulative_args_t cum_v,
   if (!cum->caller && cfun->machine->func_type != TYPE_NORMAL)
     return;
 
+  if (TARGET_MACHO && arg.type && TYPE_EMPTY_P (arg.type))
+    return;
+
   bytes = arg.promoted_size_in_bytes ();
   words = CEIL (bytes, UNITS_PER_WORD);
 
@@ -3577,6 +3580,10 @@ ix86_function_arg (cumulative_args_t cum_v, const function_arg_info &arg)
   machine_mode mode = arg.mode;
   HOST_WIDE_INT bytes, words;
   rtx reg;
+
+  /* An empty record takes no register.  */
+  if (TARGET_MACHO && arg.type && TYPE_EMPTY_P (arg.type))
+    return NULL_RTX;
 
   if (!cum->caller && cfun->machine->func_type != TYPE_NORMAL)
     {
@@ -5018,10 +5025,13 @@ ix86_gimplify_va_arg (tree valist, tree type, gimple_seq *pre_p,
       /* FALLTHRU */
 
     default:
-      container = construct_container (nat_mode, TYPE_MODE (type),
-				       type, 0, X86_64_REGPARM_MAX,
-				       X86_64_SSE_REGPARM_MAX, intreg,
-				       0);
+      if (TARGET_MACHO && TYPE_EMPTY_P (type))
+	container = NULL_RTX;
+      else
+	container = construct_container (nat_mode, TYPE_MODE (type),
+					 type, 0, X86_64_REGPARM_MAX,
+					 X86_64_SSE_REGPARM_MAX, intreg,
+					 0);
       break;
     }
 
@@ -18619,11 +18629,16 @@ ix86_constant_alignment (const_tree exp, HOST_WIDE_INT align)
   return align;
 }
 
-/* Implement TARGET_EMPTY_RECORD_P.  */
+/* Implement TARGET_EMPTY_RECORD_P.  Clang for Darwin does not pass empty
+   structures, see darwin_empty_record_p; on x86_64, unlike i386, also not a
+   C++ class with members of empty class type.  */
 
 static bool
 ix86_is_empty_record (const_tree type)
 {
+#if TARGET_MACHO
+  return darwin_empty_record_p (type, !TARGET_64BIT && darwin_cxx_p ());
+#endif
   if (!TARGET_64BIT)
     return false;
   return default_is_empty_record (type);

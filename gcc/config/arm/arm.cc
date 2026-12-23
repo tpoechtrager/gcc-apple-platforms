@@ -7307,6 +7307,7 @@ aapcs_allocate_return_reg (machine_mode mode, const_tree type,
   if (TARGET_AAPCS16
       && type
       && (AGGREGATE_TYPE_P (type) || TREE_CODE (type) == COMPLEX_TYPE)
+      && !TYPE_EMPTY_P (type)
       && int_size_in_bytes (type) > UNITS_PER_WORD)
     {
       int n = (int_size_in_bytes (type) + UNITS_PER_WORD - 1) / UNITS_PER_WORD;
@@ -7620,6 +7621,9 @@ arm_function_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
       return pcum->aapcs_reg;
     }
 
+  if (arg.type && TYPE_EMPTY_P (arg.type))
+    return NULL_RTX;
+
   /* Put doubleword aligned quantities in even register pairs.  */
   if ((pcum->nregs & 1) && ARM_DOUBLEWORD_ALIGN)
     {
@@ -7680,6 +7684,7 @@ arm_arg_partial_bytes (cumulative_args_t pcum_v, const function_arg_info &arg)
     }
 
   if (NUM_ARG_REGS > nregs
+      && !(arg.type && TYPE_EMPTY_P (arg.type))
       && (NUM_ARG_REGS < nregs + ARM_NUM_REGS2 (arg.mode, arg.type))
       && pcum->can_split)
     return (NUM_ARG_REGS - nregs) * UNITS_PER_WORD;
@@ -7715,7 +7720,8 @@ arm_function_arg_advance (cumulative_args_t pcum_v,
   else
     {
       pcum->nargs += 1;
-      pcum->nregs += ARM_NUM_REGS2 (arg.mode, arg.type);
+      if (!(arg.type && TYPE_EMPTY_P (arg.type)))
+	pcum->nregs += ARM_NUM_REGS2 (arg.mode, arg.type);
     }
 }
 
@@ -7729,6 +7735,8 @@ arm_pass_by_reference (cumulative_args_t, const function_arg_info &arg)
     return false;
   if (TREE_CODE (TYPE_SIZE (arg.type)) != INTEGER_CST)
     return true;
+  if (TARGET_MACHO && TYPE_EMPTY_P (arg.type))
+    return false;
 
   /* Clang passes a _BitInt of more than 64 bits by reference on armv7k.  */
   if (TARGET_AAPCS16
@@ -30209,13 +30217,21 @@ arm_cxx_layout_pod_is_cxx11 (void)
   return TARGET_AAPCS16;
 }
 
-/* Implement TARGET_EMPTY_RECORD_P.  An empty class is not passed on armv7k,
-   unlike on the other 32-bit Darwin targets.  */
+/* Implement TARGET_EMPTY_RECORD_P.  Clang for Darwin does not pass empty
+   structures, see darwin_empty_record_p.  On armv7k this includes empty
+   classes; with APCS, a C++ class is passed like any other, so only C
+   structures can be empty there.  */
 
 static bool
-arm_is_empty_record (const_tree type)
+arm_is_empty_record (const_tree type ATTRIBUTE_UNUSED)
 {
-  return TARGET_AAPCS16 && default_is_empty_record (type);
+#if TARGET_MACHO
+  if (TARGET_AAPCS16)
+    return darwin_empty_record_p (type, darwin_cxx_p ());
+  return !darwin_cxx_p () && darwin_empty_record_p (type, false);
+#else
+  return false;
+#endif
 }
 
 static void

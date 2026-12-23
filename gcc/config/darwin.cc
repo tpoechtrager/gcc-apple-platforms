@@ -4935,4 +4935,79 @@ default_function_sections:
 		    : text_section;
 }
 
+static bool darwin_empty_class_p (const_tree, bool);
+
+/* Return true if the non-static data member or base class FIELD does not
+   make its class non-empty for Clang (isEmptyField).  */
+
+bool
+darwin_empty_field_p (const_tree field, bool cxx_members_count)
+{
+  /* Unnamed bit-fields, of any width.  */
+  if (DECL_BIT_FIELD_TYPE (field) && !DECL_NAME (field))
+    return true;
+
+  tree type = TREE_TYPE (field);
+  bool array_p = false;
+  while (TREE_CODE (type) == ARRAY_TYPE)
+    {
+      /* A flexible array member makes the class not empty.  */
+      if (!TYPE_DOMAIN (type))
+	return false;
+      if (integer_minus_onep (array_type_nelts_minus_one (type)))
+	return true;
+      type = TREE_TYPE (type);
+      array_p = true;
+    }
+
+  if (!RECORD_OR_UNION_TYPE_P (type))
+    return false;
+
+  /* A base class (an artificial field) is empty if all of its members are.
+     With CXX_MEMBERS_COUNT, a member of class type is not empty, except for
+     a [[no_unique_address]] member that is not an array.  */
+  if (cxx_members_count
+      && !DECL_ARTIFICIAL (field)
+      && (array_p
+	  || !lookup_attribute ("no_unique_address", DECL_ATTRIBUTES (field))))
+    return false;
+
+  return darwin_empty_class_p (type, cxx_members_count);
+}
+
+static bool
+darwin_empty_class_p (const_tree type, bool cxx_members_count)
+{
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL
+	&& !DECL_PADDING_P (field)
+	&& !darwin_empty_field_p (field, cxx_members_count))
+      return false;
+  return true;
+}
+
+/* Return true if the structure or union TYPE is empty for Clang
+   (isEmptyRecord), which then neither passes nor returns it.  With
+   CXX_MEMBERS_COUNT, a member of class type makes a C++ class not empty,
+   as in Clang for every Darwin architecture except x86_64.  */
+
+bool
+darwin_empty_record_p (const_tree type, bool cxx_members_count)
+{
+  if (!RECORD_OR_UNION_TYPE_P (type)
+      || !abi_version_at_least (12)
+      || TREE_ADDRESSABLE (type))
+    return false;
+
+  return darwin_empty_class_p (TYPE_MAIN_VARIANT (type), cxx_members_count);
+}
+
+/* Return true if the current front end is C++ or Objective-C++.  */
+
+bool
+darwin_cxx_p (void)
+{
+  return lang_GNU_CXX () || startswith (lang_hooks.name, "GNU Objective-C++");
+}
+
 #include "gt-darwin.h"
