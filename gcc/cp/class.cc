@@ -4675,8 +4675,14 @@ record_subobject_offsets (tree decl_or_binfo,
      other empty classes might later be placed) or at the end of the
      class (where other objects might then be placed, so other empty
      subobjects might later overlap).  */
-  if (!overlapping
-      || !is_empty_class (type))
+  if (DECL_P (decl_or_binfo)
+      && overlapping
+      && clang_class_layout_p ())
+    /* The next member can be placed in the tail padding of this one, where a
+       virtual base can be.  */
+    max_offset = NULL_TREE;
+  else if (!overlapping
+	   || !is_empty_class (type))
     max_offset = sizeof_biggest_empty_class;
   else
     max_offset = NULL_TREE;
@@ -7167,7 +7173,12 @@ end_of_class (tree t, eoc_mode mode)
     for (vbases = CLASSTYPE_VBASECLASSES (t), i = 0;
 	 vec_safe_iterate (vbases, i, &base_binfo); i++)
       {
-	if (mode == eoc_nv_or_dsize)
+	if (mode == eoc_nv_or_dsize
+	    && clang_class_layout_p ()
+	    && is_empty_class (BINFO_TYPE (base_binfo)))
+	  /* CLASSTYPE_SIZE_UNIT is not zero for every empty class.  */
+	  continue;
+	else if (mode == eoc_nv_or_dsize)
 	  /* For dsize, don't count trailing empty bases.  */
 	  offset = size_binop (PLUS_EXPR, BINFO_OFFSET (base_binfo),
 			       CLASSTYPE_SIZE_UNIT (BINFO_TYPE (base_binfo)));
@@ -7334,6 +7345,30 @@ include_empty_classes (record_layout_info rli)
     }
 }
 
+/* Increase the size indicated in RLI so that it covers the tail padding of
+   every [[no_unique_address]] member.  This only matters if the class is less
+   aligned than the member.  */
+
+static void
+include_overlapping_fields (record_layout_info rli)
+{
+  tree eoc = size_zero_node;
+  for (tree field = TYPE_FIELDS (rli->t); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL
+	&& !DECL_FIELD_IS_BASE (field)
+	&& CLASS_TYPE_P (TREE_TYPE (field))
+	&& field_poverlapping_p (field))
+      eoc = size_binop (MAX_EXPR, eoc,
+			size_binop (PLUS_EXPR, byte_position (field),
+				    TYPE_SIZE_UNIT (TREE_TYPE (field))));
+
+  if (tree_int_cst_lt (rli_size_unit_so_far (rli), eoc))
+    {
+      rli->offset = eoc;
+      rli->bitpos = bitsize_zero_node;
+    }
+}
+
 /* Calculate the TYPE_SIZE, TYPE_ALIGN, etc for T.  Calculate
    BINFO_OFFSETs for all of the base-classes.  Position the vtable
    pointer.  Accumulate declared virtual functions on VIRTUALS_P.  */
@@ -7431,6 +7466,10 @@ layout_class_type (tree t, tree *virtuals_p)
 	  else
 	    {
 	      tree size = end_of_class (type, eoc_nv_or_dsize);
+	      /* end_of_class does not count the padding of a bit-field that is
+		 wider than its type.  */
+	      if (clang_class_layout_p ())
+		size = size_binop (MAX_EXPR, size, CLASSTYPE_SIZE_UNIT (type));
 	      DECL_SIZE_UNIT (field) = size;
 	      DECL_SIZE (field) = bit_from_pos (size, bitsize_zero_node);
 	    }
@@ -7705,6 +7744,9 @@ layout_class_type (tree t, tree *virtuals_p)
   /* Make sure that empty classes are reflected in RLI at this
      point.  */
   include_empty_classes (rli);
+
+  if (clang_class_layout_p ())
+    include_overlapping_fields (rli);
 
   /* Make sure not to create any structures with zero size.  */
   if (integer_zerop (rli_size_unit_so_far (rli)) && CLASSTYPE_EMPTY_P (t))
