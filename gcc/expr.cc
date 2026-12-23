@@ -12574,7 +12574,9 @@ expand_expr_real_1 (tree exp, rtx target, machine_mode tmode,
 		PUT_MODE (op0, BLKmode);
 	      }
 
-	    return op0;
+	    /* The extraction covers the whole field, including the padding
+	       bits of a _BitInt, which need not be extended.  */
+	    return EXTEND_BITINT (op0);
 	  }
 
 	/* If the result is BLKmode, use that to access the object
@@ -12875,7 +12877,9 @@ expand_expr_real_1 (tree exp, rtx target, machine_mode tmode,
 	  op0 = adjust_address (op0, mode, 0);
 	}
 
-      return op0;
+      /* The operand may have a wider type, such as the _BitInt(64) of a
+	 scalarized structure.  */
+      return EXTEND_BITINT (op0);
 
     case MODIFY_EXPR:
       {
