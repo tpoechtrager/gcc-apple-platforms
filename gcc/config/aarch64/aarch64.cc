@@ -24143,6 +24143,12 @@ aarch64_short_vector_p (const_tree type,
 {
   poly_int64 size = -1;
 
+  /* A structure or union with the mode of its only vector member is not a
+     short vector.  It can still be a homogeneous aggregate, but not with a
+     zero-length array, which Clang keeps in general registers.  */
+  if (TARGET_MACHO && type && AGGREGATE_TYPE_P (type))
+    return false;
+
   if (type && VECTOR_TYPE_P (type))
     {
       if (aarch64_sve::builtin_type_p (type))
