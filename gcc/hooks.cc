@@ -236,6 +236,12 @@ hook_int_const_tree_0 (const_tree)
   return 0;
 }
 
+int
+hook_int_void_0 (void)
+{
+  return 0;
+}
+
 /* ??? Used for comp_type_attributes, which ought to return bool.  */
 int
 hook_int_const_tree_const_tree_1 (const_tree, const_tree)

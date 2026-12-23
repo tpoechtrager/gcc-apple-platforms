@@ -2440,7 +2440,7 @@ finish_struct_bits (tree t)
      nonzero.  This will cause it to be passed by invisible reference
      and prevent it from being returned in a register.  */
   if (!has_trivial_abi_attribute (t)
-      && (type_has_nontrivial_copy_init (t)
+      && (type_has_nontrivial_copy_for_call_p (t)
 	  || TYPE_HAS_NONTRIVIAL_DESTRUCTOR (t)))
     {
       SET_DECL_MODE (TYPE_MAIN_DECL (t), BLKmode);
@@ -3663,6 +3663,8 @@ add_implicitly_declared_members (tree t, tree* access_decls,
     {
       TYPE_HAS_COPY_CTOR (t) = 1;
       TYPE_HAS_CONST_COPY_CTOR (t) = !cant_have_const_cctor;
+      if (cant_have_const_cctor && clang_abi_compat_p (14))
+	TYPE_HAS_COMPLEX_COPY_CTOR (t) = 1;
       CLASSTYPE_LAZY_COPY_CTOR (t) = 1;
       if (move_ok)
 	CLASSTYPE_LAZY_MOVE_CTOR (t) = 1;
@@ -3676,6 +3678,8 @@ add_implicitly_declared_members (tree t, tree* access_decls,
     {
       TYPE_HAS_COPY_ASSIGN (t) = 1;
       TYPE_HAS_CONST_COPY_ASSIGN (t) = !cant_have_const_assignment;
+      if (cant_have_const_assignment && clang_abi_compat_p (14))
+	TYPE_HAS_COMPLEX_COPY_ASSIGN (t) = 1;
       CLASSTYPE_LAZY_COPY_ASSIGN (t) = 1;
       if (move_ok && !LAMBDA_TYPE_P (t))
 	CLASSTYPE_LAZY_MOVE_ASSIGN (t) = 1;
@@ -3981,6 +3985,25 @@ clang_class_layout_p (void)
   return targetm.cxx.clang_class_layout () && abi_version_at_least (21);
 }
 
+/* Return true if -fclang-abi-compat asks for the ABI of Clang VERSION or of an
+   older one, so that a change that Clang made after VERSION does not apply.  */
+
+bool
+clang_abi_compat_p (int version)
+{
+  int compat = targetm.cxx.clang_abi_compat ();
+  return compat != 0 && compat <= version;
+}
+
+/* Return true if the alignment of the bases of T is one byte.  Clang 6 and
+   older apply the packed attribute of a class to its bases too.  */
+
+static bool
+packed_base_p (tree t)
+{
+  return TYPE_PACKED (t) && clang_class_layout_p () && clang_abi_compat_p (6);
+}
+
 /* Check the data members (both static and non-static), class-scoped
    typedefs, etc., appearing in the declaration of T.  Issue
    appropriate diagnostics.  Sets ACCESS_DECLS to a list (in
@@ -4185,6 +4208,12 @@ check_field_decls (tree t, tree *access_decls,
 	/* We don't treat zero-width bitfields as making a class
 	   non-empty.  */
 	;
+      else if (DECL_C_BIT_FIELD (field)
+	       && DECL_UNNAMED_BIT_FIELD (field)
+	       && clang_class_layout_p ()
+	       && clang_abi_compat_p (6))
+	/* Nor any other unnamed bit-field for Clang 6 and older.  */
+	;
       else if (field_poverlapping_p (field)
 	       && is_empty_class (TREE_TYPE (field)))
 	/* Empty data members also don't make a class non-empty.  */
@@ -4367,7 +4396,8 @@ check_field_decls (tree t, tree *access_decls,
      virtual table pointer.  */
   if (cant_pack
       && !(clang_class_layout_p ()
-	   && (packed_field || TYPE_CONTAINS_VPTR_P (t))))
+	   && (packed_field || TYPE_CONTAINS_VPTR_P (t)
+	       || (packed_base_p (t) && BINFO_N_BASE_BINFOS (TYPE_BINFO (t))))))
     TYPE_PACKED (t) = 0;
 
   /* Check anonymous struct/anonymous union fields.  */
@@ -4917,6 +4947,8 @@ layout_empty_base_or_field (record_layout_info rli, tree binfo_or_decl,
 
   bool clang_layout_p = clang_class_layout_p ();
   unsigned int align = CLASSTYPE_ALIGN (type);
+  if (!decl && packed_base_p (rli->t))
+    align = BITS_PER_UNIT;
   if (clang_layout_p && decl)
     {
       if (DECL_PACKED (decl))
@@ -5045,6 +5077,12 @@ build_base_field_1 (tree t, tree binfo, tree access, tree *&next_field)
     }
   SET_DECL_ALIGN (decl, CLASSTYPE_ALIGN (basetype));
   DECL_USER_ALIGN (decl) = CLASSTYPE_USER_ALIGN (basetype);
+  if (packed_base_p (t))
+    {
+      SET_DECL_ALIGN (decl, BITS_PER_UNIT);
+      DECL_USER_ALIGN (decl) = 0;
+      DECL_PACKED (decl) = 1;
+    }
   SET_DECL_MODE (decl, TYPE_MODE (basetype));
   DECL_FIELD_IS_BASE (decl) = 1;
 
@@ -5203,6 +5241,26 @@ build_base_fields (record_layout_info rli,
     }
 }
 
+/* Return true if FN is a defaulted or deleted copy constructor or copy
+   assignment operator that Clang 14 and older take as not trivial: its
+   parameter is not exactly a reference to const.  */
+
+static bool
+clang14_nontrivial_copy_p (tree fn)
+{
+  if (!clang_abi_compat_p (14)
+      || TREE_CODE (fn) == TEMPLATE_DECL
+      || !copy_fn_p (fn))
+    return false;
+
+  tree args = FUNCTION_FIRST_USER_PARMTYPE (fn);
+  if (DECL_XOBJ_MEMBER_FUNCTION_P (fn))
+    args = TREE_CHAIN (TYPE_ARG_TYPES (TREE_TYPE (fn)));
+  tree parm = TREE_VALUE (args);
+  return !(TYPE_REF_P (parm)
+	   && cp_type_quals (TREE_TYPE (parm)) == TYPE_QUAL_CONST);
+}
+
 /* Go through the TYPE_FIELDS of T issuing any appropriate
    diagnostics, figuring out which methods override which other
    methods, and so forth.  */
@@ -5275,7 +5333,11 @@ check_methods (tree t)
   for (tree fn : ovl_range (CLASSTYPE_CONSTRUCTORS (t)))
     {
       if (!user_provided_p (fn))
-	/* Might be trivial.  */;
+	{
+	  /* Might be trivial.  */
+	  if (clang14_nontrivial_copy_p (fn))
+	    TYPE_HAS_COMPLEX_COPY_CTOR (t) = true;
+	}
       else if (TREE_CODE (fn) == TEMPLATE_DECL)
 	/* Templates are never special members.  */;
       else if (copy_fn_p (fn)
@@ -5289,7 +5351,11 @@ check_methods (tree t)
   for (tree fn : ovl_range (get_class_binding_direct (t, assign_op_identifier)))
     {
       if (!user_provided_p (fn))
-	/* Might be trivial.  */;
+	{
+	  /* Might be trivial.  */
+	  if (clang14_nontrivial_copy_p (fn))
+	    TYPE_HAS_COMPLEX_COPY_ASSIGN (t) = true;
+	}
       else if (TREE_CODE (fn) == TEMPLATE_DECL)
 	/* Templates are never special members.  */;
       else if (copy_fn_p (fn)

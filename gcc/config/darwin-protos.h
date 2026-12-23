@@ -137,6 +137,7 @@ extern void darwin_asm_output_anchor (rtx symbol);
 extern bool darwin_use_anchors_for_symbol_p (const_rtx symbol);
 extern bool darwin_kextabi_p (void);
 extern void darwin_override_options (void);
+extern int darwin_cxx_clang_abi_compat (void);
 extern void darwin_insert_attributes (tree, tree *);
 extern void darwin_patch_builtins (void);
 extern void darwin_rename_builtins (void);

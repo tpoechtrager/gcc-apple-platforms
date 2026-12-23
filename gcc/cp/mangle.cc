@@ -898,7 +898,7 @@ write_tparms_constraints (tree constraints)
      finish_shorthand_constraint, and convert_generic_types_to_packs having
      UNKNOWN_LOCATION.  If they need to have an actual location, we could move
      to using a TREE_LANG_FLAG.  */
-  if (constraints && abi_check (19))
+  if (constraints && !clang_abi_compat_p (17) && abi_check (19))
     {
       tree probe = constraints;
       while (probe
@@ -982,7 +982,7 @@ write_encoding (const tree decl)
 				d);
 
       if (tree c = get_trailing_function_requirements (decl))
-	if (abi_check (19))
+	if (!clang_abi_compat_p (17) && abi_check (19))
 	  {
 	    ++G.parm_depth;
 	    write_char ('Q');
@@ -1049,6 +1049,31 @@ maybe_write_module (tree decl)
     write_module (m, false);
 }
 
+/* Return true if the constrained friend DECL is mangled like a member of the
+   class that declares it.  Clang 17 and older do not.  */
+
+static bool
+mangle_as_member_p (tree decl)
+{
+  return !clang_abi_compat_p (17) && member_like_constrained_friend_p (decl);
+}
+
+/* Return the variable or data member whose initializer contains the closure
+   type TYPE, if Clang 12 and older write it as a part of the name of TYPE
+   instead of its scope, or NULL_TREE.  */
+
+static tree
+clang_12_lambda_variable (const_tree type)
+{
+  tree extra = LAMBDA_TYPE_EXTRA_SCOPE (type);
+  if (extra
+      && clang_abi_compat_p (12)
+      && (VAR_P (extra) || TREE_CODE (extra) == FIELD_DECL)
+      && DECL_NAME (extra))
+    return extra;
+  return NULL_TREE;
+}
+
 /* Lambdas can have a bit more context for mangling, specifically VAR_DECL
    or PARM_DECL context, which doesn't belong in DECL_CONTEXT.  */
 
@@ -1068,7 +1093,7 @@ decl_mangling_context (tree decl)
       && LAMBDA_TYPE_P (TREE_TYPE (decl)))
     {
       tree extra = LAMBDA_TYPE_EXTRA_SCOPE (TREE_TYPE (decl));
-      if (extra)
+      if (extra && !clang_12_lambda_variable (TREE_TYPE (decl)))
 	return extra;
       tcontext = CP_DECL_CONTEXT (decl);
       if (LAMBDA_TYPE_P (tcontext))
@@ -1083,7 +1108,7 @@ decl_mangling_context (tree decl)
 
   tcontext = CP_DECL_CONTEXT (decl);
 
-  if (member_like_constrained_friend_p (decl))
+  if (mangle_as_member_p (decl))
     tcontext = DECL_FRIEND_CONTEXT (decl);
 
   /* Ignore the artificial declare reduction functions.  */
@@ -1341,7 +1366,14 @@ write_prefix (const tree node)
       return;
     }
 
-  if (find_substitution (node))
+  /* Clang 14 and older do not substitute a dependent name that is a
+     prefix.  */
+  bool unsubstitutable_p
+    = (clang_abi_compat_p (14)
+       && TREE_CODE (node) == TYPENAME_TYPE
+       && TREE_CODE (TYPENAME_TYPE_FULLNAME (node)) != TEMPLATE_ID_EXPR);
+
+  if (!unsubstitutable_p && find_substitution (node))
     return;
 
   tree template_info = NULL_TREE;
@@ -1414,7 +1446,8 @@ write_prefix (const tree node)
 	}
     }
 
-  add_substitution (node);
+  if (!unsubstitutable_p)
+    add_substitution (node);
 }
 
 /* <template-prefix> ::= <prefix> <template component>
@@ -1568,7 +1601,7 @@ write_unqualified_name (tree decl)
 
       /* A constrained hidden friend is mangled like a member function, with
 	 the name prefixed by 'F'.  */
-      if (member_like_constrained_friend_p (decl))
+      if (mangle_as_member_p (decl))
 	write_char ('F');
 
       if (DECL_CONSTRUCTOR_P (decl))
@@ -1951,7 +1984,7 @@ write_template_param_decl (tree parm)
 	tree type = TREE_TYPE (decl);
 	/* TODO: We need to also mangle constrained auto*, auto&, etc, but
 	   it's not clear how.  See finish_constrained_parameter.  */
-	if (tree c = (is_auto (type)
+	if (tree c = (is_auto (type) && !clang_abi_compat_p (17)
 		      ? TEMPLATE_PARM_CONSTRAINTS (parm)
 		      : NULL_TREE))
 	  {
@@ -1991,8 +2024,13 @@ write_template_param_decl (tree parm)
 	    }
 	  if (TREE_CODE (decl) == TYPE_DECL)
 	    {
-	      write_string ("Tk");
-	      write_type_constraint (c);
+	      if (clang_abi_compat_p (17))
+		write_string ("Ty");
+	      else
+		{
+		  write_string ("Tk");
+		  write_type_constraint (c);
+		}
 	    }
 	}
       else
@@ -2048,6 +2086,16 @@ write_closure_type_name (const tree type)
   tree parms = TYPE_ARG_TYPES (TREE_TYPE (fn));
 
   MANGLE_TRACE_TREE ("closure-type-name", type);
+
+  /* The <data-member-prefix> of Clang 12 and older is not a substitution
+     candidate, but its template arguments can be.  */
+  if (tree var = clang_12_lambda_variable (type))
+    {
+      write_source_name (DECL_NAME (var));
+      if (tree info = maybe_template_info (var))
+	write_template_args (TI_ARGS (info), NULL_TREE, TI_TEMPLATE (info));
+      write_char ('M');
+    }
 
   write_string ("Ul");
 
@@ -3388,6 +3436,7 @@ write_template_args (tree args, tree parms /*= NULL_TREE*/,
 	      ++G.parm_depth;
 	    }
 	  if (!template_parm_natural_p (arg, parm)
+	      && !clang_abi_compat_p (17)
 	      && abi_check (19))
 	    write_template_param_decl (parm);
 	}
@@ -3729,7 +3778,7 @@ write_expression (tree expr)
     {
       if (!ALIGNOF_EXPR_STD_P (expr))
 	{
-	  if (abi_check (16))
+	  if (!clang_abi_compat_p (11) && abi_check (16))
 	    {
 	      /* We used to mangle __alignof__ like alignof.  */
 	      write_string ("u11__alignof__");
@@ -3795,6 +3844,17 @@ write_expression (tree expr)
     }
   else if (dependent_splice_p (expr))
     write_splice (expr);
+  else if (TREE_CODE (expr) == TEMPLATE_ID_EXPR
+	   && clang_abi_compat_p (17)
+	   && concept_check_p (expr))
+    {
+      /* Clang 17 and older mangle a concept-id like the name of an
+	 entity.  */
+      write_string ("L_Z");
+      write_name (get_concept_check_template (expr));
+      write_template_args (TREE_OPERAND (expr, 1));
+      write_char ('E');
+    }
   else if (TREE_CODE (expr) == TEMPLATE_ID_EXPR)
     {
       tree fn = TREE_OPERAND (expr, 0);
@@ -4803,6 +4863,25 @@ write_address_template_arg (tree value, tree type, bool top_level)
 	  past_end = true;
       }
 
+  /* Clang 11 and older mangle an array that decays to a pointer to its first
+     element like the array itself.  */
+  if (clang_abi_compat_p (11)
+      && top_level
+      && !is_ref
+      && offset == 0
+      && !past_end
+      && TREE_CODE (TREE_TYPE (base)) == ARRAY_TYPE
+      && same_type_ignoring_top_level_qualifiers_p (pointee,
+						    TREE_TYPE (TREE_TYPE (base)))
+      && (path.is_empty ()
+	  || (path.length () == 1 && TREE_CODE (object) == ARRAY_REF)))
+    {
+      write_string ("Xad");
+      write_expression (base);
+      write_char ('E');
+      return true;
+    }
+
   /* An array that decays designates its first element.  */
   tree object_type = TREE_TYPE (object);
   if (!VOID_TYPE_P (pointee))
@@ -4819,7 +4898,9 @@ write_address_template_arg (tree value, tree type, bool top_level)
       && !same_type_ignoring_top_level_qualifiers_p (object_type, pointee))
     subobject = true;
 
+  /* Clang 11 and older do not write the conversion of a whole variable.  */
   bool cast = (G.exact_nttp_type && top_level && !is_ref
+	       && (subobject || !clang_abi_compat_p (11))
 	       && (subobject
 		   ? VOID_TYPE_P (pointee)
 		   : !same_type_p (pointee, object_type)));

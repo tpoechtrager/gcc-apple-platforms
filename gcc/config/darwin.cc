@@ -4061,6 +4061,14 @@ darwin_insert_attributes (tree, tree *attributes)
     = lookup_attribute ("weak", *attributes) != NULL_TREE;
 }
 
+/* Implement TARGET_CXX_CLANG_ABI_COMPAT.  */
+
+int
+darwin_cxx_clang_abi_compat (void)
+{
+  return darwin_clang_abi_compat;
+}
+
 void
 darwin_override_options (void)
 {
