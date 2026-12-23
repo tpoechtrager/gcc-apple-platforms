@@ -7679,6 +7679,10 @@ layout_class_type (tree t, tree *virtuals_p)
 	 replacing the as-base type would change CLASSTYPE_USER_ALIGN,
 	 causing us to lose the user-specified alignment as in PR94050.  */
       && TYPE_USER_ALIGN (t) == TYPE_USER_ALIGN (CLASSTYPE_AS_BASE (t))
+      /* A virtual base can raise the alignment of T.  In Clang, that does not
+	 change the alignment of T as a base.  */
+      && (!clang_class_layout_p ()
+	  || TYPE_ALIGN (t) == TYPE_ALIGN (CLASSTYPE_AS_BASE (t)))
       && tree_int_cst_equal (TYPE_SIZE (t),
 			     TYPE_SIZE (CLASSTYPE_AS_BASE (t))))
     CLASSTYPE_AS_BASE (t) = t;
