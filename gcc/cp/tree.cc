@@ -4790,6 +4790,54 @@ maybe_warn_parm_abi (tree t, location_t loc)
 	    "constructors are deleted");
 }
 
+/* Returns true iff a base or a non-static data member of the class T can make
+   an implicit constructor of T deleted: one of class type, or an rvalue
+   reference.  */
+
+static bool
+may_delete_ctor_p (tree t)
+{
+  if (BINFO_N_BASE_BINFOS (TYPE_BINFO (t)))
+    return true;
+  for (tree field = TYPE_FIELDS (t); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL
+	&& (CLASS_TYPE_P (strip_array_types (TREE_TYPE (field)))
+	    || (TYPE_REF_P (TREE_TYPE (field))
+		&& TYPE_REF_IS_RVALUE (TREE_TYPE (field)))))
+      return true;
+  return false;
+}
+
+/* The answer of type_has_nontrivial_copy_init for the class T as Clang gives
+   it: the copy is trivial if a copy or move constructor is left that is not
+   deleted, and all of those are trivial.  The flags of T do not tell that
+   when a base or member deletes an implicit constructor, so declare those.  */
+
+static bool
+clang_nontrivial_copy_init_p (tree t)
+{
+  if (CLASSTYPE_LAZY_COPY_CTOR (t))
+    lazily_declare_fn (sfk_copy_constructor, t);
+  if (CLASSTYPE_LAZY_MOVE_CTOR (t))
+    lazily_declare_fn (sfk_move_constructor, t);
+
+  bool saw_non_deleted = false;
+  for (ovl_iterator iter (CLASSTYPE_CONSTRUCTORS (t)); iter; ++iter)
+    {
+      tree fn = *iter;
+      if (TREE_CODE (fn) == TEMPLATE_DECL || DECL_DELETED_FN (fn))
+	continue;
+      bool copy_p = copy_fn_p (fn);
+      if (!copy_p && !move_fn_p (fn))
+	continue;
+      if (copy_p ? TYPE_HAS_COMPLEX_COPY_CTOR (t)
+	  : TYPE_HAS_COMPLEX_MOVE_CTOR (t))
+	return true;
+      saw_non_deleted = true;
+    }
+  return !saw_non_deleted;
+}
+
 /* Returns true iff copying an object of type T (including via move
    constructor) is non-trivial.  That is, T has no non-trivial copy
    constructors and no non-trivial move constructors, and not all copy/move
@@ -4804,6 +4852,15 @@ type_has_nontrivial_copy_init (const_tree type)
   if (CLASS_TYPE_P (t))
     {
       gcc_assert (COMPLETE_TYPE_P (t));
+
+      /* Without a flag and without a member that can delete an implicit
+	 constructor, the rules below agree with Clang.  */
+      if (cxx_dialect >= cxx11
+	  && clang_class_layout_p ()
+	  && (TYPE_HAS_COMPLEX_COPY_CTOR (t)
+	      || TYPE_HAS_COMPLEX_MOVE_CTOR (t)
+	      || may_delete_ctor_p (t)))
+	return clang_nontrivial_copy_init_p (t);
 
       if (TYPE_HAS_COMPLEX_COPY_CTOR (t)
 	  || TYPE_HAS_COMPLEX_MOVE_CTOR (t))
