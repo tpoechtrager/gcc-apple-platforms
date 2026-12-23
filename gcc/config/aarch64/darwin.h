@@ -26,10 +26,22 @@ along with GCC; see the file COPYING3.  If not see
 #undef DARWIN_AARCH64
 #define DARWIN_AARCH64 1
 
-/* This is used in generic code in darwin.cc (at present, we have no support
-   for the arm64_32 target).  */
+/* Use the AArch64 Darwin paths in the shared Mach-O code.  The AArch64
+   backend uses TARGET_ILP32 to select the pointer and long widths.  */
 #undef TARGET_64BIT
 #define TARGET_64BIT 1
+
+#ifdef DARWIN_ARM64_32
+#undef AARCH64_ABI_DEFAULT
+#define AARCH64_ABI_DEFAULT AARCH64_ABI_ILP32
+#define DARWIN_ARM64_ABI_SPEC \
+  "%{mabi=lp64:%earm64_32 requires '-mabi=ilp32'} " \
+  "%{!mabi=*:-mabi=ilp32} "
+#else
+#define DARWIN_ARM64_ABI_SPEC \
+  "%{mabi=ilp32:%earm64 requires '-mabi=lp64'} " \
+  "%{!mabi=*:-mabi=lp64} "
+#endif
 
 #undef  PTRDIFF_TYPE
 #define PTRDIFF_TYPE "long int"
@@ -37,8 +49,6 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_PROMOTE_FUNCTION_MODE
 #define TARGET_PROMOTE_FUNCTION_MODE aarch64_darwin_promote_function_mode
 
-/* NOTE that arm64_32 is a valid thing and corresponds to darwinpcs
-   and TARGET_ILP32, but we are not implementing that for now.  */
 #define TARGET_OS_CPP_BUILTINS()		\
   do {						\
     builtin_define ("__LITTLE_ENDIAN__");	\
@@ -61,9 +71,10 @@ along with GCC; see the file COPYING3.  If not see
 
 /* The default CPU depends on the platform, and for iOS on the minimum
    version, as in Clang.  Newer versions of iOS drop the older CPUs: iOS 18
-   does not run on the A7, iOS 26 does not run on the A10.  The devices of
-   tvOS and watchOS get the A7 and the S9 for all versions, and visionOS
-   devices get the A12.  The simulators, which run on a Mac, get the M1.
+   does not run on the A7, iOS 26 does not run on the A10.  Devices with
+   tvOS get the A7, with LP64 watchOS the S9, and with visionOS the A12.
+   arm64_32 gets the S6 from watchOS 26 on, and the S4 before that.
+   The simulators, which run on a Mac, get the M1.
    macOS and Mac Catalyst keep the CPU of the Mac, which is the M1.  */
 #define DARWIN_IOS_CPU_PLATFORM \
   "mios-version-min=*:" \
@@ -74,13 +85,22 @@ along with GCC; see the file COPYING3.  If not see
   "mios-simulator-version-min=*|mtvos-simulator-version-min=*|" \
   "mwatchos-simulator-version-min=*|mxros-simulator-version-min=*"
 
+#ifdef DARWIN_ARM64_32
+#define DARWIN_WATCHOS_CPU \
+  "%:version-compare(>= 26.0 mwatchos-version-min= -mcpu=apple-s6)" \
+  "%:version-compare(< 26.0 mwatchos-version-min= -mcpu=%(VALUE))"
+
+#else
+#define DARWIN_WATCHOS_CPU "-mcpu=apple-s9"
+#endif
+
 #undef OPTION_DEFAULT_SPECS
 #define OPTION_DEFAULT_SPECS						\
   {"arch", "%{!march=*:%{!mcpu=*:-march=%(VALUE)}}" },			\
   {"cpu",  "%{!march=*:%{!mcpu=*:"					\
 	   "%{" DARWIN_IOS_CPU_PLATFORM					\
 	   "mtvos-version-min=*:-mcpu=apple-a7;"			\
-	   "mwatchos-version-min=*:-mcpu=apple-s9;"			\
+	   "mwatchos-version-min=*:" DARWIN_WATCHOS_CPU ";"		\
 	   DARWIN_SIMULATOR_CPU_PLATFORMS ":-mcpu=apple-m1;"		\
 	   "mxros-version-min=*:-mcpu=apple-a12;"			\
 	   ":-mcpu=%(VALUE)}}}" },					\
@@ -93,8 +113,7 @@ along with GCC; see the file COPYING3.  If not see
 #define DRIVER_SELF_SPECS \
 "%{mbig-endian:%eDarwin platforms do not support big-endian arm64}" \
 "%{!mlittle-endian:-mlittle-endian} " \
-"%{mabi=ilp32:%eSorry, support for Darwin ilp32 arm64 is not implemented} " \
-"%{!mabi=*:-mabi=lp64} " \
+  DARWIN_ARM64_ABI_SPEC \
 " %<mdynamic-no-pic* " \
   MCPU_MTUNE_NATIVE_SPECS \
   SUBTARGET_DRIVER_SELF_SPECS
@@ -113,8 +132,12 @@ along with GCC; see the file COPYING3.  If not see
 #define ASM_SPEC "-arch %(darwin_arch) %{march*} %{static} "\
   ASM_MMACOSX_VERSION_MIN_SPEC
 
-/* The arch is known as 'arm64' by the system tools.  */
+/* Use the architecture names recognized by the system tools.  */
+#ifdef DARWIN_ARM64_32
+#define DARWIN_ARCH_SPEC "arm64_32"
+#else
 #define DARWIN_ARCH_SPEC "arm64"
+#endif
 
 #undef SUBTARGET_EXTRA_SPECS
 #define SUBTARGET_EXTRA_SPECS					\

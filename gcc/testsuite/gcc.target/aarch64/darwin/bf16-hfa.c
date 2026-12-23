@@ -1,4 +1,5 @@
 /* { dg-do compile } */
+/* { dg-require-effective-target lp64 } */
 /* { dg-options "-std=gnu11 -O1" } */
 /* { dg-final { check-function-bodies "**" "" "" { target *-*-darwin* } } } */
 

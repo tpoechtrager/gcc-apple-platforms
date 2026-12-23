@@ -1,4 +1,5 @@
 /* { dg-do compile } */
+/* { dg-require-effective-target lp64 } */
 /* { dg-options "-std=gnu11" } */
 
 /* darwinpcs D.9 (clang; not in the written spec): unnamed

@@ -1,4 +1,5 @@
 /* { dg-do run } */
+/* { dg-require-effective-target lp64 } */
 /* { dg-options "-std=gnu23 -O2" } */
 
 /* darwinpcs packs named stack arguments with their natural alignment [D.2],

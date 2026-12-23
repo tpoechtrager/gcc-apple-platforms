@@ -1,4 +1,5 @@
 /* { dg-do assemble } */
+/* { dg-require-effective-target lp64 } */
 /* { dg-options "-O2 -save-temps" } */
 
 /* As prfm-prfum-offsets.c, for the ACLE __pldx and __pli intrinsics: the

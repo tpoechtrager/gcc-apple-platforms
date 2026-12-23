@@ -1,4 +1,5 @@
 /* { dg-do assemble } */
+/* { dg-require-effective-target lp64 } */
 /* { dg-options "-O2 -save-temps" } */
 
 /* The Darwin assembler does not substitute PRFUM for a PRFM whose offset is

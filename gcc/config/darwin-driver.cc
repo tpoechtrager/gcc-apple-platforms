@@ -902,6 +902,19 @@ darwin_driver_init (unsigned int *decoded_options_count,
       else
 	error ("invalid configured Darwin target %qs", configured);
     }
+#elif defined (DARWIN_DEFAULT_PLATFORM_OS)
+  /* A target that exists only for one platform besides macOS, such as
+     arm64_32, uses that platform when nothing else selects one.  */
+  if (!platform && !seen_version_min)
+    for (const darwin_driver_platform &p : darwin_driver_platforms)
+      if (strcmp (p.os, DARWIN_DEFAULT_PLATFORM_OS) == 0
+	  && p.environment[0] == '\0')
+	{
+	  platform_vers_string = xstrdup (DARWIN_DEFAULT_PLATFORM_VERSION);
+	  default_platform_version = true;
+	  platform = &p;
+	  break;
+	}
 #endif
 
   if (platform)

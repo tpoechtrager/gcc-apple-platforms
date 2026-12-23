@@ -3682,7 +3682,7 @@ aarch64_expand_atomic_hints_builtins_fetch (tree exp)
 
   val = force_reg (mode, val);
   rtx addr = expand_normal (CALL_EXPR_ARG (exp, 0));
-  addr = force_reg (Pmode, addr);
+  addr = force_reg (Pmode, convert_memory_address (Pmode, addr));
   rtx mem = gen_rtx_MEM (mode, addr);
 
   rtx return_val = gen_reg_rtx (mode);

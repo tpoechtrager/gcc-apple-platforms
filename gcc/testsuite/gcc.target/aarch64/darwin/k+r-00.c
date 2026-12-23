@@ -1,4 +1,5 @@
 /* { dg-do compile } */
+/* { dg-require-effective-target lp64 } */
 
 /* { dg-options "-std=gnu99 " } */
 /* { dg-additional-options "-O2" } */
