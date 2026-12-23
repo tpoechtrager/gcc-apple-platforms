@@ -2441,6 +2441,12 @@ mark_exp_read (tree exp)
 	{
 	  tree t1 = TREE_OPERAND (TREE_OPERAND (exp, 0), 0);
 	  tree t2 = TREE_OPERAND (TREE_OPERAND (exp, 0), 1);
+#ifdef DARWIN_ATOMIC_PROMOTE_WIDTH
+	  /* A store of a padded _Atomic structure copies the value to a
+	     padded temporary before the call.  */
+	  while (TREE_CODE (t2) == COMPOUND_EXPR)
+	    t2 = TREE_OPERAND (t2, 1);
+#endif
 	  if (TREE_CODE (t1) == TARGET_EXPR
 	      && TARGET_EXPR_SLOT (t1) == TREE_OPERAND (exp, 1)
 	      && TREE_CODE (t2) == CALL_EXPR)
