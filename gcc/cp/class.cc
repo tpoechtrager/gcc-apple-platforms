@@ -4779,11 +4779,18 @@ layout_nonempty_base_or_field (record_layout_info rli,
 	  *rli = old_rli;
 
 	  /* Bump up by the alignment required for the type.  */
+	  unsigned int align
+	    = binfo ? CLASSTYPE_ALIGN (type) : TYPE_ALIGN (type);
+	  if (clang_class_layout_p ())
+	    {
+	      /* Clang uses the alignment that placed the field, which a packed
+		 attribute or #pragma pack reduces.  */
+	      align = DECL_ALIGN (decl);
+	      if (maximum_field_alignment != 0)
+		align = MIN (align, maximum_field_alignment);
+	    }
 	  rli->bitpos
-	    = size_binop (PLUS_EXPR, rli->bitpos,
-			  bitsize_int (binfo
-				       ? CLASSTYPE_ALIGN (type)
-				       : TYPE_ALIGN (type)));
+	    = size_binop (PLUS_EXPR, rli->bitpos, bitsize_int (align));
 	  normalize_rli (rli);
 	}
       else if (TREE_CODE (type) == NULLPTR_TYPE
