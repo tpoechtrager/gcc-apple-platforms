@@ -6051,6 +6051,14 @@ arm_function_value(const_tree type, const_tree func,
 
   mode = TYPE_MODE (type);
 
+  /* Clang for armv7k returns a vector of one float in s0.  */
+  if (TARGET_AAPCS16
+      && TARGET_HARD_FLOAT
+      && VECTOR_TYPE_P (type)
+      && known_eq (TYPE_VECTOR_SUBPARTS (type), 1U)
+      && TYPE_MODE (TREE_TYPE (type)) == SFmode)
+    return gen_rtx_REG (mode, FIRST_VFP_REGNUM);
+
   if (TARGET_AAPCS_PCS)
     return aapcs_allocate_return_reg (mode, type, func);
 
