@@ -4819,12 +4819,36 @@ may_delete_ctor_p (tree t)
 static bool
 clang_nontrivial_copy_init_p (tree t)
 {
-  if (CLASSTYPE_LAZY_COPY_CTOR (t))
-    lazily_declare_fn (sfk_copy_constructor, t);
-  if (CLASSTYPE_LAZY_MOVE_CTOR (t))
-    lazily_declare_fn (sfk_move_constructor, t);
-
   bool saw_non_deleted = false;
+
+  /* Work out whether the constructors that are not declared yet are deleted.
+     Declaring them as members of T is visible elsewhere, for example in the
+     contents of a module.  */
+  if (CLASSTYPE_LAZY_COPY_CTOR (t)
+      && !classtype_has_move_assign_or_move_ctor_p (t, true))
+    {
+      tree fn = implicitly_declare_fn (sfk_copy_constructor, t,
+				       TYPE_HAS_CONST_COPY_CTOR (t),
+				       NULL_TREE, NULL_TREE);
+      if (fn && !DECL_DELETED_FN (fn))
+	{
+	  if (TYPE_HAS_COMPLEX_COPY_CTOR (t))
+	    return true;
+	  saw_non_deleted = true;
+	}
+    }
+  if (CLASSTYPE_LAZY_MOVE_CTOR (t))
+    {
+      tree fn = implicitly_declare_fn (sfk_move_constructor, t, false,
+				       NULL_TREE, NULL_TREE);
+      if (fn && !DECL_DELETED_FN (fn))
+	{
+	  if (TYPE_HAS_COMPLEX_MOVE_CTOR (t))
+	    return true;
+	  saw_non_deleted = true;
+	}
+    }
+
   for (ovl_iterator iter (CLASSTYPE_CONSTRUCTORS (t)); iter; ++iter)
     {
       tree fn = *iter;
