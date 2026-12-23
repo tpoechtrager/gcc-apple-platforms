@@ -3966,6 +3966,15 @@ clang_abi_compat_p (int version)
   return compat != 0 && compat <= version;
 }
 
+/* Return true if the alignment of the bases of T is one byte.  Clang 6 and
+   older apply the packed attribute of a class to its bases too.  */
+
+static bool
+packed_base_p (tree t)
+{
+  return TYPE_PACKED (t) && clang_class_layout_p () && clang_abi_compat_p (6);
+}
+
 /* Check the data members (both static and non-static), class-scoped
    typedefs, etc., appearing in the declaration of T.  Issue
    appropriate diagnostics.  Sets ACCESS_DECLS to a list (in
@@ -4352,7 +4361,8 @@ check_field_decls (tree t, tree *access_decls,
      virtual table pointer.  */
   if (cant_pack
       && !(clang_class_layout_p ()
-	   && (packed_field || TYPE_CONTAINS_VPTR_P (t))))
+	   && (packed_field || TYPE_CONTAINS_VPTR_P (t)
+	       || (packed_base_p (t) && BINFO_N_BASE_BINFOS (TYPE_BINFO (t))))))
     TYPE_PACKED (t) = 0;
 
   /* Check anonymous struct/anonymous union fields.  */
@@ -4902,6 +4912,8 @@ layout_empty_base_or_field (record_layout_info rli, tree binfo_or_decl,
 
   bool clang_layout_p = clang_class_layout_p ();
   unsigned int align = CLASSTYPE_ALIGN (type);
+  if (!decl && packed_base_p (rli->t))
+    align = BITS_PER_UNIT;
   if (clang_layout_p && decl)
     {
       if (DECL_PACKED (decl))
@@ -5030,6 +5042,12 @@ build_base_field_1 (tree t, tree binfo, tree access, tree *&next_field)
     }
   SET_DECL_ALIGN (decl, CLASSTYPE_ALIGN (basetype));
   DECL_USER_ALIGN (decl) = CLASSTYPE_USER_ALIGN (basetype);
+  if (packed_base_p (t))
+    {
+      SET_DECL_ALIGN (decl, BITS_PER_UNIT);
+      DECL_USER_ALIGN (decl) = 0;
+      DECL_PACKED (decl) = 1;
+    }
   SET_DECL_MODE (decl, TYPE_MODE (basetype));
   DECL_FIELD_IS_BASE (decl) = 1;
 

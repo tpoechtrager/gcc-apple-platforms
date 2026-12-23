@@ -25795,7 +25795,8 @@ rejected.  All object files that exchange C++ classes or templates have to use
 the same ABI, and libstdc++ and libgcc are built with the default.
 
 With @samp{4}, a class with a move constructor or move assignment operator is
-passed in registers as if it had none.
+passed in registers as if it had none.  The @code{packed} attribute applies to
+base classes too.
 
 Some differences between Clang 4 and current Clang are not followed, among
 them that @code{alignof} returns the preferred alignment.

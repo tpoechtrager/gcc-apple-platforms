@@ -187,6 +187,9 @@ lvalue_kind (const_tree ref)
 	  op1_lvalue_kind |= clk_bitfield;
 	}
       else if (DECL_PACKED (TREE_OPERAND (ref, 1))
+	       /* A base is packed only with -fclang-abi-compat, and references
+		  bind to it as in Clang.  */
+	       && !DECL_FIELD_IS_BASE (TREE_OPERAND (ref, 1))
 	       /* With the layout of Clang, a packed class also packs members of
 		  non-POD type.  It must stay possible to bind a reference to
 		  them, for example to copy them.  */
