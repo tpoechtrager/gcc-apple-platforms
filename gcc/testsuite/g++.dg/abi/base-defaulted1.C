@@ -12,8 +12,13 @@ struct A
 };
 struct B: A
 {
-   unsigned char c;		// { dg-warning "offset" "" { target c++20 } }
+   unsigned char c;		// { dg-warning "offset" "" { target { c++20 && { ! *-*-darwin* } } } }
 };
 
 static_assert(sizeof(A) == (2 * sizeof(unsigned int)), "");
+#ifdef __APPLE__
+// Darwin follows Clang, which puts c into the tail padding of A.
+static_assert(sizeof(B) == (2 * sizeof(unsigned int)), "");
+#else
 static_assert(sizeof(B) == (3 * sizeof(unsigned int)), "");
+#endif
