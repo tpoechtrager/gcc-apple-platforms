@@ -448,6 +448,10 @@ typedef __WINT_TYPE__ wint_t;
 /* Type whose alignment is supported in every context and is at least
    as great as that of any standard type not using alignment
    specifiers.  */
+#ifdef __APPLE__
+/* Clang's definition for Apple platforms.  */
+typedef long double max_align_t;
+#else
 typedef struct {
   long long __max_align_ll __attribute__((__aligned__(__alignof__(long long))));
   long double __max_align_ld __attribute__((__aligned__(__alignof__(long double))));
@@ -457,11 +461,11 @@ typedef struct {
      architectures, but only on i386 is extra alignment needed for
      __float128.  When using the 32-bit Microsoft runtime, the
      alignment should be 8, to keep binary compatibility.  */
-#if (defined (__i386__) && !defined(__MINGW32__)) || \
-    (defined (__APPLE__) && defined (__aarch64__))
+#if defined(__i386__) && !defined(__MINGW32__)
   __float128 __max_align_f128 __attribute__((__aligned__(__alignof(__float128))));
 #endif
 } max_align_t;
+#endif
 #endif
 #endif /* C11 or C++11.  */
 

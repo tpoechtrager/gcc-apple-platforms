@@ -14,5 +14,13 @@
 
 #include <stddef.h>
 
-_Static_assert (_Alignof (max_align_t) >= _Alignof (TYPE),
+/* max_align_t of arm64 Darwin is long double as in Clang, which is less
+   aligned than the 128-bit types.  */
+#if defined __APPLE__ && defined __aarch64__
+# define NEEDED_ALIGN (_Alignof (TYPE) < 8 ? _Alignof (TYPE) : 8)
+#else
+# define NEEDED_ALIGN _Alignof (TYPE)
+#endif
+
+_Static_assert (_Alignof (max_align_t) >= NEEDED_ALIGN,
 		"max_align_t must be at least as aligned as _Float* types");
