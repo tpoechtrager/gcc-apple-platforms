@@ -1134,7 +1134,7 @@ darwin_bit_field_align (record_layout_info, tree field,
   if (!PCC_BITFIELD_TYPE_MATTERS)
     {
       /* Clang's boundary of a zero-width bit-field.  */
-      align = zero_width ? 32U : 1;
+      align = zero_width ? MAX (align, 32U) : 1;
     }
 
   unsigned int unpacked_align = MAX (align, explicit_align);
