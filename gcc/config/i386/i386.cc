@@ -18786,12 +18786,15 @@ ix86_constant_alignment (const_tree exp, HOST_WIDE_INT align)
 
 /* Implement TARGET_EMPTY_RECORD_P.  Clang for Darwin does not pass empty
    structures, see darwin_empty_record_p; on x86_64, unlike i386, also not a
-   C++ class with members of empty class type.  */
+   C++ class with members of empty class type.  An empty one of more than 16
+   bytes is in memory on x86_64, like any other of that size.  */
 
 static bool
 ix86_is_empty_record (const_tree type)
 {
 #if TARGET_MACHO
+  if (TARGET_64BIT && int_size_in_bytes (type) > 16)
+    return false;
   return darwin_empty_record_p (type, !TARGET_64BIT && darwin_cxx_p ());
 #endif
   if (!TARGET_64BIT)
