@@ -2322,6 +2322,20 @@ classify_argument (machine_mode mode, const_tree type,
 	  return 1;
 	}
 
+#if TARGET_MACHO
+      /* Clang passes a structure or union with an _Atomic member or a
+	 flexible array member in memory.  */
+      if (RECORD_OR_UNION_TYPE_P (type))
+	for (field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+	  if (TREE_CODE (field) == FIELD_DECL
+	      && TREE_TYPE (field) != error_mark_node
+	      && (TYPE_ATOMIC (strip_array_types (TREE_TYPE (field)))
+		  /* An array of zero elements has a size.  */
+		  || (TREE_CODE (TREE_TYPE (field)) == ARRAY_TYPE
+		      && !TYPE_SIZE (TREE_TYPE (field)))))
+	    return 0;
+#endif
+
       /* Classify each field of record and merge classes.  */
       switch (TREE_CODE (type))
 	{

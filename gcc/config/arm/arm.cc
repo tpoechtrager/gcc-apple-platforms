@@ -6317,6 +6317,10 @@ arm_integer_like_type_p (const_tree type)
   if (size < 0 || size > UNITS_PER_WORD)
     return false;
 
+  /* Nor is an _Atomic member for Clang for Darwin.  */
+  if (TARGET_MACHO && TYPE_ATOMIC (type))
+    return false;
+
   switch (TREE_CODE (type))
     {
     case INTEGER_TYPE:
