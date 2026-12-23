@@ -861,10 +861,11 @@ promote_function_mode (const_tree type, machine_mode mode, int *punsignedp,
 
       struct bitint_info info;
       bool ok;
+      info.extended_in_registers = false;
       ok = targetm.c.bitint_type_info (TYPE_PRECISION (type), &info);
       gcc_assert (ok);
 
-      if (!info.extended)
+      if (!info.extended && !info.extended_in_registers)
 	return mode;
       /* FALLTHRU */
     case INTEGER_TYPE:   case ENUMERAL_TYPE:   case BOOLEAN_TYPE:
@@ -922,10 +923,11 @@ promote_mode (const_tree type ATTRIBUTE_UNUSED, machine_mode mode,
 
       struct bitint_info info;
       bool ok;
+      info.extended_in_registers = false;
       ok = targetm.c.bitint_type_info (TYPE_PRECISION (type), &info);
       gcc_assert (ok);
 
-      if (!info.extended)
+      if (!info.extended && !info.extended_in_registers)
 	return mode;
       /* FALLTHRU */
     case INTEGER_TYPE:   case ENUMERAL_TYPE:   case BOOLEAN_TYPE:

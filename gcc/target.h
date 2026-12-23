@@ -83,6 +83,9 @@ struct bitint_info {
   machine_mode abi_limb_mode, limb_mode;
   bool big_endian;
   enum bitint_ext extended;
+  /* Arguments and return values are extended to a register although
+     EXTENDED is bitint_ext_undef.  */
+  bool extended_in_registers;
 };
 
 /* Types of memory operation understood by the "by_pieces" infrastructure.

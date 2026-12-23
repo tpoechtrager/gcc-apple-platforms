@@ -1067,7 +1067,9 @@ significant.  If @code{info->extended} is false, the bits above or equal to
 @var{N} are undefined when stored in a register or memory, otherwise they
 are zero or sign extended depending on if it is
 @code{unsigned _BitInt(@var{N})} or one of @code{_BitInt(@var{N})} or
-@code{signed _BitInt(@var{N})}.  Alignment of the type is
+@code{signed _BitInt(@var{N})}.  If only
+@code{info->extended_in_registers} is true, they are extended like that in
+arguments and return values but undefined in memory.  Alignment of the type is
 @code{GET_MODE_ALIGNMENT (info->limb_mode)}.
 @end deftypefn
 
