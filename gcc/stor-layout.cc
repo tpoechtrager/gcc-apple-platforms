@@ -44,6 +44,10 @@ along with GCC; see the file COPYING3.  If not see
 #include "debug.h"
 #include "calls.h"
 
+#ifndef TARGET_MACHO
+#define TARGET_MACHO 0
+#endif
+
 /* Data type for the expressions representing sizes of data types.
    It is the first integer type laid out.  */
 tree sizetype_tab[(int) stk_type_kind_last];
@@ -56,6 +60,7 @@ static tree self_referential_size (tree);
 static void finalize_record_size (record_layout_info);
 static void finalize_type_size (tree);
 static void place_union_field (record_layout_info, tree);
+static void handle_warn_if_not_align (tree, unsigned int);
 static int excess_unit_span (HOST_WIDE_INT, HOST_WIDE_INT, HOST_WIDE_INT,
 			     HOST_WIDE_INT, tree);
 extern void debug_rli (record_layout_info);
@@ -1057,6 +1062,155 @@ rli_size_so_far (record_layout_info rli)
   return bit_from_pos (rli->offset, rli->bitpos);
 }
 
+/* Darwin lays out bit-fields as Clang does, not as the code of this file
+   does for other targets.  */
+
+/* Return true if FIELD is a bit-field that Darwin's rules place.  Those of
+   ms_struct records are laid out by the code for ms_struct.  */
+
+static bool
+darwin_bit_field_p (tree field)
+{
+  return (TARGET_MACHO
+	  && TREE_CODE (field) == FIELD_DECL
+	  && (DECL_BIT_FIELD (field) || DECL_BIT_FIELD_TYPE (field))
+	  && TREE_CODE (TREE_TYPE (field)) != ERROR_MARK
+	  && !targetm.ms_bitfield_layout_p (DECL_FIELD_CONTEXT (field))
+	  && DECL_SIZE (field)
+	  && tree_fits_uhwi_p (DECL_SIZE (field))
+	  && tree_fits_uhwi_p (TYPE_SIZE (TREE_TYPE (field)))
+	  && (tree_to_uhwi (DECL_SIZE (field))
+	      <= tree_to_uhwi (TYPE_SIZE (TREE_TYPE (field)))));
+}
+
+/* Return the alignment that an aligned attribute on the bit-field FIELD
+   itself asks for, or 0.  DECL_ALIGN does not say, as layout_decl raises
+   it to the alignment of the type.  */
+
+static unsigned int
+darwin_explicit_bit_field_align (tree field)
+{
+  unsigned int align = 0;
+
+  for (tree attr = lookup_attribute ("aligned", DECL_ATTRIBUTES (field));
+       attr; attr = lookup_attribute ("aligned", TREE_CHAIN (attr)))
+    {
+      tree value = TREE_VALUE (attr);
+      if (!value)
+	{
+	  align = MAX (align, ATTRIBUTE_ALIGNED_VALUE);
+	  continue;
+	}
+      value = TREE_VALUE (value);
+      STRIP_NOPS (value);
+      if (TREE_CODE (value) == CONST_DECL)
+	value = DECL_INITIAL (value);
+      if (tree_fits_uhwi_p (value))
+	align = MAX (align, tree_to_uhwi (value) * BITS_PER_UNIT);
+      else if (DECL_USER_ALIGN (field))
+	align = MAX (align, DECL_ALIGN (field));
+    }
+
+  return align;
+}
+
+/* Return the alignment in bits that Clang uses to place the bit-field
+   FIELD of RLI->T.  EXPLICIT_ALIGN is that of the aligned attribute on the
+   field.  */
+
+static unsigned int
+darwin_bit_field_align (record_layout_info, tree field,
+			unsigned int explicit_align)
+{
+  tree type = TREE_TYPE (field);
+  bool zero_width = integer_zerop (DECL_SIZE (field));
+  unsigned int align = TYPE_ALIGN (type);
+
+#ifdef ADJUST_FIELD_ALIGN
+  if (! TYPE_USER_ALIGN (type) && !(zero_width && !PCC_BITFIELD_TYPE_MATTERS))
+    align = ADJUST_FIELD_ALIGN (field, type, align);
+#endif
+
+  if (!PCC_BITFIELD_TYPE_MATTERS)
+    {
+      /* Clang's boundary of a zero-width bit-field.  */
+      align = zero_width ? 32U : 1;
+    }
+
+  unsigned int unpacked_align = MAX (align, explicit_align);
+  if (DECL_PACKED (field) && !zero_width)
+    align = 1;
+  align = MAX (align, explicit_align);
+
+  /* #pragma pack overrides the aligned attribute.  */
+  if (maximum_field_alignment != 0 && !zero_width)
+    {
+      unpacked_align = MIN (unpacked_align, maximum_field_alignment);
+      if (DECL_PACKED (field))
+	align = unpacked_align;
+      else
+	align = MIN (align, maximum_field_alignment);
+    }
+
+  return align;
+}
+
+/* Place the bit-field FIELD in the record RLI->T as Clang does.  */
+
+static void
+darwin_place_bit_field (record_layout_info rli, tree field)
+{
+  tree type = TREE_TYPE (field);
+  unsigned int explicit_align = darwin_explicit_bit_field_align (field);
+  unsigned int align = darwin_bit_field_align (rli, field, explicit_align);
+  unsigned HOST_WIDE_INT size = tree_to_uhwi (DECL_SIZE (field));
+  unsigned HOST_WIDE_INT unit = tree_to_uhwi (TYPE_SIZE (type));
+  unsigned HOST_WIDE_INT data_size
+    = (tree_to_uhwi (rli->offset) * BITS_PER_UNIT
+       + tree_to_uhwi (rli->bitpos));
+  unsigned HOST_WIDE_INT pos = data_size, end;
+
+  /* The note about GCC 4.4 that place_field gives for the other
+     targets.  */
+  if (PCC_BITFIELD_TYPE_MATTERS
+      && warn_packed_bitfield_compat == 1
+      && maximum_field_alignment == 0
+      && size != 0
+      && DECL_PACKED (field)
+      && TYPE_ALIGN (type) <= BITS_PER_UNIT
+      && (pos & (TYPE_ALIGN (type) - 1)) + size > unit)
+    inform (input_location,
+	    "offset of packed bit-field %qD has changed in GCC 4.4",
+	    field);
+
+  if (size == 0
+      || (maximum_field_alignment == 0
+	  && (pos & (align - 1)) + size > unit))
+    pos = ROUND_UP (pos, (unsigned HOST_WIDE_INT) align);
+  else if (explicit_align)
+    pos = ROUND_UP (pos, (unsigned HOST_WIDE_INT) explicit_align);
+  end = pos + size;
+
+  rli->offset = size_zero_node;
+  rli->bitpos = bitsize_int (pos);
+  normalize_rli (rli);
+  DECL_FIELD_OFFSET (field) = rli->offset;
+  DECL_FIELD_BIT_OFFSET (field) = rli->bitpos;
+  SET_DECL_OFFSET_ALIGN (field, rli->offset_align);
+  handle_warn_if_not_align (field, rli->record_align);
+
+  unsigned int actual_align
+    = pos ? least_bit_hwi (pos) : MAX (BIGGEST_ALIGNMENT, rli->record_align);
+  layout_decl (field, actual_align);
+  /* The field may be less aligned than its type.  */
+  if (DECL_BIT_FIELD (field) && DECL_ALIGN (field) > actual_align)
+    SET_DECL_ALIGN (field, actual_align);
+
+  rli->offset = size_zero_node;
+  rli->bitpos = bitsize_int (end);
+  normalize_rli (rli);
+}
+
 /* FIELD is about to be added to RLI->T.  The alignment (in bits) of
    the next available location within the record is given by KNOWN_ALIGN.
    Update the variable alignment fields in RLI, and return the alignment
@@ -1090,7 +1244,25 @@ update_alignment_for_field (record_layout_info rli, tree field,
   /* Record must have at least as much alignment as any field.
      Otherwise, the alignment of the field within the record is
      meaningless.  */
-  if (targetm.ms_bitfield_layout_p (rli->t))
+  if (darwin_bit_field_p (field))
+    {
+      unsigned int explicit_align = darwin_explicit_bit_field_align (field);
+      unsigned int align
+	= darwin_bit_field_align (rli, field, explicit_align);
+
+      /* An unnamed bit-field aligns the structure only where the type of
+	 a bit-field does not.  */
+      if ((DECL_NAME (field) || !PCC_BITFIELD_TYPE_MATTERS)
+	  && align >= BITS_PER_UNIT)
+	{
+	  rli->record_align = MAX (rli->record_align, align);
+	  rli->unpacked_align = MAX (rli->unpacked_align, TYPE_ALIGN (type));
+	}
+      if (PCC_BITFIELD_TYPE_MATTERS && !DECL_PACKED (field))
+	user_align |= TYPE_USER_ALIGN (type);
+      SET_TYPE_WARN_IF_NOT_ALIGN (rli->t, TYPE_WARN_IF_NOT_ALIGN (type));
+    }
+  else if (targetm.ms_bitfield_layout_p (rli->t))
     {
       /* Here, the alignment of the underlying type of a bitfield can
 	 affect the alignment of a record; even a zero-sized field
@@ -1371,6 +1543,12 @@ place_field (record_layout_info rli, tree field)
 
   /* Does this field automatically have alignment it needs by virtue
      of the fields that precede it and the record's own alignment?  */
+  if (darwin_bit_field_p (field) && tree_fits_uhwi_p (rli->offset))
+    {
+      darwin_place_bit_field (rli, field);
+      return;
+    }
+
   if (known_align < desired_align
       && (! targetm.ms_bitfield_layout_p (rli->t)
 	  || rli->prev_field == NULL))

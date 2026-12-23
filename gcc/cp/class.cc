@@ -7543,8 +7543,23 @@ layout_class_type (tree t, tree *virtuals_p)
 	      maximum_field_alignment = 0;
 	      DECL_PACKED (field) = 0;
 	    }
+	  /* The field now has the size of INTEGER_TYPE, which can fit its
+	     declared type.  Clang places it like a member of that size, not
+	     like a bit-field.  */
+	  bool bit_field = DECL_BIT_FIELD (field);
+	  tree bit_field_type = DECL_BIT_FIELD_TYPE (field);
+	  if (clang_class_layout_p ())
+	    {
+	      DECL_BIT_FIELD (field) = 0;
+	      DECL_BIT_FIELD_TYPE (field) = NULL_TREE;
+	    }
 	  layout_nonempty_base_or_field (rli, field, NULL_TREE,
 					 empty_base_offsets);
+	  if (clang_class_layout_p ())
+	    {
+	      DECL_BIT_FIELD (field) = bit_field;
+	      DECL_BIT_FIELD_TYPE (field) = bit_field_type;
+	    }
 	  if (was_unnamed_p)
 	    DECL_NAME (field) = NULL_TREE;
 	  /* Now that layout has been performed, set the size of the
