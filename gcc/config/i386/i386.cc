@@ -4477,6 +4477,59 @@ ix86_libcall_value (machine_mode mode)
   return ix86_function_value_1 (NULL, NULL, mode, mode);
 }
 
+#if TARGET_MACHO
+/* Return true if Clang for i386 Darwin returns a value of TYPE, which is a
+   part of a structure or union, in registers
+   (X86_32ABIInfo::shouldReturnTypeInRegister).  Not so for a size that is not
+   1, 2, 4 or 8 bytes, a 64-bit vector, _BitInt and _Atomic.  */
+
+static bool
+ix86_darwin_returns_in_regs_p (const_tree type)
+{
+  HOST_WIDE_INT size = int_size_in_bytes (type);
+
+  if (!(size == 1 || size == 2 || size == 4 || size == 8) || TYPE_ATOMIC (type))
+    return false;
+
+  switch (TREE_CODE (type))
+    {
+    case BITINT_TYPE:
+      return false;
+
+    case VECTOR_TYPE:
+      return size != 8;
+
+    case ARRAY_TYPE:
+      return ix86_darwin_returns_in_regs_p (TREE_TYPE (type));
+
+    case RECORD_TYPE:
+    case UNION_TYPE:
+    case QUAL_UNION_TYPE:
+      break;
+
+    default:
+      return true;
+    }
+
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    {
+      if (TREE_CODE (field) != FIELD_DECL
+	  || DECL_PADDING_P (field)
+	  /* Clang does not look at base classes.  */
+	  || (DECL_ARTIFICIAL (field)
+	      && RECORD_OR_UNION_TYPE_P (TREE_TYPE (field)))
+	  || darwin_empty_field_p (field, darwin_cxx_p ()))
+	continue;
+
+      tree field_type = (DECL_BIT_FIELD_TYPE (field)
+			 ? DECL_BIT_FIELD_TYPE (field) : TREE_TYPE (field));
+      if (!ix86_darwin_returns_in_regs_p (field_type))
+	return false;
+    }
+  return true;
+}
+#endif
+
 /* Return true iff type is returned in memory.  */
 
 static bool
@@ -4514,6 +4567,12 @@ ix86_return_in_memory (const_tree type, const_tree fntype ATTRIBUTE_UNUSED)
   else
     {
       size = int_size_in_bytes (type);
+
+#if TARGET_MACHO
+      if (RECORD_OR_UNION_TYPE_P (type)
+	  && !ix86_darwin_returns_in_regs_p (type))
+	return true;
+#endif
 
       /* Intel MCU psABI returns scalars and aggregates no larger than 8
 	 bytes in registers.  */
