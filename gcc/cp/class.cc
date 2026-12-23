@@ -6697,10 +6697,13 @@ has_alignas_p (tree t)
 
 /* Return true if a member function of T is not trivial, which makes T a
    non-POD by the rules of C++11.  This tests the flags, as the implicitly
-   declared functions are not declared yet.  */
+   declared functions are not declared yet.  CANT_HAVE_CONST_CTOR and
+   CANT_HAVE_CONST_ASSIGNMENT are nonzero if a base or member of T takes a
+   non-const reference to copy.  */
 
 static bool
-clang_nontrivial_p (tree t)
+clang_nontrivial_p (tree t, int cant_have_const_ctor,
+		    int cant_have_const_assignment)
 {
   if (!TYPE_HAS_DEFAULT_CONSTRUCTOR (t)
       || TYPE_HAS_COMPLEX_DFLT (t)
@@ -6715,6 +6718,9 @@ clang_nontrivial_p (tree t)
   bool has_move_assign_p = CLASSTYPE_LAZY_MOVE_ASSIGN (t);
   bool trivial_move_assign_p = !TYPE_HAS_COMPLEX_MOVE_ASSIGN (t);
   bool alignas_p = has_alignas_p (t);
+  bool user_dtor_p = false;
+  bool user_copy_ctor_p = false, user_copy_assign_p = false;
+  bool user_move_ctor_p = false, user_move_assign_p = false;
   for (tree fn = TYPE_FIELDS (t); fn; fn = DECL_CHAIN (fn))
     if (TREE_CODE (fn) == FUNCTION_DECL && !DECL_ARTIFICIAL (fn))
       {
@@ -6723,14 +6729,28 @@ clang_nontrivial_p (tree t)
 	if (move_fn_p (fn))
 	  {
 	    if (assign_p)
-	      has_move_assign_p = true;
+	      has_move_assign_p = user_move_assign_p = true;
 	    else if (DECL_CONSTRUCTOR_P (fn))
-	      has_move_ctor_p = true;
+	      has_move_ctor_p = user_move_ctor_p = true;
 	  }
+	else if (assign_p && copy_fn_p (fn))
+	  user_copy_assign_p = true;
+	else if (DECL_CONSTRUCTOR_P (fn) && copy_fn_p (fn))
+	  user_copy_ctor_p = true;
+	else if (DECL_DESTRUCTOR_P (fn))
+	  user_dtor_p = true;
 
 	/* For Clang, a deleted copy assignment operator that takes its argument
 	   by value is not trivial.  */
 	if (assign_p && DECL_DELETED_FN (fn) && copy_fn_p (fn) < 0)
+	  return true;
+
+	/* A defaulted or deleted copy function that takes a const reference,
+	   where the implicit one would not, is not trivial either.  */
+	if ((DECL_DEFAULTED_IN_CLASS_P (fn) || DECL_DELETED_FN (fn))
+	    && (DECL_CONSTRUCTOR_P (fn) ? cant_have_const_ctor
+		: assign_p ? cant_have_const_assignment : 0)
+	    && copy_fn_p (fn) == 2)
 	  return true;
 
 	/* Clang checks the alignment of the alignas specifier before it knows
@@ -6753,6 +6773,16 @@ clang_nontrivial_p (tree t)
 	  }
       }
 
+  /* For Clang, an implicit copy function that takes a non-const reference
+     is not trivial, unless T declares the destructor or one of the other
+     kind of copy and move functions.  */
+  if (!user_dtor_p
+      && ((CLASSTYPE_LAZY_COPY_CTOR (t) && !TYPE_HAS_CONST_COPY_CTOR (t)
+	   && !user_copy_assign_p && !user_move_assign_p)
+	  || (CLASSTYPE_LAZY_COPY_ASSIGN (t) && !TYPE_HAS_CONST_COPY_ASSIGN (t)
+	      && !user_copy_ctor_p && !user_move_ctor_p)))
+    return true;
+
   return ((has_move_ctor_p && TYPE_HAS_COMPLEX_MOVE_CTOR (t))
 	  || (has_move_assign_p && !trivial_move_assign_p));
 }
@@ -6762,14 +6792,17 @@ clang_nontrivial_p (tree t)
    them.  */
 
 static void
-set_clang_layout_pod (tree t)
+set_clang_layout_pod (tree t, int cant_have_const_ctor,
+		      int cant_have_const_assignment)
 {
   CLASSTYPE_NON_CXX98_POD (t) = clang_non_cxx98_pod_p (t);
   CLASSTYPE_NON_CXX11_STD_LAYOUT (t) = clang_non_cxx11_std_layout_p (t);
 
   if (targetm.cxx.layout_pod_is_cxx11 ())
     CLASSTYPE_NON_LAYOUT_POD_P (t)
-      = CLASSTYPE_NON_CXX11_STD_LAYOUT (t) || clang_nontrivial_p (t);
+      = (CLASSTYPE_NON_CXX11_STD_LAYOUT (t)
+	 || clang_nontrivial_p (t, cant_have_const_ctor,
+				cant_have_const_assignment));
   else
     CLASSTYPE_NON_LAYOUT_POD_P (t) = CLASSTYPE_NON_CXX98_POD (t);
 
@@ -7009,7 +7042,7 @@ check_bases_and_members (tree t)
   propagate_class_warmth_attribute (t);
 
   if (clang_class_layout_p ())
-    set_clang_layout_pod (t);
+    set_clang_layout_pod (t, cant_have_const_ctor, no_const_asn_ref);
 }
 
 /* If T needs a pointer to its virtual function table, set TYPE_VFIELD
