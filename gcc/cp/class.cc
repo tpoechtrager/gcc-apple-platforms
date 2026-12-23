@@ -7488,7 +7488,13 @@ layout_class_type (tree t, tree *virtuals_p)
 	     padding.  */
 
 	  /* Do not pick a type bigger than MAX_FIXED_MODE_SIZE.  */
-	  tree limit = size_int (MAX_FIXED_MODE_SIZE);
+	  unsigned int max_size = MAX_FIXED_MODE_SIZE;
+	  /* Clang only picks a 128-bit type on arm64.  The other target with
+	     the C++11 rules of POD, armv7k, has no such type.  */
+	  if (clang_class_layout_p ()
+	      && !targetm.cxx.layout_pod_is_cxx11 ())
+	    max_size = MIN (max_size, 64);
+	  tree limit = size_int (max_size);
 	  if (tree_int_cst_lt (DECL_SIZE (field), limit))
 	    limit = DECL_SIZE (field);
 
@@ -7530,6 +7536,13 @@ layout_class_type (tree t, tree *virtuals_p)
 	  DECL_SIZE (field) = TYPE_SIZE (integer_type);
 	  SET_DECL_ALIGN (field, TYPE_ALIGN (integer_type));
 	  DECL_USER_ALIGN (field) = TYPE_USER_ALIGN (integer_type);
+	  /* Clang ignores the packed attribute and #pragma pack here.  */
+	  temp_override<unsigned int> max_align (maximum_field_alignment);
+	  if (clang_class_layout_p ())
+	    {
+	      maximum_field_alignment = 0;
+	      DECL_PACKED (field) = 0;
+	    }
 	  layout_nonempty_base_or_field (rli, field, NULL_TREE,
 					 empty_base_offsets);
 	  if (was_unnamed_p)
