@@ -2440,6 +2440,20 @@ classify_argument (machine_mode mode, const_tree type,
 	  return 1;
 	}
 
+#if TARGET_MACHO
+      /* Clang passes a structure or union with an _Atomic member or a
+	 flexible array member in memory.  */
+      if (RECORD_OR_UNION_TYPE_P (type))
+	for (field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+	  if (TREE_CODE (field) == FIELD_DECL
+	      && TREE_TYPE (field) != error_mark_node
+	      && (TYPE_ATOMIC (strip_array_types (TREE_TYPE (field)))
+		  /* An array of zero elements has a size.  */
+		  || (TREE_CODE (TREE_TYPE (field)) == ARRAY_TYPE
+		      && !TYPE_SIZE (TREE_TYPE (field)))))
+	    return 0;
+#endif
+
       /* Classify each field of record and merge classes.  */
       switch (TREE_CODE (type))
 	{
@@ -2463,6 +2477,15 @@ classify_argument (machine_mode mode, const_tree type,
 		  /* Index of the first eightbyte of
 		     TYPE that FIELD occupies.  */
 		  int first_word = field_rel_bitpos / 64;
+
+		  /* Clang ignores unnamed bit-fields on Darwin.  Those of zero
+		     width are left to the code below, which notes the change in
+		     GCC 12.1.  */
+		  if (TARGET_MACHO
+		      && integral_bit_field_p (field)
+		      && !DECL_NAME (field)
+		      && !integer_zerop (DECL_SIZE (field)))
+		    continue;
 
 		  /* Bitfields are always classified as integer.
 		     Handle them early, since later code would
@@ -2625,6 +2648,12 @@ classify_argument (machine_mode mode, const_tree type,
 		  tree field_type = TREE_TYPE (field);
 
 		  if (field_type == error_mark_node)
+		    continue;
+
+		  /* Clang ignores unnamed bit-fields on Darwin.  */
+		  if (TARGET_MACHO
+		      && integral_bit_field_p (field)
+		      && !DECL_NAME (field))
 		    continue;
 
 		  /* A zero-width bit-field occupies no storage.  */
@@ -3675,6 +3704,9 @@ ix86_function_arg_advance (cumulative_args_t cum_v,
   if (!cum->caller && cfun->machine->func_type != TYPE_NORMAL)
     return;
 
+  if (TARGET_MACHO && arg.type && TYPE_EMPTY_P (arg.type))
+    return;
+
   bytes = arg.promoted_size_in_bytes ();
   words = CEIL (bytes, UNITS_PER_WORD);
 
@@ -3958,6 +3990,10 @@ ix86_function_arg (cumulative_args_t cum_v, const function_arg_info &arg)
   machine_mode mode = arg.mode;
   HOST_WIDE_INT bytes, words;
   rtx reg;
+
+  /* An empty record takes no register.  */
+  if (TARGET_MACHO && arg.type && TYPE_EMPTY_P (arg.type))
+    return NULL_RTX;
 
   if (!cum->caller && cfun->machine->func_type != TYPE_NORMAL)
     {
@@ -5400,7 +5436,8 @@ ix86_gimplify_va_arg (tree valist, tree type, gimple_seq *pre_p,
   /* Unnamed 256 and 512bit vector parameters are passed on stack.  See
      function_arg_64.  */
   enum x86_64_reg_class regclass[MAX_CLASSES];
-  if (classify_argument (nat_mode, type, regclass, 0) > 2)
+  if ((TARGET_MACHO && TYPE_EMPTY_P (type))
+      || classify_argument (nat_mode, type, regclass, 0) > 2)
     container = NULL;
   else
     container = construct_container (nat_mode, TYPE_MODE (type),
@@ -19103,11 +19140,19 @@ ix86_constant_alignment (const_tree exp, HOST_WIDE_INT align)
   return align;
 }
 
-/* Implement TARGET_EMPTY_RECORD_P.  */
+/* Implement TARGET_EMPTY_RECORD_P.  Clang for Darwin does not pass empty
+   structures, see darwin_empty_record_p; on x86_64, unlike i386, also not a
+   C++ class with members of empty class type.  An empty one of more than 16
+   bytes is in memory on x86_64, like any other of that size.  */
 
 static bool
 ix86_is_empty_record (const_tree type)
 {
+#if TARGET_MACHO
+  if (TARGET_64BIT && int_size_in_bytes (type) > 16)
+    return false;
+  return darwin_empty_record_p (type, !TARGET_64BIT && darwin_cxx_p ());
+#endif
   if (!TARGET_64BIT)
     return false;
   return default_is_empty_record (type);

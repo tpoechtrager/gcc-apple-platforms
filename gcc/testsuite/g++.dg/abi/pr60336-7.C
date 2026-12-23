@@ -14,4 +14,6 @@ yyy (void)
   xxx (y);
 }
 
-// { dg-final { scan-assembler "jmp\[\t \]+\[^\$\]*?_Z3xxx9true_type" { target { { i?86-*-* x86_64-*-* } && { ! { ia32 } } } } } }
+// { dg-final { scan-assembler "jmp\[\t \]+\[^\$\]*?_Z3xxx9true_type" { target { { { i?86-*-* x86_64-*-* } && { ! { ia32 } } } && { ! *-*-darwin* } } } } }
+// Darwin follows Clang and passes a large empty structure in memory.
+// { dg-final { scan-assembler "call\[\t \]+\[^\$\]*?_Z3xxx9true_type" { target { { { i?86-*-* x86_64-*-* } && { ! { ia32 } } } && *-*-darwin* } } } }
