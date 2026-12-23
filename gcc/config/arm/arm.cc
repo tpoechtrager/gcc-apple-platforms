@@ -6878,6 +6878,13 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 	    if (TREE_CODE (field) != FIELD_DECL)
 	      continue;
 
+	    /* Clang ignores a zero-width bit-field of a union on armv7k,
+	       as it does that of a structure.  */
+	    if (TARGET_AAPCS16
+		&& DECL_BIT_FIELD (field)
+		&& integer_zerop (DECL_SIZE (field)))
+	      continue;
+
 	    sub_count = aapcs_vfp_sub_candidate (TREE_TYPE (field), modep,
 						 warn_psabi_flags);
 	    if (sub_count < 0)
