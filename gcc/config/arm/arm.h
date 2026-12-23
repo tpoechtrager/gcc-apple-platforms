@@ -137,6 +137,14 @@ extern tree arm_bf16_ptr_type_node;
 #define ARM_FRAME_RECORD 0
 #endif
 
+/* Whether the C++ ABI is the ARM variant of the generic one: guard variables
+   have 32 bits, array cookies have the size of an element, and constructors and
+   destructors return this.  The rest of the C++ ABI for the ARM Architecture
+   depends on TARGET_AAPCS_BASED.  */
+#ifndef TARGET_ARM_CXX_ABI
+#define TARGET_ARM_CXX_ABI TARGET_AAPCS_BASED
+#endif
+
 /* Whether the target uses Mach-O.  arm/darwin.h sets it to 1.  */
 #define TARGET_MACHO 0
 

@@ -37,9 +37,9 @@ namespace __cxxabiv1
   {
 #endif
 
-#ifdef __ARM_EABI__
+#if defined __ARM_EABI__ || defined __APPLE__
   // The ARM EABI uses the least significant bit of a 32-bit
-  // guard variable.
+  // guard variable.  iOS uses the same variant of the C++ ABI.
 #define _GLIBCXX_GUARD_TEST(x) ((*(x) & 1) != 0)
 #define _GLIBCXX_GUARD_SET(x) *(x) = 1
 #define _GLIBCXX_GUARD_BIT 1
@@ -61,7 +61,7 @@ namespace __cxxabiv1
   // Constructors and destructors return the "this" pointer.
   typedef void * __cxa_cdtor_return_type;
 
-#else // __ARM_EABI__
+#else // __ARM_EABI__ || __APPLE__
 
   // The generic ABI uses the first byte of a 64-bit guard variable.
 #define _GLIBCXX_GUARD_TEST(x) (*(char *) (x) != 0)
@@ -77,7 +77,7 @@ namespace __cxxabiv1
   // Constructors and destructors do not return a value.
   typedef void __cxa_cdtor_return_type;
 
-#endif //!__ARM_EABI__
+#endif // !__ARM_EABI__ && !__APPLE__
 
 #ifdef __cplusplus
   }
