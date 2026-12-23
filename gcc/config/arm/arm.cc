@@ -157,6 +157,7 @@ static machine_mode arm_promote_function_mode (cumulative_args_t,
 					       int *, const_tree, int);
 static bool arm_return_in_memory (const_tree, const_tree);
 static rtx arm_function_value (const_tree, const_tree, bool);
+static machine_mode arm_return_widened_vector_mode (const_tree);
 static rtx arm_libcall_value_1 (machine_mode);
 static rtx arm_libcall_value (machine_mode, const_rtx);
 static bool arm_function_value_regno_p (const unsigned int);
@@ -515,6 +516,11 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 
 #undef  TARGET_FUNCTION_OK_FOR_SIBCALL
 #define TARGET_FUNCTION_OK_FOR_SIBCALL arm_function_ok_for_sibcall
+
+#if TARGET_MACHO
+#undef  TARGET_RETURN_WIDENED_VECTOR_MODE
+#define TARGET_RETURN_WIDENED_VECTOR_MODE arm_return_widened_vector_mode
+#endif
 
 #undef  TARGET_FUNCTION_VALUE
 #define TARGET_FUNCTION_VALUE arm_function_value
@@ -5948,6 +5954,28 @@ arm_canonicalize_comparison (int *code, rtx *op0, rtx *op1,
 }
 
 
+/* Implement TARGET_RETURN_WIDENED_VECTOR_MODE.  Clang for Darwin returns a
+   vector of integers of less than 8 bytes like a vector of 8 bytes, or
+   without NEON with one element in each register.  */
+
+static machine_mode
+arm_return_widened_vector_mode (const_tree type ATTRIBUTE_UNUSED)
+{
+#if TARGET_MACHO
+  if (VECTOR_TYPE_P (type)
+      && INTEGRAL_TYPE_P (TREE_TYPE (type))
+      && known_gt (TYPE_VECTOR_SUBPARTS (type), 1U)
+      && IN_RANGE (int_size_in_bytes (type), 2, 4))
+    {
+      unsigned int nunits = TYPE_VECTOR_SUBPARTS (type).to_constant ();
+      if (TARGET_NEON)
+	return DImode;
+      return int_mode_for_size (nunits * BITS_PER_WORD, 0).require ();
+    }
+#endif
+  return VOIDmode;
+}
+
 /* Define how to find the value returned by a function.  */
 
 static rtx
@@ -6164,6 +6192,106 @@ arm_apply_result_size (void)
   return size;
 }
 
+/* Return true if TYPE is a structure or union that Clang calls empty
+   (isEmptyRecord in clang/lib/CodeGen/ABIInfoImpl.cpp) when it returns
+   a value of it: all its fields are unnamed bit-fields or empty records.
+   Arrays are not allowed.  Clang does not return such a value at all.  */
+
+static bool
+arm_empty_record_p (const_tree type)
+{
+  if (TREE_CODE (type) != RECORD_TYPE && TREE_CODE (type) != UNION_TYPE)
+    return false;
+
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    {
+      if (TREE_CODE (field) != FIELD_DECL)
+	continue;
+      if (DECL_BIT_FIELD_TYPE (field) && !DECL_NAME (field))
+	continue;
+      if (DECL_BIT_FIELD_TYPE (field)
+	  || !arm_empty_record_p (TREE_TYPE (field)))
+	return false;
+    }
+  return true;
+}
+
+/* Return true if TYPE is "integer like" in the sense of the APCS, as Clang
+   (isIntegerLikeType in clang/lib/CodeGen/Targets/ARM.cpp) implements it for
+   the aggregates that are returned in r0: the size is at most one word, a
+   scalar is an integer, a character, a boolean or a pointer (not a
+   floating-point number, a vector, an enumeration or _BitInt), a complex
+   number must have such an element, and a structure or union has fields
+   at offset zero of such types.  A structure has at most one field that is
+   not a bit-field and no field after one that is a bit-field, and a bit-field
+   is checked by its declared type.  Base classes are not fields.  */
+
+static bool
+arm_integer_like_type_p (const_tree type)
+{
+  HOST_WIDE_INT size = int_size_in_bytes (type);
+
+  if (size < 0 || size > UNITS_PER_WORD)
+    return false;
+
+  /* Nor is an _Atomic member for Clang for Darwin.  */
+  if (TARGET_MACHO && TYPE_ATOMIC (type))
+    return false;
+
+  switch (TREE_CODE (type))
+    {
+    case INTEGER_TYPE:
+    case BOOLEAN_TYPE:
+    case POINTER_TYPE:
+    case NULLPTR_TYPE:
+      return true;
+
+    case COMPLEX_TYPE:
+      return arm_integer_like_type_p (TREE_TYPE (type));
+
+    case RECORD_TYPE:
+    case UNION_TYPE:
+      {
+	bool is_union = TREE_CODE (type) == UNION_TYPE;
+	bool had_field = false;
+
+	for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+	  {
+	    /* The fields of the base classes of C++ are artificial and
+	       unnamed.  */
+	    if (TREE_CODE (field) != FIELD_DECL
+		|| (DECL_ARTIFICIAL (field) && !DECL_NAME (field)))
+	      continue;
+
+	    if (DECL_BIT_FIELD_TYPE (field))
+	      {
+		if (!is_union)
+		  had_field = true;
+		if (!arm_integer_like_type_p (DECL_BIT_FIELD_TYPE (field)))
+		  return false;
+		continue;
+	      }
+
+	    if (!integer_zerop (DECL_FIELD_OFFSET (field))
+		|| !integer_zerop (DECL_FIELD_BIT_OFFSET (field))
+		|| !arm_integer_like_type_p (TREE_TYPE (field)))
+	      return false;
+
+	    if (!is_union)
+	      {
+		if (had_field)
+		  return false;
+		had_field = true;
+	      }
+	  }
+	return true;
+      }
+
+    default:
+      return false;
+    }
+}
+
 /* Decide whether TYPE should be returned in memory (true)
    or in a register (false).  FNTYPE is the type of the function making
    the call.  */
@@ -6235,6 +6363,11 @@ arm_return_in_memory (const_tree type, const_tree fntype)
      we will want to return it via memory and not in a register.  */
   if (size < 0 || size > UNITS_PER_WORD)
     return true;
+
+  /* Clang decides it differently, see arm_integer_like_type_p.  */
+  if (ARM_APCS_INTEGER_LIKE_AS_CLANG
+      && (TREE_CODE (type) == RECORD_TYPE || TREE_CODE (type) == UNION_TYPE))
+    return !arm_empty_record_p (type) && !arm_integer_like_type_p (type);
 
   if (TREE_CODE (type) == RECORD_TYPE)
     {
@@ -7360,6 +7493,9 @@ arm_function_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
       return pcum->aapcs_reg;
     }
 
+  if (arg.type && TYPE_EMPTY_P (arg.type))
+    return NULL_RTX;
+
   /* Put doubleword aligned quantities in even register pairs.  */
   if ((pcum->nregs & 1) && ARM_DOUBLEWORD_ALIGN)
     {
@@ -7420,6 +7556,7 @@ arm_arg_partial_bytes (cumulative_args_t pcum_v, const function_arg_info &arg)
     }
 
   if (NUM_ARG_REGS > nregs
+      && !(arg.type && TYPE_EMPTY_P (arg.type))
       && (NUM_ARG_REGS < nregs + ARM_NUM_REGS2 (arg.mode, arg.type))
       && pcum->can_split)
     return (NUM_ARG_REGS - nregs) * UNITS_PER_WORD;
@@ -7455,7 +7592,8 @@ arm_function_arg_advance (cumulative_args_t pcum_v,
   else
     {
       pcum->nargs += 1;
-      pcum->nregs += ARM_NUM_REGS2 (arg.mode, arg.type);
+      if (!(arg.type && TYPE_EMPTY_P (arg.type)))
+	pcum->nregs += ARM_NUM_REGS2 (arg.mode, arg.type);
     }
 }
 
