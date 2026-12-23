@@ -2277,6 +2277,21 @@ classify_argument (machine_mode mode, const_tree type,
   if (bytes < 0)
     return 0;
 
+#if TARGET_MACHO
+  /* Clang passes a vector of one element of at most 8 bytes in general
+     registers, except for a double.  */
+  if (type
+      && VECTOR_TYPE_P (type)
+      && known_eq (TYPE_VECTOR_SUBPARTS (type), 1U)
+      && TYPE_MODE (TREE_TYPE (type)) != DFmode
+      && bytes <= 8)
+    {
+      classes[0] = (bit_offset % 64 + bytes * BITS_PER_UNIT <= 32
+		    ? X86_64_INTEGERSI_CLASS : X86_64_INTEGER_CLASS);
+      return 1;
+    }
+#endif
+
   if (mode != VOIDmode)
     {
       /* The value of "named" doesn't matter.  */
@@ -3271,6 +3286,37 @@ function_arg_advance_ms_64 (CUMULATIVE_ARGS *cum, HOST_WIDE_INT bytes,
   return 0;
 }
 
+/* Return true for an 8-byte vector of floating-point elements on i386 Darwin.
+   Clang passes it like a 16-byte vector: in an SSE register, or in a slot of
+   16 bytes on the stack.  */
+
+static bool
+ix86_darwin_float_vector_p (const_tree type ATTRIBUTE_UNUSED)
+{
+#if TARGET_MACHO
+  return (!TARGET_64BIT
+	  && TARGET_SSE
+	  && type
+	  && VECTOR_TYPE_P (type)
+	  && SCALAR_FLOAT_TYPE_P (TREE_TYPE (type))
+	  && maybe_ne (TYPE_VECTOR_SUBPARTS (type), 1U)
+	  && int_size_in_bytes (type) == 8);
+#else
+  return false;
+#endif
+}
+
+#if TARGET_MACHO
+/* The stack slot of such a vector has 16 bytes.  */
+
+static unsigned int
+ix86_function_arg_round_boundary (machine_mode mode ATTRIBUTE_UNUSED,
+				  const_tree type)
+{
+  return ix86_darwin_float_vector_p (type) ? 128 : PARM_BOUNDARY;
+}
+#endif
+
 /* Update the data in CUM to advance over argument ARG.  */
 
 static void
@@ -3295,6 +3341,8 @@ ix86_function_arg_advance (cumulative_args_t cum_v,
 
   if (arg.type)
     mode = type_natural_mode (arg.type, NULL, false);
+  if (ix86_darwin_float_vector_p (arg.type))
+    mode = V4SFmode;
 
   if (TARGET_64BIT)
     {
@@ -3630,6 +3678,8 @@ ix86_function_arg (cumulative_args_t cum_v, const function_arg_info &arg)
      even if MMX/SSE are not active.  */
   if (arg.type && VECTOR_TYPE_P (arg.type))
     mode = type_natural_mode (arg.type, cum, false);
+  if (ix86_darwin_float_vector_p (arg.type))
+    mode = V4SFmode;
 
   if (TARGET_64BIT)
     {
@@ -3841,6 +3891,8 @@ static unsigned int
 ix86_function_arg_boundary (machine_mode mode, const_tree type)
 {
   unsigned int align;
+  if (ix86_darwin_float_vector_p (type))
+    return 128;
   if (type)
     {
       /* Since the main variant type is used for call, we convert it to
@@ -4430,10 +4482,21 @@ ix86_function_value_1 (const_tree valtype, const_tree fntype_or_decl,
     return function_value_32 (orig_mode, mode, fntype, fn);
 }
 
+
 static rtx
 ix86_function_value (const_tree valtype, const_tree fntype_or_decl, bool)
 {
   machine_mode mode, orig_mode;
+
+#if TARGET_MACHO
+  /* Clang returns a vector of one element of at most 8 bytes in eax and
+     edx.  */
+  if (!TARGET_64BIT
+      && VECTOR_TYPE_P (valtype)
+      && known_eq (TYPE_VECTOR_SUBPARTS (valtype), 1U)
+      && int_size_in_bytes (valtype) <= 8)
+    return gen_rtx_REG (TYPE_MODE (valtype), AX_REG);
+#endif
 
   orig_mode = TYPE_MODE (valtype);
   mode = type_natural_mode (valtype, NULL, true);
@@ -4571,6 +4634,14 @@ ix86_return_in_memory (const_tree type, const_tree fntype ATTRIBUTE_UNUSED)
 #if TARGET_MACHO
       if (RECORD_OR_UNION_TYPE_P (type)
 	  && !ix86_darwin_returns_in_regs_p (type))
+	return true;
+
+      /* Clang returns an 8-byte vector in eax and edx if it has one element,
+	 and in memory otherwise.  */
+      if (VECTOR_TYPE_P (type) && size <= 8
+	  && known_eq (TYPE_VECTOR_SUBPARTS (type), 1U))
+	return false;
+      if (VECTOR_TYPE_P (type) && size == 8)
 	return true;
 #endif
 
@@ -28661,6 +28732,10 @@ static const scoped_attribute_specs *const ix86_attribute_table[] =
 #define TARGET_USE_PSEUDO_PIC_REG ix86_use_pseudo_pic_reg
 #undef TARGET_FUNCTION_ARG_BOUNDARY
 #define TARGET_FUNCTION_ARG_BOUNDARY ix86_function_arg_boundary
+#if TARGET_MACHO
+#undef TARGET_FUNCTION_ARG_ROUND_BOUNDARY
+#define TARGET_FUNCTION_ARG_ROUND_BOUNDARY ix86_function_arg_round_boundary
+#endif
 #undef TARGET_PASS_BY_REFERENCE
 #define TARGET_PASS_BY_REFERENCE ix86_pass_by_reference
 #undef TARGET_INTERNAL_ARG_POINTER
