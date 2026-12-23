@@ -4993,6 +4993,8 @@ pod_type_p (const_tree t)
        We don't need to check individual members because if a member is
        non-std-layout or non-trivial, the class will be too.  */
     return (std_layout_type_p (t) && trivial_type_p (t));
+  else if (clang_class_layout_p ())
+    return !CLASSTYPE_NON_CXX98_POD (t);
   else
     /* The C++98 definition of POD is different.  */
     return !CLASSTYPE_NON_LAYOUT_POD_P (t);

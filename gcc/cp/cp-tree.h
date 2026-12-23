@@ -2672,17 +2672,14 @@ struct GTY(()) lang_type {
   bool erroneous : 1;
   bool non_pod_aggregate : 1;
   bool non_aggregate_pod : 1;
+  bool non_cxx98_pod : 1;
+  bool non_cxx11_std_layout : 1;
 
   /* When adding a flag here, consider whether or not it ought to
      apply to a template instance if it applies to the template.  If
      so, make sure to copy it in instantiate_class_template!
 
      Also make sure new flags here are streamed in module.cc.  */
-
-  /* There are some bits left to fill out a 32-bit word.  Keep track
-     of this by updating the size of this bitfield whenever you add or
-     remove a flag.  */
-  unsigned dummy : 2;
 
   tree primary_base;
   vec<tree_pair_s, va_gc> *vcall_indices;
@@ -3032,6 +3029,16 @@ struct GTY(()) lang_type {
    above (c++/120012).  This could also be a hash_set.  */
 #define CLASSTYPE_NON_AGGREGATE_POD(NODE) \
   (LANG_TYPE_CLASS_CHECK (NODE)->non_aggregate_pod)
+
+/* True if this class is not a POD by Clang's reading of C++98.  Only set if
+   clang_class_layout_p.  */
+#define CLASSTYPE_NON_CXX98_POD(NODE) \
+  (LANG_TYPE_CLASS_CHECK (NODE)->non_cxx98_pod)
+
+/* True if this class does not have the standard layout of C++11 without the
+   later changes to it.  Only set if clang_class_layout_p.  */
+#define CLASSTYPE_NON_CXX11_STD_LAYOUT(NODE) \
+  (LANG_TYPE_CLASS_CHECK (NODE)->non_cxx11_std_layout)
 
 /* Additional macros for inheritance information.  */
 
@@ -7459,6 +7466,7 @@ extern void maybe_show_nonconverting_candidate	(tree, tree, tree, int);
 extern bool conv_binds_to_reference_parm_p	(tree, tree);
 
 /* in class.cc */
+extern bool clang_class_layout_p		(void);
 extern tree build_vfield_ref			(tree, tree);
 extern tree build_if_in_charge			(tree true_stmt, tree false_stmt = void_node);
 extern tree build_base_path			(enum tree_code, tree,

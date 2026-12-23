@@ -3934,6 +3934,15 @@ check_field_decl (tree field,
   return any_default_members;
 }
 
+/* Return true if the layout of classes follows Clang.  With -fabi-version for
+   an older version, GCC's layout of that version applies.  */
+
+bool
+clang_class_layout_p (void)
+{
+  return targetm.cxx.clang_class_layout () && abi_version_at_least (21);
+}
+
 /* Check the data members (both static and non-static), class-scoped
    typedefs, etc., appearing in the declaration of T.  Issue
    appropriate diagnostics.  Sets ACCESS_DECLS to a list (in
@@ -6422,6 +6431,178 @@ explain_non_literal_class (tree t)
     }
 }
 
+/* Return true if T is not a POD by the rules of C++98 as Clang applies them.
+   A user-declared constructor, assignment operator or destructor makes T a
+   non-POD even if it is defaulted.  A [[no_unique_address]] member does
+   not.  */
+
+static bool
+clang_non_cxx98_pod_p (tree t)
+{
+  if (BINFO_N_BASE_BINFOS (TYPE_BINFO (t)) != 0
+      || TYPE_CONTAINS_VPTR_P (t)
+      || TYPE_HAS_USER_CONSTRUCTOR (t)
+      || LAMBDA_TYPE_P (t))
+    return true;
+
+  for (tree field = TYPE_FIELDS (t); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FUNCTION_DECL)
+      {
+	if (!DECL_ARTIFICIAL (field)
+	    && (DECL_DESTRUCTOR_P (field)
+		|| (DECL_NAME (field) == assign_op_identifier
+		    && (copy_fn_p (field) || move_fn_p (field)))))
+	  return true;
+      }
+    else if (TREE_CODE (field) == FIELD_DECL
+	     && !DECL_UNNAMED_BIT_FIELD (field))
+      {
+	tree type = strip_array_types (TREE_TYPE (field));
+	if (TREE_PRIVATE (field)
+	    || TREE_PROTECTED (field)
+	    || DECL_INITIAL (field)
+	    || TYPE_REF_P (type)
+	    || (CLASS_TYPE_P (type)
+		? CLASSTYPE_NON_CXX98_POD (type) : !scalarish_type_p (type)))
+	  return true;
+      }
+
+  return false;
+}
+
+/* Return true if T or one of its bases has a non-static data member other
+   than an unnamed bit-field.  */
+
+static bool
+has_nonstatic_data_member_p (tree t)
+{
+  for (tree field = TYPE_FIELDS (t); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL
+	&& (DECL_FIELD_IS_BASE (field)
+	    ? has_nonstatic_data_member_p (TREE_TYPE (field))
+	    : !DECL_UNNAMED_BIT_FIELD (field) && !DECL_VIRTUAL_P (field)))
+      return true;
+  return false;
+}
+
+/* Return true if T does not have the standard layout of C++11, before
+   LWG 2358, DR 1813 and later changes to it.  */
+
+static bool
+clang_non_cxx11_std_layout_p (tree t)
+{
+  if (TYPE_CONTAINS_VPTR_P (t))
+    return true;
+
+  tree binfo = TYPE_BINFO (t);
+  tree base_binfo;
+  int i;
+  bool members_p = false;
+  for (i = 0; BINFO_BASE_ITERATE (binfo, i, base_binfo); i++)
+    {
+      tree basetype = BINFO_TYPE (base_binfo);
+      if (CLASSTYPE_NON_CXX11_STD_LAYOUT (basetype))
+	return true;
+      if (has_nonstatic_data_member_p (basetype))
+	{
+	  if (members_p)
+	    return true;
+	  members_p = true;
+	}
+    }
+
+  tree first = NULL_TREE;
+  for (tree field = TYPE_FIELDS (t); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL
+	&& !DECL_UNNAMED_BIT_FIELD (field))
+      {
+	tree type = strip_array_types (TREE_TYPE (field));
+	if (members_p
+	    || TYPE_REF_P (type)
+	    || (CLASS_TYPE_P (type) && CLASSTYPE_NON_CXX11_STD_LAYOUT (type)))
+	  return true;
+	if (first)
+	  {
+	    if (TREE_PRIVATE (field) != TREE_PRIVATE (first)
+		|| TREE_PROTECTED (field) != TREE_PROTECTED (first))
+	      return true;
+	    continue;
+	  }
+	first = field;
+	for (i = 0; BINFO_BASE_ITERATE (binfo, i, base_binfo); i++)
+	  if (same_type_ignoring_top_level_qualifiers_p
+	      (type, BINFO_TYPE (base_binfo)))
+	    return true;
+      }
+
+  return false;
+}
+
+/* Return true if a member function of T is not trivial, which makes T a
+   non-POD by the rules of C++11.  This tests the flags, as the implicitly
+   declared functions are not declared yet.  */
+
+static bool
+clang_nontrivial_p (tree t)
+{
+  if (!TYPE_HAS_DEFAULT_CONSTRUCTOR (t)
+      || TYPE_HAS_COMPLEX_DFLT (t)
+      || TYPE_HAS_COMPLEX_COPY_CTOR (t)
+      || TYPE_HAS_COMPLEX_COPY_ASSIGN (t)
+      || TYPE_HAS_NONTRIVIAL_DESTRUCTOR (t))
+    return true;
+
+  /* A base or member with a nontrivial move function also sets the flag of T,
+     which only matters if T has that function itself.  */
+  bool has_move_ctor_p = CLASSTYPE_LAZY_MOVE_CTOR (t);
+  bool has_move_assign_p = CLASSTYPE_LAZY_MOVE_ASSIGN (t);
+  for (tree fn = TYPE_FIELDS (t); fn; fn = DECL_CHAIN (fn))
+    if (TREE_CODE (fn) == FUNCTION_DECL && !DECL_ARTIFICIAL (fn))
+      {
+	bool assign_p = DECL_NAME (fn) == assign_op_identifier;
+
+	if (move_fn_p (fn))
+	  {
+	    if (assign_p)
+	      has_move_assign_p = true;
+	    else if (DECL_CONSTRUCTOR_P (fn))
+	      has_move_ctor_p = true;
+	  }
+
+	/* For Clang, a deleted copy assignment operator that takes its argument
+	   by value is not trivial.  */
+	if (assign_p && DECL_DELETED_FN (fn) && copy_fn_p (fn) < 0)
+	  return true;
+      }
+
+  return ((has_move_ctor_p && TYPE_HAS_COMPLEX_MOVE_CTOR (t))
+	  || (has_move_assign_p && TYPE_HAS_COMPLEX_MOVE_ASSIGN (t)));
+}
+
+/* Set CLASSTYPE_NON_LAYOUT_POD_P of T as Clang does.  Clang uses the rules of
+   C++98 in all language modes, or those of C++11 if the target asks for
+   them.  */
+
+static void
+set_clang_layout_pod (tree t)
+{
+  CLASSTYPE_NON_CXX98_POD (t) = clang_non_cxx98_pod_p (t);
+  CLASSTYPE_NON_CXX11_STD_LAYOUT (t) = clang_non_cxx11_std_layout_p (t);
+
+  if (targetm.cxx.layout_pod_is_cxx11 ())
+    CLASSTYPE_NON_LAYOUT_POD_P (t)
+      = CLASSTYPE_NON_CXX11_STD_LAYOUT (t) || clang_nontrivial_p (t);
+  else
+    CLASSTYPE_NON_LAYOUT_POD_P (t) = CLASSTYPE_NON_CXX98_POD (t);
+
+  /* Only keep the flags for -Wabi that still describe a change of the
+     layout.  */
+  if (CLASSTYPE_NON_LAYOUT_POD_P (t))
+    CLASSTYPE_NON_AGGREGATE_POD (t) = false;
+  else
+    CLASSTYPE_NON_POD_AGGREGATE (t) = false;
+}
+
 /* Check the validity of the bases and members declared in T.  Add any
    implicitly-generated functions (like copy-constructors and
    assignment operators).  Compute various flag bits (like
@@ -6649,19 +6830,8 @@ check_bases_and_members (tree t)
      in lazily_declare_fn later on.  */
   propagate_class_warmth_attribute (t);
 
-  /* The target may use the C++11 rules of POD for the layout, which no
-     longer allow a derived class to use the tail padding of T if T is
-     trivial and has standard layout.  This tests the flags, as the
-     implicitly declared functions are not declared yet.  */
-  if (targetm.cxx.layout_pod_is_cxx11 ())
-    CLASSTYPE_NON_LAYOUT_POD_P (t)
-      = (CLASSTYPE_NON_STD_LAYOUT (t)
-	 || TYPE_HAS_COMPLEX_DFLT (t)
-	 || TYPE_HAS_COMPLEX_COPY_CTOR (t)
-	 || TYPE_HAS_COMPLEX_COPY_ASSIGN (t)
-	 || TYPE_HAS_COMPLEX_MOVE_CTOR (t)
-	 || TYPE_HAS_COMPLEX_MOVE_ASSIGN (t)
-	 || TYPE_HAS_NONTRIVIAL_DESTRUCTOR (t));
+  if (clang_class_layout_p ())
+    set_clang_layout_pod (t);
 }
 
 /* If T needs a pointer to its virtual function table, set TYPE_VFIELD

@@ -3122,6 +3122,9 @@ in noexcept lambdas (c++/119764), layout of a base class with all explicitly
 defaulted constructors (c++/120012), and mangling of class and array
 objects with implicitly zero-initialized non-trailing subobjects (c++/121231).
 
+On Darwin, except for PowerPC, version 21 also lays out classes as Clang does.
+An older version selects the layout that GCC used for that version.
+
 See also @option{-Wabi}.
 
 @opindex fabi-compat-version

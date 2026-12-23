@@ -6779,6 +6779,13 @@ The default is to return @code{false}.",
  hook_bool_void_false)
 
 DEFHOOK
+(clang_class_layout,
+ "This hook returns true if the layout of C++ classes follows Clang where\n\
+Clang and GCC differ.  The default is to return @code{false}.",
+ bool, (void),
+ hook_bool_void_false)
+
+DEFHOOK
 (determine_class_data_visibility,
 "@var{decl} is a virtual table, virtual table table, typeinfo object,\n\
 or other similar implicit class data object that will be emitted with\n\

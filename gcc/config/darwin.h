@@ -891,6 +891,10 @@ ASM_OPTIONS ASM_MMACOSX_VERSION_MIN_SPEC
    emitted in the standard C++ library should not be COMDAT.  */
 #define TARGET_CXX_LIBRARY_RTTI_COMDAT hook_bool_void_false
 
+/* Clang is the system compiler and defines the C++ ABI.  */
+#undef TARGET_CXX_CLANG_CLASS_LAYOUT
+#define TARGET_CXX_CLANG_CLASS_LAYOUT hook_bool_void_true
+
 /* We make exception information linkonce. */
 #undef TARGET_USES_WEAK_UNWIND_INFO
 #define TARGET_USES_WEAK_UNWIND_INFO 1

@@ -524,3 +524,6 @@ do {									\
 /* Use standard DWARF numbering for DWARF debugging information.  */
 #define RS6000_USE_DWARF_NUMBERING
 
+/* Current Clang has no PowerPC Darwin target, so keep the class layout of
+   GCC.  */
+#undef TARGET_CXX_CLANG_CLASS_LAYOUT

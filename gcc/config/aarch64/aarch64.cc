@@ -34576,6 +34576,18 @@ aarch64_cxx_cdtor_returns_this (void)
 #undef TARGET_CXX_CDTOR_RETURNS_THIS
 #define TARGET_CXX_CDTOR_RETURNS_THIS aarch64_cxx_cdtor_returns_this
 
+/* Implement TARGET_CXX_LAYOUT_POD_IS_CXX11.  Clang does so on every Apple
+   arm64 target, including arm64_32.  */
+
+static bool
+aarch64_cxx_layout_pod_is_cxx11 (void)
+{
+  return TARGET_MACHO;
+}
+
+#undef TARGET_CXX_LAYOUT_POD_IS_CXX11
+#define TARGET_CXX_LAYOUT_POD_IS_CXX11 aarch64_cxx_layout_pod_is_cxx11
+
 /* Implement TARGET_ALIGN_ANON_BITFIELD.  AAPCS64 says that an unnamed
    bit-field gives the structure the alignment of its type.  Clang does not
    do this on Darwin: struct { char a; long : 0; char b; } has size 9 and

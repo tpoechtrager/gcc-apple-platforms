@@ -11370,6 +11370,11 @@ Itanium C++ ABI uses the rules of C++03 (an aggregate with POD members).
 The default is to return @code{false}.
 @end deftypefn
 
+@deftypefn {Target Hook} bool TARGET_CXX_CLANG_CLASS_LAYOUT (void)
+This hook returns true if the layout of C++ classes follows Clang where
+Clang and GCC differ.  The default is to return @code{false}.
+@end deftypefn
+
 @deftypefn {Target Hook} void TARGET_CXX_DETERMINE_CLASS_DATA_VISIBILITY (tree @var{decl})
 @var{decl} is a virtual table, virtual table table, typeinfo object,
 or other similar implicit class data object that will be emitted with
