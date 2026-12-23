@@ -11,7 +11,12 @@ struct X : virtual public N {
 
 int main () {
   X x;
-  /* N should not be the primary base of X; it is not nearly empty.  */
+  /* N should not be the primary base of X; it is not nearly empty.
+     Darwin follows Clang, which takes it as nearly empty.  */
+#ifdef __APPLE__
+  if ((void*)&x != (void*)(N*)&x)
+#else
   if ((void*)&x == (void*)(N*)&x)
+#endif
     return 1;
 }

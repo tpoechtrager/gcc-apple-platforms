@@ -21,6 +21,11 @@ struct pr120012 {
   unsigned char b;
 };
 struct L2 : pr120012 {
-  unsigned char y;  // { dg-warning "offset" "" { target c++20 } }
+  unsigned char y;  // { dg-warning "offset" "" { target { c++20 && { ! *-*-darwin* } } } }
 };
+#ifdef __APPLE__
+// Darwin follows Clang, which puts y into the tail padding of pr120012.
+static_assert(sizeof(L2) == sizeof(pr120012), "");
+#else
 static_assert(sizeof(L2) > sizeof(pr120012), "");
+#endif

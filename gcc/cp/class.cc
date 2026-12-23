@@ -3996,6 +3996,7 @@ check_field_decls (tree t, tree *access_decls,
 		   int *no_const_asn_ref_p)
 {
   int cant_pack = 0;
+  bool packed_field = false;
 
   /* Assume there are no access declarations.  */
   *access_decls = NULL_TREE;
@@ -4144,16 +4145,26 @@ check_field_decls (tree t, tree *access_decls,
 
       if (TYPE_PACKED (t))
 	{
-	  if (!layout_pod_type_p (type) && !TYPE_PACKED (type))
+	  /* Clang packs a field of non-POD type too on some targets.  Then the
+	     attribute is only without effect if the field needs no
+	     packing.  */
+	  bool needs_packing = (DECL_C_BIT_FIELD (field)
+				|| (TYPE_ALIGN (TREE_TYPE (field))
+				    > BITS_PER_UNIT));
+	  if (!layout_pod_type_p (type)
+	      && !TYPE_PACKED (type)
+	      && !(needs_packing && clang_class_layout_p ()))
 	    {
 	      warning_at (DECL_SOURCE_LOCATION (field), 0,
 			  "ignoring packed attribute because of"
 			  " unpacked non-POD field %q#D", field);
 	      cant_pack = 1;
 	    }
-	  else if (DECL_C_BIT_FIELD (field)
-		   || TYPE_ALIGN (TREE_TYPE (field)) > BITS_PER_UNIT)
-	    DECL_PACKED (field) = 1;
+	  else if (needs_packing)
+	    {
+	      DECL_PACKED (field) = 1;
+	      packed_field = true;
+	    }
 	}
 
       if (DECL_C_BIT_FIELD (field)
@@ -4338,8 +4349,12 @@ check_field_decls (tree t, tree *access_decls,
       TYPE_HAS_COMPLEX_DFLT (t) = true;
     }
 
-  /* If any of the fields couldn't be packed, unset TYPE_PACKED.  */
-  if (cant_pack)
+  /* If any of the fields couldn't be packed, unset TYPE_PACKED.  With the
+     layout of Clang, the attribute can still apply to another field or to the
+     virtual table pointer.  */
+  if (cant_pack
+      && !(clang_class_layout_p ()
+	   && (packed_field || TYPE_CONTAINS_VPTR_P (t))))
     TYPE_PACKED (t) = 0;
 
   /* Check anonymous struct/anonymous union fields.  */
@@ -4685,8 +4700,14 @@ record_subobject_offsets (tree decl_or_binfo,
      other empty classes might later be placed) or at the end of the
      class (where other objects might then be placed, so other empty
      subobjects might later overlap).  */
-  if (!overlapping
-      || !is_empty_class (type))
+  if (DECL_P (decl_or_binfo)
+      && overlapping
+      && clang_class_layout_p ())
+    /* The next member can be placed in the tail padding of this one, where a
+       virtual base can be.  */
+    max_offset = NULL_TREE;
+  else if (!overlapping
+	   || !is_empty_class (type))
     max_offset = sizeof_biggest_empty_class;
   else
     max_offset = NULL_TREE;
@@ -4789,11 +4810,18 @@ layout_nonempty_base_or_field (record_layout_info rli,
 	  *rli = old_rli;
 
 	  /* Bump up by the alignment required for the type.  */
+	  unsigned int align
+	    = binfo ? CLASSTYPE_ALIGN (type) : TYPE_ALIGN (type);
+	  if (clang_class_layout_p ())
+	    {
+	      /* Clang uses the alignment that placed the field, which a packed
+		 attribute or #pragma pack reduces.  */
+	      align = DECL_ALIGN (decl);
+	      if (maximum_field_alignment != 0)
+		align = MIN (align, maximum_field_alignment);
+	    }
 	  rli->bitpos
-	    = size_binop (PLUS_EXPR, rli->bitpos,
-			  bitsize_int (binfo
-				       ? CLASSTYPE_ALIGN (type)
-				       : TYPE_ALIGN (type)));
+	    = size_binop (PLUS_EXPR, rli->bitpos, bitsize_int (align));
 	  normalize_rli (rli);
 	}
       else if (TREE_CODE (type) == NULLPTR_TYPE
@@ -4871,19 +4899,45 @@ layout_empty_base_or_field (record_layout_info rli, tree binfo_or_decl,
       type = TREE_TYPE (decl);
     }
 
-  /* On some platforms (ARM), even empty classes will not be
-     byte-aligned.  */
-  tree eoc = round_up_loc (input_location,
-			   rli_size_unit_so_far (rli),
-			   CLASSTYPE_ALIGN_UNIT (type));
-
   /* This routine should only be used for empty classes.  */
   gcc_assert (is_empty_class (type));
 
-  if (decl && DECL_USER_ALIGN (decl))
-    alignment = size_int (DECL_ALIGN_UNIT (decl));
-  else
-    alignment = size_int (CLASSTYPE_ALIGN_UNIT (type));
+  bool clang_layout_p = clang_class_layout_p ();
+  unsigned int align = CLASSTYPE_ALIGN (type);
+  if (clang_layout_p && decl)
+    {
+      if (DECL_PACKED (decl))
+	align = BITS_PER_UNIT;
+      if (DECL_USER_ALIGN (decl))
+	align = MAX (align, DECL_ALIGN (decl));
+      if (maximum_field_alignment != 0)
+	align = MIN (align, maximum_field_alignment);
+
+      /* The field ends a run of bit-fields, so the next member starts at a
+	 byte boundary.  */
+      if (TREE_CODE (rli->t) != UNION_TYPE)
+	{
+	  rli->bitpos = round_up_loc (input_location, rli->bitpos,
+				      BITS_PER_UNIT);
+	  normalize_rli (rli);
+	}
+    }
+  else if (decl && DECL_USER_ALIGN (decl))
+    align = DECL_ALIGN (decl);
+
+  /* #pragma pack applies to an empty base only if it cannot be placed at
+     offset zero.  */
+  unsigned int atend_align = align;
+  if (clang_layout_p && maximum_field_alignment != 0)
+    atend_align = MIN (align, maximum_field_alignment);
+
+  /* On some platforms (ARM), even empty classes will not be
+     byte-aligned.  */
+  tree eoc = round_up_loc (input_location, rli_size_unit_so_far (rli),
+			   (clang_layout_p ? atend_align / BITS_PER_UNIT
+			    : CLASSTYPE_ALIGN_UNIT (type)));
+
+  alignment = size_int (atend_align / BITS_PER_UNIT);
 
   /* This is an empty base class.  We first try to put it at offset
      zero.  */
@@ -4897,6 +4951,7 @@ layout_empty_base_or_field (record_layout_info rli, tree binfo_or_decl,
       /* That didn't work.  Now, we move forward from the next
 	 available spot in the class.  */
       atend = true;
+      align = atend_align;
       offset = eoc;
       while (1)
 	{
@@ -4912,7 +4967,18 @@ layout_empty_base_or_field (record_layout_info rli, tree binfo_or_decl,
 	}
     }
 
-  if (decl && DECL_USER_ALIGN (decl))
+  if (clang_layout_p)
+    {
+      /* Clang aligns the class even if the empty class has no explicit
+	 alignment.  */
+      rli->record_align = MAX (rli->record_align, align);
+      if (warn_packed)
+	rli->unpacked_align = MAX (rli->unpacked_align, align);
+      if (decl ? DECL_USER_ALIGN (decl) || TYPE_USER_ALIGN (type)
+	  : CLASSTYPE_USER_ALIGN (type))
+	TYPE_USER_ALIGN (rli->t) = 1;
+    }
+  else if (decl && DECL_USER_ALIGN (decl))
     {
       rli->record_align = MAX (rli->record_align, DECL_ALIGN (decl));
       if (warn_packed)
@@ -7216,7 +7282,12 @@ end_of_class (tree t, eoc_mode mode)
     for (vbases = CLASSTYPE_VBASECLASSES (t), i = 0;
 	 vec_safe_iterate (vbases, i, &base_binfo); i++)
       {
-	if (mode == eoc_nv_or_dsize)
+	if (mode == eoc_nv_or_dsize
+	    && clang_class_layout_p ()
+	    && is_empty_class (BINFO_TYPE (base_binfo)))
+	  /* CLASSTYPE_SIZE_UNIT is not zero for every empty class.  */
+	  continue;
+	else if (mode == eoc_nv_or_dsize)
 	  /* For dsize, don't count trailing empty bases.  */
 	  offset = size_binop (PLUS_EXPR, BINFO_OFFSET (base_binfo),
 			       CLASSTYPE_SIZE_UNIT (BINFO_TYPE (base_binfo)));
@@ -7383,6 +7454,30 @@ include_empty_classes (record_layout_info rli)
     }
 }
 
+/* Increase the size indicated in RLI so that it covers the tail padding of
+   every [[no_unique_address]] member.  This only matters if the class is less
+   aligned than the member.  */
+
+static void
+include_overlapping_fields (record_layout_info rli)
+{
+  tree eoc = size_zero_node;
+  for (tree field = TYPE_FIELDS (rli->t); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL
+	&& !DECL_FIELD_IS_BASE (field)
+	&& CLASS_TYPE_P (TREE_TYPE (field))
+	&& field_poverlapping_p (field))
+      eoc = size_binop (MAX_EXPR, eoc,
+			size_binop (PLUS_EXPR, byte_position (field),
+				    TYPE_SIZE_UNIT (TREE_TYPE (field))));
+
+  if (tree_int_cst_lt (rli_size_unit_so_far (rli), eoc))
+    {
+      rli->offset = eoc;
+      rli->bitpos = bitsize_zero_node;
+    }
+}
+
 /* Calculate the TYPE_SIZE, TYPE_ALIGN, etc for T.  Calculate
    BINFO_OFFSETs for all of the base-classes.  Position the vtable
    pointer.  Accumulate declared virtual functions on VIRTUALS_P.  */
@@ -7480,6 +7575,10 @@ layout_class_type (tree t, tree *virtuals_p)
 	  else
 	    {
 	      tree size = end_of_class (type, eoc_nv_or_dsize);
+	      /* end_of_class does not count the padding of a bit-field that is
+		 wider than its type.  */
+	      if (clang_class_layout_p ())
+		size = size_binop (MAX_EXPR, size, CLASSTYPE_SIZE_UNIT (type));
 	      DECL_SIZE_UNIT (field) = size;
 	      DECL_SIZE (field) = bit_from_pos (size, bitsize_zero_node);
 	    }
@@ -7498,7 +7597,13 @@ layout_class_type (tree t, tree *virtuals_p)
 	     padding.  */
 
 	  /* Do not pick a type bigger than MAX_FIXED_MODE_SIZE.  */
-	  tree limit = size_int (MAX_FIXED_MODE_SIZE);
+	  unsigned int max_size = MAX_FIXED_MODE_SIZE;
+	  /* Clang only picks a 128-bit type on arm64.  The other target with
+	     the C++11 rules of POD, armv7k, has no such type.  */
+	  if (clang_class_layout_p ()
+	      && !targetm.cxx.layout_pod_is_cxx11 ())
+	    max_size = MIN (max_size, 64);
+	  tree limit = size_int (max_size);
 	  if (tree_int_cst_lt (DECL_SIZE (field), limit))
 	    limit = DECL_SIZE (field);
 
@@ -7540,8 +7645,32 @@ layout_class_type (tree t, tree *virtuals_p)
 	  DECL_SIZE (field) = TYPE_SIZE (integer_type);
 	  SET_DECL_ALIGN (field, TYPE_ALIGN (integer_type));
 	  DECL_USER_ALIGN (field) = TYPE_USER_ALIGN (integer_type);
+	  /* Clang ignores the packed attribute and #pragma pack here.  */
+	  temp_override<unsigned int> max_align (maximum_field_alignment);
+	  if (clang_class_layout_p ())
+	    {
+	      maximum_field_alignment = 0;
+	      DECL_PACKED (field) = 0;
+	    }
+	  /* The field now has the size of INTEGER_TYPE, which can fit its
+	     declared type.  Clang places it like a member of that size, not
+	     like a bit-field.  */
+	  bool bit_field = DECL_BIT_FIELD (field);
+	  tree bit_field_type = DECL_BIT_FIELD_TYPE (field);
+	  if (clang_class_layout_p ())
+	    {
+	      DECL_BIT_FIELD (field) = 0;
+	      DECL_BIT_FIELD_TYPE (field) = NULL_TREE;
+	    }
 	  layout_nonempty_base_or_field (rli, field, NULL_TREE,
 					 empty_base_offsets);
+	  if (clang_class_layout_p ())
+	    {
+	      DECL_BIT_FIELD (field) = bit_field;
+	      /* layout_decl did not record the type of the bit-field.  */
+	      DECL_BIT_FIELD_TYPE (field)
+		= bit_field ? TREE_TYPE (field) : bit_field_type;
+	    }
 	  if (was_unnamed_p)
 	    DECL_NAME (field) = NULL_TREE;
 	  /* Now that layout has been performed, set the size of the
@@ -7732,6 +7861,15 @@ layout_class_type (tree t, tree *virtuals_p)
   else
     CLASSTYPE_AS_BASE (t) = t;
 
+  /* Clang takes every dynamic class that is not larger than its virtual
+     table pointer as nearly empty, for example one that also has an empty
+     [[no_unique_address]] member.  */
+  if (clang_class_layout_p ())
+    CLASSTYPE_NEARLY_EMPTY_P (t)
+      = (TYPE_CONTAINS_VPTR_P (t)
+	 && tree_int_cst_equal (CLASSTYPE_SIZE_UNIT (t),
+				TYPE_SIZE_UNIT (vtbl_ptr_type_node)));
+
   /* Every empty class contains an empty class.  */
   if (CLASSTYPE_EMPTY_P (t))
     CLASSTYPE_CONTAINS_EMPTY_CLASS_P (t) = 1;
@@ -7750,6 +7888,9 @@ layout_class_type (tree t, tree *virtuals_p)
   /* Make sure that empty classes are reflected in RLI at this
      point.  */
   include_empty_classes (rli);
+
+  if (clang_class_layout_p ())
+    include_overlapping_fields (rli);
 
   /* Make sure not to create any structures with zero size.  */
   if (integer_zerop (rli_size_unit_so_far (rli)) && CLASSTYPE_EMPTY_P (t))
@@ -7771,6 +7912,10 @@ layout_class_type (tree t, tree *virtuals_p)
 	 replacing the as-base type would change CLASSTYPE_USER_ALIGN,
 	 causing us to lose the user-specified alignment as in PR94050.  */
       && TYPE_USER_ALIGN (t) == TYPE_USER_ALIGN (CLASSTYPE_AS_BASE (t))
+      /* A virtual base can raise the alignment of T.  In Clang, that does not
+	 change the alignment of T as a base.  */
+      && (!clang_class_layout_p ()
+	  || TYPE_ALIGN (t) == TYPE_ALIGN (CLASSTYPE_AS_BASE (t)))
       && tree_int_cst_equal (TYPE_SIZE (t),
 			     TYPE_SIZE (CLASSTYPE_AS_BASE (t))))
     CLASSTYPE_AS_BASE (t) = t;
