@@ -30232,8 +30232,9 @@ static bool
 arm_cxx_class_data_always_comdat (void)
 {
   /* \S 3.2.5.4 of the ARM C++ ABI says that class data only have
-     vague linkage if the class has no key function.  */
-  return !TARGET_AAPCS_BASED;
+     vague linkage if the class has no key function.  Clang does the same
+     for Apple's 32-bit ARM ABIs, which are not AAPCS.  */
+  return !TARGET_AAPCS_BASED && !TARGET_MACHO;
 }
 
 
