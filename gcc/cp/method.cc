@@ -1819,6 +1819,15 @@ synthesize_method (tree fndecl)
   start_preparsed_function (fndecl, NULL_TREE, SF_DEFAULT | SF_PRE_PARSED);
   stmt = begin_function_body ();
 
+  /* The copy and move functions bind references to the members of a packed
+     class.  Clang on Darwin does not warn about them.  */
+  warning_sentinel packed (warn_address_of_packed_member,
+			   clang_class_layout_p ()
+			   && (sfk == sfk_copy_constructor
+			       || sfk == sfk_move_constructor
+			       || sfk == sfk_copy_assignment
+			       || sfk == sfk_move_assignment));
+
   if (DECL_ASSIGNMENT_OPERATOR_P (fndecl)
       && DECL_OVERLOADED_OPERATOR_IS (fndecl, NOP_EXPR))
     {
