@@ -58,6 +58,11 @@ along with GCC; see the file COPYING3.  If not see
 #include "attribs.h"
 #include "contracts.h"
 
+/* Not every target defines TARGET_MACHO.  */
+#ifndef TARGET_MACHO
+#define TARGET_MACHO 0
+#endif
+
 /* Debugging support.  */
 
 /* Define DEBUG_MANGLE to enable very verbose trace messages.  */
@@ -123,6 +128,14 @@ struct GTY(()) globals {
 
   /* True if we mangled a module name.  */
   bool mod;
+
+  /* True while writing a template argument whose type the mangled name
+     must tell: a placeholder type, or a function template.  */
+  bool exact_nttp_type;
+
+  /* True while writing the object of a class non-type template
+     argument.  */
+  bool tparm_object;
 };
 
 static GTY (()) globals G;
@@ -224,10 +237,11 @@ static void write_function_type (const tree);
 static void write_bare_function_type (const tree, const int, const tree);
 static void write_method_parms (tree, const int, const tree);
 static void write_class_enum_type (const tree);
-static void write_template_args (tree, tree = NULL_TREE);
+static void write_template_args (tree, tree = NULL_TREE, tree = NULL_TREE);
 static void write_expression (tree);
 static void write_template_arg_literal (const tree);
 static void write_template_arg (tree);
+static bool write_address_template_arg (tree, tree, bool);
 static void write_template_template_arg (const tree);
 static void write_array_type (const tree);
 static void write_pointer_to_member_type (const tree);
@@ -1139,7 +1153,7 @@ write_name (tree decl, const int ignore_local_scope)
 	  tree parms = (TREE_CODE (decl) == FUNCTION_DECL
 			? DECL_TEMPLATE_PARMS (TI_TEMPLATE (info))
 			: NULL_TREE);
-	  write_template_args (TI_ARGS (info), parms);
+	  write_template_args (TI_ARGS (info), parms, TI_TEMPLATE (info));
 	}
       else
 	/* Everything else gets an <unqualified-name>.  */
@@ -1270,7 +1284,7 @@ write_nested_name (const tree decl)
     {
       /* Yes, use <template-prefix>.  */
       write_template_prefix (decl);
-      write_template_args (TI_ARGS (info));
+      write_template_args (TI_ARGS (info), NULL_TREE, TI_TEMPLATE (info));
     }
   else if ((!abi_version_at_least (10) || TREE_CODE (decl) == TYPE_DECL)
 	   && TREE_CODE (TREE_TYPE (decl)) == TYPENAME_TYPE)
@@ -1361,7 +1375,8 @@ write_prefix (const tree node)
     /* Templated.  */
     {
       write_template_prefix (decl);
-      write_template_args (TI_ARGS (template_info));
+      write_template_args (TI_ARGS (template_info), NULL_TREE,
+			   TI_TEMPLATE (template_info));
     }
   else if (TREE_CODE (TREE_TYPE (decl)) == TYPENAME_TYPE)
     {
@@ -3302,7 +3317,8 @@ write_requires_expr (tree expr)
      <template-args> ::= I <template-arg>* [Q <constraint-expr>] E  */
 
 static void
-write_template_args (tree args, tree parms /*= NULL_TREE*/)
+write_template_args (tree args, tree parms /*= NULL_TREE*/,
+		     tree tmpl /*= NULL_TREE*/)
 {
   int i;
   int length = 0;
@@ -3354,7 +3370,26 @@ write_template_args (tree args, tree parms /*= NULL_TREE*/)
 	      && abi_check (19))
 	    write_template_param_decl (parm);
 	}
+      bool exact = G.exact_nttp_type;
+      if (TARGET_MACHO)
+	{
+	  G.exact_nttp_type = false;
+	  if (tmpl && TREE_CODE (tmpl) == TEMPLATE_DECL)
+	    {
+	      tree tparms = DECL_INNERMOST_TEMPLATE_PARMS (tmpl);
+	      tree result = DECL_TEMPLATE_RESULT (tmpl);
+	      if (result && TREE_CODE (result) == FUNCTION_DECL)
+		G.exact_nttp_type = true;
+	      else if (i < TREE_VEC_LENGTH (tparms))
+		{
+		  tree decl = TREE_VALUE (TREE_VEC_ELT (tparms, i));
+		  if (TREE_CODE (decl) == PARM_DECL)
+		    G.exact_nttp_type = type_uses_auto (TREE_TYPE (decl));
+		}
+	    }
+	}
       write_template_arg (arg);
+      G.exact_nttp_type = exact;
     }
   if (implicit_parm_scope)
     --G.parm_depth;
@@ -3885,6 +3920,15 @@ write_expression (tree expr)
 		    last_nonzero = i;
 
 	      tree prev_field = NULL_TREE;
+	      /* The type of the subobject that CE initializes.  */
+	      auto elt_type = [etype] (constructor_elt *ce) -> tree
+		{
+		  if (TREE_CODE (etype) == ARRAY_TYPE)
+		    return TREE_TYPE (etype);
+		  if (ce->index && TREE_CODE (ce->index) == FIELD_DECL)
+		    return TREE_TYPE (ce->index);
+		  return NULL_TREE;
+		};
 	      if (undigested || last_nonzero != UINT_MAX)
 		for (HOST_WIDE_INT i = 0; vec_safe_iterate (elts, i, &ce); ++i)
 		  {
@@ -3980,7 +4024,20 @@ write_expression (tree expr)
 		      }
 		    else
 		      for (unsigned j = 0; j < reps; ++j)
-			write_expression (ce->value);
+			{
+			  tree type = elt_type (ce);
+			  /* Clang writes a null std::nullptr_t value as
+			     "LDn0E", and the address of a subobject as
+			     "so".  */
+			  if (TARGET_MACHO && G.tparm_object && type
+			      && NULLPTR_TYPE_P (type))
+			    write_string ("LDn0E");
+			  else if (!(TARGET_MACHO && G.tparm_object && type
+				     && write_address_template_arg (ce->value,
+								    type,
+								    false)))
+			    write_expression (ce->value);
+			}
 		    prev_field = ce->index;
 		    if (prev_field && TREE_CODE (prev_field) == RANGE_EXPR)
 		      prev_field = TREE_OPERAND (prev_field, 1);
@@ -4497,9 +4554,32 @@ write_template_arg (tree node)
 	}
     }
 
+  bool object = false;
   if (VAR_P (node) && DECL_NTTP_OBJECT_P (node))
-    /* We want to mangle the argument, not the var we stored it in.  */
-    node = tparm_object_argument (node);
+    {
+      /* We want to mangle the argument, not the var we stored it in.  */
+      node = tparm_object_argument (node);
+      object = true;
+    }
+
+  if (TARGET_MACHO && !TYPE_P (node) && TREE_CODE (node) != TEMPLATE_DECL
+      && !ARGUMENT_PACK_P (node) && TREE_TYPE (node))
+    {
+      tree value = node;
+      if (TREE_CODE (value) == IMPLICIT_CONV_EXPR)
+	value = TREE_OPERAND (value, 0);
+      if (REFERENCE_REF_P (value))
+	value = TREE_OPERAND (value, 0);
+      if (TREE_TYPE (value)
+	  && write_address_template_arg (value, TREE_TYPE (value), true))
+	return;
+      if (NULLPTR_TYPE_P (TREE_TYPE (node))
+	  && TREE_CODE (node) == INTEGER_CST)
+	{
+	  write_string ("LDn0E");
+	  return;
+	}
+    }
 
   /* Strip a conversion added by convert_nontype_argument.  */
   if (TREE_CODE (node) == IMPLICIT_CONV_EXPR)
@@ -4566,10 +4646,153 @@ write_template_arg (tree node)
   else
     {
       /* Template arguments may be expressions.  */
+      bool save = G.tparm_object;
+      G.tparm_object = object;
       write_char ('X');
       write_expression (node);
       write_char ('E');
+      G.tparm_object = save;
     }
+}
+
+/* Write VALUE, a converted non-type template argument of pointer or
+   reference type TYPE, if it designates a variable or a part of one and
+   Clang's mangling of it differs from that of the expression:
+
+     <expression> ::= so <referent type> <expression> [<offset number>]
+		      <union-selector>* [p] E
+		  ::= cv <type> <expression>
+
+   TOP_LEVEL is false for a member of a class template argument.  Return
+   true if the value has been written.  */
+
+static bool
+write_address_template_arg (tree value, tree type, bool top_level)
+{
+  if (!TYPE_PTR_P (type) && !TYPE_REF_P (type))
+    return false;
+  if (uses_template_parms (value))
+    return false;
+
+  bool is_ref = TYPE_REF_P (type);
+  tree pointee = TREE_TYPE (type);
+  if (FUNC_OR_METHOD_TYPE_P (pointee))
+    return false;
+
+  STRIP_NOPS (value);
+  HOST_WIDE_INT offset = 0;
+  if (TREE_CODE (value) == POINTER_PLUS_EXPR
+      && tree_fits_shwi_p (TREE_OPERAND (value, 1)))
+    {
+      offset = tree_to_shwi (TREE_OPERAND (value, 1));
+      value = TREE_OPERAND (value, 0);
+      STRIP_NOPS (value);
+    }
+  if (TREE_CODE (value) != ADDR_EXPR)
+    return false;
+  tree object = TREE_OPERAND (value, 0);
+
+  auto_vec<tree, 8> path;
+  tree base = object;
+  while (TREE_CODE (base) == COMPONENT_REF || TREE_CODE (base) == ARRAY_REF)
+    {
+      path.safe_push (base);
+      base = TREE_OPERAND (base, 0);
+    }
+  if (!VAR_P (base))
+    return false;
+
+  bool subobject = !path.is_empty () || offset != 0;
+  bool past_end = false;
+  unsigned ix;
+  tree ref;
+  FOR_EACH_VEC_ELT (path, ix, ref)
+    if (TREE_CODE (ref) == COMPONENT_REF)
+      offset += int_byte_position (TREE_OPERAND (ref, 1));
+    else
+      {
+	tree index = TREE_OPERAND (ref, 1);
+	tree domain = TYPE_DOMAIN (TREE_TYPE (TREE_OPERAND (ref, 0)));
+	if (!tree_fits_shwi_p (index))
+	  return false;
+	offset += tree_to_shwi (index) * int_size_in_bytes (TREE_TYPE (ref));
+	if (domain && TYPE_MAX_VALUE (domain)
+	    && tree_fits_shwi_p (TYPE_MAX_VALUE (domain))
+	    && tree_to_shwi (index) > tree_to_shwi (TYPE_MAX_VALUE (domain)))
+	  past_end = true;
+      }
+
+  /* An array that decays designates its first element.  */
+  tree object_type = TREE_TYPE (object);
+  if (!VOID_TYPE_P (pointee))
+    while (TREE_CODE (object_type) == ARRAY_TYPE
+	   && !same_type_ignoring_top_level_qualifiers_p (object_type,
+							  pointee))
+      {
+	object_type = TREE_TYPE (object_type);
+	subobject = true;
+      }
+
+  /* So does a base class of the object.  */
+  if (CLASS_TYPE_P (pointee) && CLASS_TYPE_P (object_type)
+      && !same_type_ignoring_top_level_qualifiers_p (object_type, pointee))
+    subobject = true;
+
+  bool cast = (G.exact_nttp_type && top_level && !is_ref
+	       && (subobject
+		   ? VOID_TYPE_P (pointee)
+		   : !same_type_p (pointee, object_type)));
+
+  /* Otherwise the usual mangling of the variable is right, except that
+     Clang writes a reference member without "ad".  */
+  if (!subobject && !cast && (top_level || !is_ref))
+    return false;
+
+  bool wrap = top_level && (subobject || cast);
+  if (wrap)
+    write_char ('X');
+  if (cast)
+    {
+      write_string ("cv");
+      write_type (type);
+    }
+  if (!is_ref)
+    write_string ("ad");
+  if (subobject)
+    {
+      write_string ("so");
+      write_type (VOID_TYPE_P (pointee) ? object_type : pointee);
+    }
+  write_expression (base);
+  if (subobject)
+    {
+      if (offset != 0)
+	write_number (offset, /*unsigned_p=*/0, 10);
+      /* The union members on the way from the variable.  */
+      for (ix = path.length (); ix-- > 0;)
+	{
+	  ref = path[ix];
+	  if (TREE_CODE (ref) != COMPONENT_REF)
+	    continue;
+	  tree field = TREE_OPERAND (ref, 1);
+	  if (TREE_CODE (DECL_CONTEXT (field)) != UNION_TYPE)
+	    continue;
+	  unsigned HOST_WIDE_INT index = 0;
+	  for (tree f = TYPE_FIELDS (DECL_CONTEXT (field)); f != field;
+	       f = DECL_CHAIN (f))
+	    if (TREE_CODE (f) == FIELD_DECL)
+	      ++index;
+	  write_char ('_');
+	  if (index != 0)
+	    write_unsigned_number (index - 1);
+	}
+      if (past_end)
+	write_char ('p');
+      write_char ('E');
+    }
+  if (wrap)
+    write_char ('E');
+  return true;
 }
 
 /*  <template-template-arg>
