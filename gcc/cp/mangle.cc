@@ -1377,6 +1377,10 @@ write_prefix (const tree node)
       write_template_prefix (decl);
       write_template_args (TI_ARGS (template_info), NULL_TREE,
 			   TI_TEMPLATE (template_info));
+      /* A lambda in the initializer of a variable template is in a
+	 <data-member-prefix> too, as Clang writes it.  */
+      if (TARGET_MACHO && VAR_P (decl))
+	write_char ('M');
     }
   else if (TREE_CODE (TREE_TYPE (decl)) == TYPENAME_TYPE)
     {

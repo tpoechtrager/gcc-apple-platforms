@@ -4,10 +4,14 @@
 #include "lambda-ctx2.h"
 
 // These correctly associate lambdas in A::x and B::x.
+// Darwin follows Clang, which writes M after a variable template too.
 // { dg-final { scan-assembler {_ZNK1A1xMUlvE_clEv:} } }
 // { dg-final { scan-assembler {_ZNK1BIiE1xMUlvE_clEv:} } }
 // { dg-final { scan-assembler {_ZNK1BIiE1xMUlvE0_clEv:} } }
 // { dg-final { scan-assembler {_ZNK1CIiE1xMUlvE_clEv:} } }
-// { dg-final { scan-assembler {_ZNK1D1xIiEUlvE_clEv:} } }
-// { dg-final { scan-assembler {_ZNK1EIiE1xIiEUlvE_clEv:} } }
-// { dg-final { scan-assembler {_ZNK1EIiE1xIiEUlvE0_clEv:} } }
+// { dg-final { scan-assembler {_ZNK1D1xIiEUlvE_clEv:} { target { ! *-*-darwin* } } } }
+// { dg-final { scan-assembler {_ZNK1D1xIiEMUlvE_clEv:} { target *-*-darwin* } } }
+// { dg-final { scan-assembler {_ZNK1EIiE1xIiEUlvE_clEv:} { target { ! *-*-darwin* } } } }
+// { dg-final { scan-assembler {_ZNK1EIiE1xIiEMUlvE_clEv:} { target *-*-darwin* } } }
+// { dg-final { scan-assembler {_ZNK1EIiE1xIiEUlvE0_clEv:} { target { ! *-*-darwin* } } } }
+// { dg-final { scan-assembler {_ZNK1EIiE1xIiEMUlvE0_clEv:} { target *-*-darwin* } } }
