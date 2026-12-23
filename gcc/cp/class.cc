@@ -39,6 +39,11 @@ along with GCC; see the file COPYING3.  If not see
 #include "asan.h"
 #include "contracts.h"
 
+/* Not every target defines TARGET_MACHO.  */
+#ifndef TARGET_MACHO
+#define TARGET_MACHO 0
+#endif
+
 /* Id for dumping the class hierarchy.  */
 int class_dump_id;
 
@@ -3021,6 +3026,14 @@ update_vtable_entry_for_fn (tree t, tree binfo, tree fn, tree* virtuals,
 	  if (BINFO_LOST_PRIMARY_P (b))
 	    lost = true;
 	}
+      /* A base that only inherits the function does not override it.
+	 Clang takes the class that declares it, whose thunk uses the
+	 vcall offset when that class is a virtual base.  */
+      if (TARGET_MACHO)
+	for (; !look_for_overrides_here (BINFO_TYPE (b), target_fn);
+	     b = get_primary_binfo (b))
+	  if (BINFO_LOST_PRIMARY_P (b))
+	    lost = true;
       first_defn = b;
     }
 
