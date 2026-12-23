@@ -63,5 +63,8 @@ int main (void)
 }
 
 /* { dg-final { scan-tree-dump-times "vectorized 1 loops" 1 "vect" } } */
-/* { dg-final { scan-tree-dump-times "Vectorizing an unaligned access" 0 "vect" { xfail { ! vect_align_stack_vars } } } } */
+/* __BIGGEST_ALIGNMENT__ is 8 on arm64 Darwin, as with Clang, so the arrays
+   are not aligned for vectors there.  */
+/* { dg-final { scan-tree-dump-times "Vectorizing an unaligned access" 0 "vect" { target { ! { aarch64*-*-darwin* } } xfail { ! vect_align_stack_vars } } } } */
+/* { dg-final { scan-tree-dump-times "Vectorizing an unaligned access" 3 "vect" { target { aarch64*-*-darwin* } } } } */
 /* { dg-final { scan-tree-dump-not "Invalid sum" "optimized" } } */
