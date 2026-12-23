@@ -2343,6 +2343,12 @@ finalize_type_size (tree type)
 	  SET_TYPE_ALIGN (variant, valign);
 	  TYPE_PRECISION (variant) = precision;
 	  SET_TYPE_MODE (variant, mode);
+#ifdef DARWIN_ATOMIC_PROMOTE_WIDTH
+	  if (TYPE_ATOMIC (variant)
+	      && (RECORD_OR_UNION_TYPE_P (variant)
+		  || TREE_CODE (variant) == COMPLEX_TYPE))
+	    darwin_layout_atomic_type (variant);
+#endif
 	  TYPE_EMPTY_P (variant) = empty_p;
 	  if (AGGREGATE_TYPE_P (variant))
 	    TYPE_TYPELESS_STORAGE (variant) = typeless;

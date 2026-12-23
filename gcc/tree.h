@@ -5242,6 +5242,10 @@ extern tree get_qualified_type (tree, int);
    exist.  This function never returns NULL_TREE.  */
 
 extern tree build_qualified_type (tree, int CXX_MEM_STAT_INFO);
+#ifdef DARWIN_ATOMIC_PROMOTE_WIDTH
+extern unsigned HOST_WIDE_INT darwin_atomic_padded_size (const_tree);
+extern void darwin_layout_atomic_type (tree);
+#endif
 
 /* Create a variant of type T with alignment ALIGN.  */
 

@@ -5763,6 +5763,11 @@ check_base_type (const_tree cand, const_tree base)
      or we get duplicated canonical types. See PR88686.  */
   if ((TYPE_QUALS (cand) & TYPE_QUAL_ATOMIC))
     {
+#ifdef DARWIN_ATOMIC_PROMOTE_WIDTH
+      unsigned HOST_WIDE_INT padded = darwin_atomic_padded_size (cand);
+      if (padded && TYPE_ALIGN (cand) == padded)
+	return true;
+#endif
       /* See if this object can map to a basic atomic type.  */
       tree atomic_type = find_atomic_core_type (cand);
       if (atomic_type && TYPE_ALIGN (atomic_type) == TYPE_ALIGN (cand))
@@ -5833,6 +5838,49 @@ get_qualified_type (tree type, int type_quals)
   return NULL_TREE;
 }
 
+#ifdef DARWIN_ATOMIC_PROMOTE_WIDTH
+/* Clang gives an _Atomic structure, union or complex type on Darwin the
+   next power of two as its size and alignment, up to the width of the
+   largest atomic operation that it promotes to.  Return that size in bits
+   for TYPE, or 0 if TYPE is not one of these.  */
+
+unsigned HOST_WIDE_INT
+darwin_atomic_padded_size (const_tree type)
+{
+  const_tree mv = TYPE_MAIN_VARIANT (type);
+
+  if (!(RECORD_OR_UNION_TYPE_P (mv) || TREE_CODE (mv) == COMPLEX_TYPE)
+      || !COMPLETE_TYPE_P (mv)
+      || !tree_fits_uhwi_p (TYPE_SIZE (mv))
+      || tree_to_uhwi (TYPE_SIZE (mv)) > DARWIN_ATOMIC_PROMOTE_WIDTH)
+    return 0;
+
+  unsigned HOST_WIDE_INT size = tree_to_uhwi (TYPE_SIZE (mv));
+  return size ? HOST_WIDE_INT_1U << ceil_log2 (size) : BITS_PER_UNIT;
+}
+
+/* Apply that layout to TYPE, an _Atomic variant of an aggregate or complex
+   type.  Larger types keep their alignment.  */
+
+void
+darwin_layout_atomic_type (tree type)
+{
+  unsigned HOST_WIDE_INT size = darwin_atomic_padded_size (type);
+
+  if (!size)
+    return;
+
+  if (compare_tree_int (TYPE_SIZE (type), size) != 0)
+    {
+      TYPE_SIZE (type) = bitsize_int (size);
+      TYPE_SIZE_UNIT (type) = size_int (size / BITS_PER_UNIT);
+      SET_TYPE_MODE (type, BLKmode);
+    }
+  if (!TYPE_USER_ALIGN (type) || TYPE_ALIGN (type) < size)
+    SET_TYPE_ALIGN (type, size);
+}
+#endif
+
 /* Like get_qualified_type, but creates the type if it does not
    exist.  This function never returns NULL_TREE.  */
 
@@ -5840,6 +5888,15 @@ tree
 build_qualified_type (tree type, int type_quals MEM_STAT_DECL)
 {
   tree t;
+
+#ifdef DARWIN_ATOMIC_PROMOTE_WIDTH
+  /* The variants without _Atomic do not have its padding.  */
+  if (TYPE_ATOMIC (type) && !(type_quals & TYPE_QUAL_ATOMIC)
+      && darwin_atomic_padded_size (type)
+      && !tree_int_cst_equal (TYPE_SIZE (type),
+			      TYPE_SIZE (TYPE_MAIN_VARIANT (type))))
+    type = TYPE_MAIN_VARIANT (type);
+#endif
 
   /* See if we already have the appropriate qualified variant.  */
   t = get_qualified_type (type, type_quals);
@@ -5854,6 +5911,13 @@ build_qualified_type (tree type, int type_quals MEM_STAT_DECL)
 	{
 	  /* See if this object can map to a basic atomic type.  */
 	  tree atomic_type = find_atomic_core_type (type);
+#ifdef DARWIN_ATOMIC_PROMOTE_WIDTH
+	  if (RECORD_OR_UNION_TYPE_P (type) || TREE_CODE (type) == COMPLEX_TYPE)
+	    {
+	      darwin_layout_atomic_type (t);
+	      atomic_type = NULL_TREE;
+	    }
+#endif
 	  if (atomic_type)
 	    {
 	      /* Ensure the alignment of this type is compatible with

@@ -18755,6 +18755,17 @@ c_build_qualified_type (tree type, int type_quals, tree orig_qual_type,
 						  type_quals, orig_qual_type,
 						  orig_qual_indirect - 1);
 
+#ifdef DARWIN_ATOMIC_PROMOTE_WIDTH
+      /* Darwin's _Atomic types can be larger and more aligned than the
+	 type without the qualifier, which an array variant cannot say.  */
+      if (TYPE_ATOMIC (strip_array_types (element_type))
+	  != TYPE_ATOMIC (strip_array_types (TREE_TYPE (type)))
+	  && COMPLETE_TYPE_P (element_type)
+	  && (TYPE_SIZE (element_type) != TYPE_SIZE (TREE_TYPE (type))
+	      || TYPE_ALIGN (element_type) != TYPE_ALIGN (TREE_TYPE (type))))
+	return c_build_array_type (element_type, TYPE_DOMAIN (type));
+#endif
+
       /* See if we already have an identically qualified type.  */
       if (orig_qual_type && orig_qual_indirect == 0)
 	t = orig_qual_type;

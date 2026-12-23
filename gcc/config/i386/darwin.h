@@ -39,6 +39,10 @@ along with GCC; see the file COPYING3.  If not see
 #undef DARWIN_X86
 #define DARWIN_X86 1
 
+/* The size in bits up to which Clang pads an _Atomic type to a power of
+   two.  */
+#define DARWIN_ATOMIC_PROMOTE_WIDTH (TARGET_64BIT ? 128 : 64)
+
 /* Size of the Obj-C jump buffer.  */
 #define OBJC_JBLEN ((TARGET_64BIT) ? ((9 * 2) + 3 + 16) : (18))
 

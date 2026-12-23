@@ -124,6 +124,10 @@ along with GCC; see the file COPYING3.  If not see
 #undef MALLOC_ABI_ALIGNMENT
 #define MALLOC_ABI_ALIGNMENT 64
 
+/* The size in bits up to which Clang pads an _Atomic type to a power of
+   two.  */
+#define DARWIN_ATOMIC_PROMOTE_WIDTH 64
+
 /* Clang's __STDCPP_DEFAULT_NEW_ALIGNMENT__ is 16 bytes on Darwin.  */
 #define DARWIN_NEW_ALIGNMENT 128
 

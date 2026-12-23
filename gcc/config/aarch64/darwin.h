@@ -90,6 +90,10 @@ along with GCC; see the file COPYING3.  If not see
     darwin_cpp_builtins (pfile);		\
   } while (0)
 
+/* The size in bits up to which Clang pads an _Atomic type to a power of
+   two.  */
+#define DARWIN_ATOMIC_PROMOTE_WIDTH 128
+
 /* In Darwin's Arm64 ABI, chars are signed.  */
 
 #undef DEFAULT_SIGNED_CHAR

@@ -21708,6 +21708,11 @@ gimplify_type_sizes (tree type, gimple_seq *list_p)
       TYPE_SIZE (t) = TYPE_SIZE (type);
       TYPE_SIZE_UNIT (t) = TYPE_SIZE_UNIT (type);
       TYPE_SIZES_GIMPLIFIED (t) = 1;
+#ifdef DARWIN_ATOMIC_PROMOTE_WIDTH
+      if (TYPE_ATOMIC (t)
+	  && (RECORD_OR_UNION_TYPE_P (t) || TREE_CODE (t) == COMPLEX_TYPE))
+	darwin_layout_atomic_type (t);
+#endif
     }
 }
 
