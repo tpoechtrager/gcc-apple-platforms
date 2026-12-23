@@ -186,7 +186,14 @@ lvalue_kind (const_tree ref)
 	  /* The lvalue is for a bitfield.  */
 	  op1_lvalue_kind |= clk_bitfield;
 	}
-      else if (DECL_PACKED (TREE_OPERAND (ref, 1)))
+      else if (DECL_PACKED (TREE_OPERAND (ref, 1))
+	       /* With the layout of Clang, a packed class also packs members of
+		  non-POD type.  It must stay possible to bind a reference to
+		  them, for example to copy them.  */
+	       && !(clang_class_layout_p ()
+		    && TYPE_PACKED (DECL_CONTEXT (TREE_OPERAND (ref, 1)))
+		    && CLASS_TYPE_P (TREE_TYPE (ref))
+		    && CLASSTYPE_NON_CXX98_POD (TREE_TYPE (ref))))
 	op1_lvalue_kind |= clk_packed;
 
       return op1_lvalue_kind;

@@ -3971,6 +3971,7 @@ check_field_decls (tree t, tree *access_decls,
 		   int *no_const_asn_ref_p)
 {
   int cant_pack = 0;
+  bool packed_field = false;
 
   /* Assume there are no access declarations.  */
   *access_decls = NULL_TREE;
@@ -4119,16 +4120,26 @@ check_field_decls (tree t, tree *access_decls,
 
       if (TYPE_PACKED (t))
 	{
-	  if (!layout_pod_type_p (type) && !TYPE_PACKED (type))
+	  /* Clang packs a field of non-POD type too on some targets.  Then the
+	     attribute is only without effect if the field needs no
+	     packing.  */
+	  bool needs_packing = (DECL_C_BIT_FIELD (field)
+				|| (TYPE_ALIGN (TREE_TYPE (field))
+				    > BITS_PER_UNIT));
+	  if (!layout_pod_type_p (type)
+	      && !TYPE_PACKED (type)
+	      && !(needs_packing && clang_class_layout_p ()))
 	    {
 	      warning_at (DECL_SOURCE_LOCATION (field), 0,
 			  "ignoring packed attribute because of"
 			  " unpacked non-POD field %q#D", field);
 	      cant_pack = 1;
 	    }
-	  else if (DECL_C_BIT_FIELD (field)
-		   || TYPE_ALIGN (TREE_TYPE (field)) > BITS_PER_UNIT)
-	    DECL_PACKED (field) = 1;
+	  else if (needs_packing)
+	    {
+	      DECL_PACKED (field) = 1;
+	      packed_field = true;
+	    }
 	}
 
       if (DECL_C_BIT_FIELD (field)
@@ -4313,8 +4324,12 @@ check_field_decls (tree t, tree *access_decls,
       TYPE_HAS_COMPLEX_DFLT (t) = true;
     }
 
-  /* If any of the fields couldn't be packed, unset TYPE_PACKED.  */
-  if (cant_pack)
+  /* If any of the fields couldn't be packed, unset TYPE_PACKED.  With the
+     layout of Clang, the attribute can still apply to another field or to the
+     virtual table pointer.  */
+  if (cant_pack
+      && !(clang_class_layout_p ()
+	   && (packed_field || TYPE_CONTAINS_VPTR_P (t))))
     TYPE_PACKED (t) = 0;
 
   /* Check anonymous struct/anonymous union fields.  */
