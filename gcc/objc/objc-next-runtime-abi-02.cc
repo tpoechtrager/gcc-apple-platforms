@@ -3095,14 +3095,19 @@ build_v2_ivar_list_initializer (tree class_name, tree type, tree field_decl)
                             meth_var_types);
       CONSTRUCTOR_APPEND_ELT (ivar, NULL_TREE, id);
 
+      /* A bit-field has the alignment and size of its declared type, as in
+	 Clang.  */
+      tree ftype = DECL_BIT_FIELD_TYPE (field_decl);
+
       /* Set alignment.  */
-      val = DECL_ALIGN_UNIT (field_decl);
+      val = ftype ? TYPE_ALIGN_UNIT (ftype) : DECL_ALIGN_UNIT (field_decl);
       val = exact_log2 (val);
       CONSTRUCTOR_APPEND_ELT (ivar, NULL_TREE,
 			      build_int_cst (integer_type_node, val));
 
       /* Set size.  */
-      val = TREE_INT_CST_LOW (DECL_SIZE_UNIT (field_decl));
+      val = (ftype ? int_size_in_bytes (ftype)
+	     : (HOST_WIDE_INT) tree_to_uhwi (DECL_SIZE_UNIT (field_decl)));
       CONSTRUCTOR_APPEND_ELT (ivar, NULL_TREE,
 			      build_int_cst (integer_type_node, val));
 
