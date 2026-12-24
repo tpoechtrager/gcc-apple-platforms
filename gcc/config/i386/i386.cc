@@ -12561,7 +12561,10 @@ ix86_legitimate_address_p (machine_mode, rtx addr, bool strict,
 	    return false;
 #if TARGET_MACHO
 	  else if (MACHO_DYNAMIC_NO_PIC_P
-		   && !ix86_legitimate_constant_p (Pmode, disp))
+		   && !ix86_legitimate_constant_p (Pmode, disp)
+		   && !(GET_CODE (disp) == CONST
+			&& GET_CODE (XEXP (disp, 0)) == UNSPEC
+			&& XINT (XEXP (disp, 0), 1) == UNSPEC_TLVP))
 	    /* displacment must be referenced via non_lazy_pointer */
 	    return false;
 #endif
@@ -12986,17 +12989,10 @@ legitimize_tls_address (rtx x, enum tls_model model, bool for_mov)
 
       off = gen_rtx_UNSPEC (Pmode, gen_rtvec (1, x), UNSPEC_TLVP);
       off = gen_rtx_CONST (Pmode, off);
-      if (!TARGET_64BIT)
-	{
-	  if (flag_pic)
-	    pic = pic_offset_table_rtx;
-	  else
-	    {
-	      pic = gen_reg_rtx (Pmode);
-	      emit_insn (gen_set_got (pic));
-	    }
-	  off = gen_rtx_PLUS (Pmode, pic, off);
-	}
+      /* Without PIC, as with -mdynamic-no-pic, the pointer is addressed
+	 directly and needs no base register.  */
+      if (!TARGET_64BIT && flag_pic)
+	off = gen_rtx_PLUS (Pmode, pic_offset_table_rtx, off);
       off = gen_const_mem (Pmode, off);
       set_mem_alias_set (off, GOT_ALIAS_SET);
       emit_move_insn (arg, off);
@@ -13734,12 +13730,12 @@ output_pic_addr_const (FILE *file, rtx x, int code)
 	  break;
 #if TARGET_MACHO
 	case UNSPEC_TLVP:
-	  /* The pointer to the descriptor, from the pc or from the PIC
-	     base.  */
+	  /* The pointer to the descriptor, from the pc, from the PIC base
+	     or, without PIC, its address.  */
 	  fputs ("@TLVP", file);
 	  if (TARGET_64BIT)
 	    fputs (ASSEMBLER_DIALECT == ASM_ATT ? "(%rip)" : "[rip]", file);
-	  else
+	  else if (flag_pic)
 	    {
 	      putc ('-', file);
 	      machopic_output_function_base_name (file);
@@ -15559,7 +15555,7 @@ i386_asm_output_addr_const_extra (FILE *file, rtx x)
       fputs ("@TLVP", file);
       if (TARGET_64BIT)
 	fputs (ASSEMBLER_DIALECT == ASM_ATT ? "(%rip)" : "[rip]", file);
-      else
+      else if (flag_pic)
 	{
 	  putc ('-', file);
 	  machopic_output_function_base_name (file);
