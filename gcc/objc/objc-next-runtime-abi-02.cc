@@ -3067,18 +3067,16 @@ build_v2_ivar_list_initializer (tree class_name, tree type, tree field_decl)
 {
   vec<constructor_elt, va_gc> *inits = NULL;
 
-  do
+  for (; field_decl; field_decl = DECL_CHAIN (field_decl))
     {
       vec<constructor_elt, va_gc> *ivar = NULL;
       int val;
       tree id;
 
-      /* Unnamed bitfields are ignored.  */
-      if (!DECL_NAME (field_decl))
-	{
-	  field_decl = DECL_CHAIN (field_decl);
-	  continue;
-	}
+      /* Unnamed bitfields are ignored.  An ObjC++ chain also holds
+	 declarations that are not fields.  */
+      if (TREE_CODE (field_decl) != FIELD_DECL || !DECL_NAME (field_decl))
+	continue;
 
       /* Set offset.  */
       CONSTRUCTOR_APPEND_ELT (ivar, NULL_TREE,
@@ -3110,12 +3108,7 @@ build_v2_ivar_list_initializer (tree class_name, tree type, tree field_decl)
 
       CONSTRUCTOR_APPEND_ELT (inits, NULL_TREE,
 			      objc_build_constructor (type, ivar));
-
-      do
-	field_decl = DECL_CHAIN (field_decl);
-      while (field_decl && TREE_CODE (field_decl) != FIELD_DECL);
     }
-  while (field_decl);
 
   return objc_build_constructor (build_array_type (type, 0), inits);
 }
@@ -3162,9 +3155,14 @@ generate_v2_ivars_list (tree chain, const char *name, tree attr, tree templ)
 {
   tree decl, initlist, ivar_list_template;
   vec<constructor_elt, va_gc> *inits = NULL;
-  int size, ivar_t_size;
+  int size = 0, ivar_t_size;
 
-  if (!chain || !name || !(size = ivar_list_length (chain)))
+  /* The list and its count leave out unnamed bit-fields.  */
+  for (tree field = chain; field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL && DECL_NAME (field))
+      ++size;
+
+  if (!name || !size)
     return NULL_TREE;
 
   generating_instance_variables = 1;
@@ -3515,6 +3513,8 @@ generate_v2_class_structs (struct imp_entry *impent)
     firstIvar = TREE_CHAIN (firstIvar);
 
   gcc_assert (inst_ivars? (firstIvar != NULL_TREE): true);
+  /* Unnamed bit-fields are not listed, but are ivars of the class.  */
+  bool own_ivars = chain && ivar_list_length (chain);
 
   /* Compute instanceSize.  */
   while (field && TREE_CHAIN (field)
@@ -3534,8 +3534,7 @@ generate_v2_class_structs (struct imp_entry *impent)
   /* If the class has no ivars, instanceStart should be set to the
      superclass's instanceSize.  */
   instanceStart =
-	(inst_ivars != NULL_TREE) ? (unsigned) int_byte_position (firstIvar)
-				  : instanceSize;
+	own_ivars ? (unsigned) int_byte_position (firstIvar) : instanceSize;
 
   /* static struct class_ro_t  _OBJC_CLASS_Foo = { ... }; */
   decl = start_var_decl (objc_v2_class_ro_template,
