@@ -2496,17 +2496,21 @@ objc_common_type (tree type1, tree type2)
 {
   tree inner1 = TREE_TYPE (type1), inner2 = TREE_TYPE (type2);
 
-  while (POINTER_TYPE_P (inner1))
+  while (POINTER_TYPE_P (inner1) && POINTER_TYPE_P (inner2))
     {
       inner1 = TREE_TYPE (inner1);
       inner2 = TREE_TYPE (inner2);
     }
 
-  /* If one type is derived from another, return the base type.  */
-  if (DERIVED_FROM_P (inner1, inner2))
-    return type1;
-  else if (DERIVED_FROM_P (inner2, inner1))
-    return type2;
+  /* If one type is derived from another, return the base type.  Only
+     classes can be: a block pointer points to a function.  */
+  if (TREE_CODE (inner1) == RECORD_TYPE && TREE_CODE (inner2) == RECORD_TYPE)
+    {
+      if (DERIVED_FROM_P (inner1, inner2))
+	return type1;
+      else if (DERIVED_FROM_P (inner2, inner1))
+	return type2;
+    }
 
   /* If both types are 'Class', return 'Class'.  */
   if (objc_is_class_id (inner1) && objc_is_class_id (inner2))
