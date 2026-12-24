@@ -3522,11 +3522,12 @@ generate_v2_class_structs (struct imp_entry *impent)
     field = TREE_CHAIN (field);
 
   if (field && TREE_CODE (field) == FIELD_DECL)
-    instanceSize = int_byte_position (field) * BITS_PER_UNIT
-		   + tree_to_shwi (DECL_SIZE (field));
+    instanceSize
+      = tree_to_uhwi (objc_ivar_data_size
+			(CLASS_STATIC_TEMPLATE (impent->imp_template)))
+	/ BITS_PER_UNIT;
   else
     instanceSize = 0;
-  instanceSize /= BITS_PER_UNIT;
 
   props = generate_v2_property_table (NULL_TREE, impent->imp_context);
 

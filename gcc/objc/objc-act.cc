@@ -2221,6 +2221,41 @@ objc_add_instance_variable (tree decl)
 				decl);
 }
 
+/* Return the size in bits of the ivars of the class laid out as RECORD.
+   The ivars of a subclass start there.  */
+
+tree
+objc_ivar_data_size (tree record)
+{
+  tree last = NULL_TREE;
+
+  for (tree field = TYPE_FIELDS (record); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL)
+      last = field;
+
+  if (!last)
+    return bitsize_zero_node;
+
+  tree size = size_binop (PLUS_EXPR, bit_position (last), DECL_SIZE (last));
+
+  /* The old ABIs have fixed ivar offsets, so keep their packing.  */
+  if (!(flag_next_runtime && flag_objc_abi >= 2))
+    return size;
+
+  unsigned int boundary = BITS_PER_UNIT;
+
+  /* Clang lays out a trailing bit-field as if a "char : 0" followed it,
+     which pads to 32 bits on 32-bit ARM.  */
+#ifdef EMPTY_FIELD_BOUNDARY
+  if (POINTER_SIZE == 32
+      && DECL_BIT_FIELD_TYPE (last)
+      && !integer_zerop (DECL_SIZE (last)))
+    boundary = 32;
+#endif
+
+  return round_up (size, boundary);
+}
+
 /* Construct a C struct with same name as KLASS, a base struct with tag
    SUPER_NAME (if any), and FIELDS indicated.  */
 
@@ -2239,27 +2274,8 @@ objc_build_struct (tree klass, tree fields, tree super_name)
 	 is necessary to preserve ObjC ABI compatibility.  */
       tree base = build_decl (input_location,
 			      FIELD_DECL, NULL_TREE, super);
-      tree field = TYPE_FIELDS (super);
 
-      while (field && DECL_CHAIN (field)
-	     && TREE_CODE (DECL_CHAIN (field)) == FIELD_DECL)
-	field = DECL_CHAIN (field);
-
-      /* For ObjC ABI purposes, the "packed" size of a base class is
-	 the sum of the offset and the size (in bits) of the last field
-	 in the class.  */
-      DECL_SIZE (base)
-	= (field && TREE_CODE (field) == FIELD_DECL
-	   ? size_binop (PLUS_EXPR,
-			 size_binop (PLUS_EXPR,
-				     size_binop
-				     (MULT_EXPR,
-				      convert (bitsizetype,
-					       DECL_FIELD_OFFSET (field)),
-				      bitsize_int (BITS_PER_UNIT)),
-				     DECL_FIELD_BIT_OFFSET (field)),
-			 DECL_SIZE (field))
-	   : bitsize_zero_node);
+      DECL_SIZE (base) = objc_ivar_data_size (super);
       DECL_SIZE_UNIT (base)
 	= size_binop (FLOOR_DIV_EXPR, convert (sizetype, DECL_SIZE (base)),
 		      size_int (BITS_PER_UNIT));
