@@ -1125,7 +1125,12 @@ insn_propagation::apply_to_rvalue_1 (rtx *loc)
 	  insn_propagation subprop (insn);
 	  subprop.mem_depth += 1;
 	  if (!subprop.apply_to_rvalue (loc))
-	    gcc_unreachable ();
+	    {
+	      /* Canonicalizing can fail, for instance if it needs a subreg
+		 that validate_subreg rejects.  */
+	      failure_reason = subprop.failure_reason;
+	      return false;
+	    }
 	  if (should_unshare
 	      && num_validated_changes () != old_num_changes + 1)
 	    {
