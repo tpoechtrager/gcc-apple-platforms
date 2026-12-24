@@ -4835,6 +4835,117 @@ maybe_warn_parm_abi (tree t, location_t loc)
 	    "constructors are deleted");
 }
 
+static bool may_delete_ctor_p (tree);
+
+/* The answers of subobject_may_delete_ctor_p for complete classes.  Without
+   them the time for nested classes would be exponential.  */
+
+static GTY((deletable)) hash_map<tree, bool> *may_delete_ctor_cache;
+
+/* Returns true iff a subobject of type TYPE can make an implicit copy or move
+   constructor of its class deleted.  This looks at the flags only: looking up
+   the constructors of TYPE would add them to its TYPE_FIELDS, but the types of
+   the Objective-C metadata must have fields only.  */
+
+static bool
+subobject_may_delete_ctor_p (tree type)
+{
+  type = strip_array_types (type);
+  if (TYPE_REF_P (type))
+    return TYPE_REF_IS_RVALUE (type);
+  if (!CLASS_TYPE_P (type))
+    return false;
+  if (!COMPLETE_TYPE_P (type) || CP_TYPE_VOLATILE_P (type))
+    return true;
+  type = TYPE_MAIN_VARIANT (type);
+  if (!CLASSTYPE_LAZY_COPY_CTOR (type)
+      || !CLASSTYPE_LAZY_DESTRUCTOR (type)
+      || classtype_has_move_assign_or_move_ctor_p (type, true)
+      || TYPE_HAS_COMPLEX_COPY_CTOR (type)
+      || TYPE_HAS_COMPLEX_MOVE_CTOR (type)
+      || TYPE_HAS_NONTRIVIAL_DESTRUCTOR (type))
+    return true;
+
+  if (!may_delete_ctor_cache)
+    may_delete_ctor_cache = hash_map<tree, bool>::create_ggc (37);
+  if (bool *known = may_delete_ctor_cache->get (type))
+    return *known;
+  bool ret = may_delete_ctor_p (type);
+  may_delete_ctor_cache->put (type, ret);
+  return ret;
+}
+
+/* Returns true iff a base or a non-static data member of the class T can make
+   an implicit copy or move constructor of T deleted.  */
+
+static bool
+may_delete_ctor_p (tree t)
+{
+  tree base_binfo;
+  for (int i = 0; BINFO_BASE_ITERATE (TYPE_BINFO (t), i, base_binfo); i++)
+    if (subobject_may_delete_ctor_p (BINFO_TYPE (base_binfo)))
+      return true;
+  for (tree field = TYPE_FIELDS (t); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL
+	&& subobject_may_delete_ctor_p (TREE_TYPE (field)))
+      return true;
+  return false;
+}
+
+/* The answer of type_has_nontrivial_copy_init for the class T as Clang gives
+   it: the copy is trivial if a copy or move constructor is left that is not
+   deleted, and all of those are trivial.  The flags of T do not tell that
+   when a base or member deletes an implicit constructor, so declare those.  */
+
+static bool
+clang_nontrivial_copy_init_p (tree t)
+{
+  bool saw_non_deleted = false;
+
+  /* Work out whether the constructors that are not declared yet are deleted.
+     Declaring them as members of T is visible elsewhere, for example in the
+     contents of a module.  */
+  if (CLASSTYPE_LAZY_COPY_CTOR (t)
+      && !classtype_has_move_assign_or_move_ctor_p (t, true))
+    {
+      tree fn = implicitly_declare_fn (sfk_copy_constructor, t,
+				       TYPE_HAS_CONST_COPY_CTOR (t),
+				       NULL_TREE, NULL_TREE);
+      if (fn && !DECL_DELETED_FN (fn))
+	{
+	  if (TYPE_HAS_COMPLEX_COPY_CTOR (t))
+	    return true;
+	  saw_non_deleted = true;
+	}
+    }
+  if (CLASSTYPE_LAZY_MOVE_CTOR (t))
+    {
+      tree fn = implicitly_declare_fn (sfk_move_constructor, t, false,
+				       NULL_TREE, NULL_TREE);
+      if (fn && !DECL_DELETED_FN (fn))
+	{
+	  if (TYPE_HAS_COMPLEX_MOVE_CTOR (t))
+	    return true;
+	  saw_non_deleted = true;
+	}
+    }
+
+  for (ovl_iterator iter (CLASSTYPE_CONSTRUCTORS (t)); iter; ++iter)
+    {
+      tree fn = *iter;
+      if (TREE_CODE (fn) == TEMPLATE_DECL || DECL_DELETED_FN (fn))
+	continue;
+      bool copy_p = copy_fn_p (fn);
+      if (!copy_p && !move_fn_p (fn))
+	continue;
+      if (copy_p ? TYPE_HAS_COMPLEX_COPY_CTOR (t)
+	  : TYPE_HAS_COMPLEX_MOVE_CTOR (t))
+	return true;
+      saw_non_deleted = true;
+    }
+  return !saw_non_deleted;
+}
+
 /* Returns true iff copying an object of type T (including via move
    constructor) is non-trivial.  That is, T has no non-trivial copy
    constructors and no non-trivial move constructors, and not all copy/move
@@ -4849,6 +4960,18 @@ type_has_nontrivial_copy_init (const_tree type)
   if (CLASS_TYPE_P (t))
     {
       gcc_assert (COMPLETE_TYPE_P (t));
+
+      /* Without a flag and without a member that can delete an implicit
+	 constructor, the rules below agree with Clang.  Do not declare the
+	 constructors of an Objective-C class, which would put functions among
+	 its instance variables.  */
+      if (cxx_dialect >= cxx11
+	  && clang_class_layout_p ()
+	  && !(c_dialect_objc () && LANG_TYPE_CLASS_CHECK (t)->info.objc_info)
+	  && (TYPE_HAS_COMPLEX_COPY_CTOR (t)
+	      || TYPE_HAS_COMPLEX_MOVE_CTOR (t)
+	      || may_delete_ctor_p (t)))
+	return clang_nontrivial_copy_init_p (t);
 
       if (TYPE_HAS_COMPLEX_COPY_CTOR (t)
 	  || TYPE_HAS_COMPLEX_MOVE_CTOR (t))
