@@ -5221,6 +5221,14 @@ store_one_arg (struct arg_data *arg, rtx argblock, int flags,
 	   be easy to add though.  */
 	used = force_align_up (size, PARM_BOUNDARY / BITS_PER_UNIT);
 
+#if TARGET_MACHO
+      /* i386 Darwin gives some vectors a larger slot with
+	 TARGET_FUNCTION_ARG_ROUND_BOUNDARY, which a push must fill.  */
+      if (argblock == 0 && partial == 0
+	  && known_gt (arg->locate.size.constant, used))
+	used = arg->locate.size.constant;
+#endif
+
       /* Compute the alignment of the pushed argument.  */
       parm_align = arg->locate.boundary;
       if (targetm.calls.function_arg_padding (arg->mode, TREE_TYPE (pval))

@@ -5141,7 +5141,15 @@ ix86_gimplify_va_arg (tree valist, tree type, gimple_seq *pre_p,
 
   /* Only 64bit target needs something special.  */
   if (is_va_list_char_pointer (TREE_TYPE (valist)))
-    return std_gimplify_va_arg_expr (valist, type, pre_p, post_p);
+    {
+      addr = std_gimplify_va_arg_expr (valist, type, pre_p, post_p);
+      /* std_gimplify_va_arg_expr advances by the size of the type, but the
+	 stack slot of such a vector has 16 bytes.  */
+      if (ix86_darwin_float_vector_p (type))
+	gimplify_assign (valist, fold_build_pointer_plus_hwi (valist, 8),
+			 pre_p);
+      return addr;
+    }
 
   f_gpr = TYPE_FIELDS (TREE_TYPE (sysv_va_list_type_node));
   f_fpr = DECL_CHAIN (f_gpr);
