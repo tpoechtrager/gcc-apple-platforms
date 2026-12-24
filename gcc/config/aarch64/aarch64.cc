@@ -7703,9 +7703,9 @@ aarch64_function_arg_alignment (machine_mode mode, const_tree type,
     }
 
   /* Clang for Darwin honors an alignment that the user gave to the
-     aggregate itself.  */
-  if (TARGET_MACHO && TYPE_USER_ALIGN (type))
-    alignment = std::max (alignment, TYPE_ALIGN (type));
+     aggregate itself, but not one of a typedef of it.  */
+  if (TARGET_MACHO && TYPE_USER_ALIGN (TYPE_MAIN_VARIANT (type)))
+    alignment = std::max (alignment, TYPE_ALIGN (TYPE_MAIN_VARIANT (type)));
 
   return alignment;
 }
@@ -7874,7 +7874,8 @@ static unsigned int
 aarch64_darwin_ilp32_ha_alignment (const_tree type, machine_mode element_mode)
 {
   unsigned int alignment = GET_MODE_ALIGNMENT (element_mode);
-  if (element_mode != HFmode && TYPE_ALIGN (type) > alignment)
+  if (element_mode != HFmode
+      && TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) > alignment)
     return MAX (alignment, darwin_ilp32_slot);
   return 0;
 }
@@ -8304,7 +8305,7 @@ on_stack:
 	     on the type's alignment.  Homogeneous aggregates use the
 	     alignment of their element type on the outgoing stack.  */
 	  if (!allocate_nvrn && type && AGGREGATE_TYPE_P (type))
-	    alignment = TYPE_ALIGN (type);
+	    alignment = TYPE_ALIGN (TYPE_MAIN_VARIANT (type));
 
 	  if (type && is_ha && pcum->aapcs_vfp_rmode == HFmode)
 	    {
@@ -8312,7 +8313,7 @@ on_stack:
 		 widens the outgoing elements but reads the original
 		 object layout in va_arg.  */
 	      if (!arg.named)
-		alignment = TYPE_ALIGN (type);
+		alignment = TYPE_ALIGN (TYPE_MAIN_VARIANT (type));
 	    }
 	  else if (type && AGGREGATE_TYPE_P (type) && is_ha && !arg.named)
 	    {
@@ -8668,7 +8669,7 @@ aarch64_function_arg_boundary (machine_mode mode, const_tree type)
   if (TARGET_ILP32)
     {
       if (type && AGGREGATE_TYPE_P (type))
-	alignment = TYPE_ALIGN (type);
+	alignment = TYPE_ALIGN (TYPE_MAIN_VARIANT (type));
       return MIN (MAX (alignment, darwin_ilp32_slot), STACK_BOUNDARY);
     }
 
@@ -23437,7 +23438,8 @@ aarch64_gimplify_va_arg_expr (tree valist, tree type, gimple_seq *pre_p,
       unsigned int slot = darwin_ilp32_slot / BITS_PER_UNIT;
       unsigned int boundary
 	= aarch64_function_arg_boundary (TYPE_MODE (type), type);
-      if (AGGREGATE_TYPE_P (type) && TYPE_ALIGN (type) > darwin_ilp32_slot)
+      if (AGGREGATE_TYPE_P (type)
+	  && TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) > darwin_ilp32_slot)
 	{
 	  bool homogeneous;
 	  machine_mode element_mode;
@@ -23450,13 +23452,15 @@ aarch64_gimplify_va_arg_expr (tree valist, tree type, gimple_seq *pre_p,
 	      unsigned int ha_alignment
 		= aarch64_darwin_ilp32_ha_alignment (type, element_mode);
 	      if (ha_alignment)
-		{
-		  boundary = ha_alignment;
-		  /* The stack address guarantees only the ABI alignment.  */
-		  type = build_variant_type_copy (type);
-		  SET_TYPE_ALIGN (type, boundary);
-		}
+		boundary = ha_alignment;
 	    }
+	}
+      /* The stack address guarantees only the ABI alignment, which can be
+	 less than that of a typedef.  */
+      if (boundary < TYPE_ALIGN (type))
+	{
+	  type = build_variant_type_copy (type);
+	  SET_TYPE_ALIGN (type, boundary);
 	}
       boundary /= BITS_PER_UNIT;
       tree ptr_type = TREE_TYPE (valist);
