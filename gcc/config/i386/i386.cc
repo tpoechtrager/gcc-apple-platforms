@@ -2408,6 +2408,21 @@ classify_argument (machine_mode mode, const_tree type,
   if (bytes < 0)
     return 0;
 
+#if TARGET_MACHO
+  /* Clang passes a vector of one element of at most 8 bytes in general
+     registers, except for a double.  */
+  if (type
+      && VECTOR_TYPE_P (type)
+      && known_eq (TYPE_VECTOR_SUBPARTS (type), 1U)
+      && TYPE_MODE (TREE_TYPE (type)) != DFmode
+      && bytes <= 8)
+    {
+      classes[0] = (bit_offset % 64 + bytes * BITS_PER_UNIT <= 32
+		    ? X86_64_INTEGERSI_CLASS : X86_64_INTEGER_CLASS);
+      return 1;
+    }
+#endif
+
   if (mode != VOIDmode)
     {
       /* The value of "named" doesn't matter.  */
@@ -3688,6 +3703,36 @@ function_arg_advance_ms_64 (CUMULATIVE_ARGS *cum, HOST_WIDE_INT bytes,
   return 0;
 }
 
+/* Return true for an 8-byte vector of floating-point elements on i386 Darwin.
+   Clang passes it like a 16-byte vector: in an SSE register, or in a slot of
+   16 bytes on the stack.  */
+
+static bool
+ix86_darwin_float_vector_p (const_tree type ATTRIBUTE_UNUSED)
+{
+#if TARGET_MACHO
+  return (!TARGET_64BIT
+	  && TARGET_SSE
+	  && type
+	  && VECTOR_TYPE_P (type)
+	  && SCALAR_FLOAT_TYPE_P (TREE_TYPE (type))
+	  && maybe_ne (TYPE_VECTOR_SUBPARTS (type), 1U)
+	  && int_size_in_bytes (type) == 8);
+#else
+  return false;
+#endif
+}
+
+#if TARGET_MACHO
+/* The stack slot of such a vector has 16 bytes.  */
+
+static unsigned int
+ix86_function_arg_round_boundary (const function_arg_info &arg)
+{
+  return ix86_darwin_float_vector_p (arg.type) ? 128 : PARM_BOUNDARY;
+}
+#endif
+
 /* Update the data in CUM to advance over argument ARG.  */
 
 static void
@@ -3712,6 +3757,8 @@ ix86_function_arg_advance (cumulative_args_t cum_v,
 
   if (arg.type)
     mode = type_natural_mode (arg.type, NULL, false);
+  if (ix86_darwin_float_vector_p (arg.type))
+    mode = V4SFmode;
 
   if (TARGET_64BIT)
     {
@@ -4029,6 +4076,8 @@ ix86_function_arg (cumulative_args_t cum_v, const function_arg_info &arg)
      even if MMX/SSE are not active.  */
   if (arg.type && VECTOR_TYPE_P (arg.type))
     mode = type_natural_mode (arg.type, cum, false);
+  if (ix86_darwin_float_vector_p (arg.type))
+    mode = V4SFmode;
 
   if (TARGET_64BIT)
     {
@@ -4186,6 +4235,41 @@ ix86_compat_function_arg_boundary (machine_mode mode,
   return align;
 }
 
+#if TARGET_MACHO
+/* Return true if TYPE is a record that holds a 128-bit vector as Clang
+   looks for one to choose the alignment of its stack slot: as a member of
+   its own or of a member record, but not of an array, and in C++ only if
+   every base is such a record too.  */
+
+static bool
+ix86_darwin_record_with_simd_vector_p (const_tree type)
+{
+  if (!RECORD_OR_UNION_TYPE_P (type))
+    return false;
+
+  tree binfo = TYPE_BINFO (type);
+  if (binfo)
+    for (unsigned int i = 0; i < BINFO_N_BASE_BINFOS (binfo); i++)
+      if (!ix86_darwin_record_with_simd_vector_p
+	     (BINFO_TYPE (BINFO_BASE_BINFO (binfo, i))))
+	return false;
+
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    {
+      /* An unnamed artificial field is a base subobject.  */
+      if (TREE_CODE (field) != FIELD_DECL
+	  || (DECL_ARTIFICIAL (field) && !DECL_NAME (field)))
+	continue;
+      tree ftype = TREE_TYPE (field);
+      if ((VECTOR_TYPE_P (ftype) && int_size_in_bytes (ftype) == 16)
+	  || ix86_darwin_record_with_simd_vector_p (ftype))
+	return true;
+    }
+
+  return false;
+}
+#endif
+
 /* Return true when TYPE should be 128bit aligned for 32bit argument
    passing ABI.  */
 
@@ -4248,6 +4332,34 @@ ix86_function_arg_boundary (const function_arg_info &arg)
   const_tree type = arg.type;
   machine_mode mode = arg.mode;
   unsigned int align;
+  if (ix86_darwin_float_vector_p (type))
+    return 128;
+#if TARGET_MACHO
+  /* Without SSE, Clang passes such a vector as its elements.  */
+  if (!TARGET_64BIT
+      && !TARGET_SSE
+      && type
+      && VECTOR_TYPE_P (type)
+      && int_size_in_bytes (type) >= 16
+      && int_size_in_bytes (TREE_TYPE (type)) >= 4)
+    return PARM_BOUNDARY;
+  /* Clang aligns such a vector to the width of the widest vector register
+     of the function, whatever the alignment of the type is.  */
+  if (!TARGET_64BIT
+      && type
+      && VECTOR_TYPE_P (type)
+      && int_size_in_bytes (type) >= 32)
+    {
+      HOST_WIDE_INT width = TARGET_AVX512F ? 64 : TARGET_AVX ? 32 : 16;
+      return MIN (int_size_in_bytes (type), width) * BITS_PER_UNIT;
+    }
+  /* The same for a structure or union.  Clang gives it a slot of 16 or of
+     4 bytes, whatever larger alignment it has.  */
+  if (!TARGET_64BIT && type && RECORD_OR_UNION_TYPE_P (type))
+    return (TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) >= 128
+	    && ix86_darwin_record_with_simd_vector_p (type)
+	    ? 128 : PARM_BOUNDARY);
+#endif
   if (type)
     {
       /* Since the main variant type is used for call, we convert it to
@@ -4846,6 +4958,16 @@ ix86_function_value (const_tree valtype, const_tree fntype_or_decl, bool)
 {
   machine_mode mode, orig_mode;
 
+#if TARGET_MACHO
+  /* Clang returns a vector of one element of at most 8 bytes in eax and
+     edx.  */
+  if (!TARGET_64BIT
+      && VECTOR_TYPE_P (valtype)
+      && known_eq (TYPE_VECTOR_SUBPARTS (valtype), 1U)
+      && int_size_in_bytes (valtype) <= 8)
+    return gen_rtx_REG (TYPE_MODE (valtype), AX_REG);
+#endif
+
   orig_mode = TYPE_MODE (valtype);
   mode = type_natural_mode (valtype, NULL, true);
   return ix86_function_value_1 (valtype, fntype_or_decl, orig_mode, mode);
@@ -4887,11 +5009,72 @@ ix86_libcall_value (machine_mode mode)
   return ix86_function_value_1 (NULL, NULL, mode, mode);
 }
 
+#if TARGET_MACHO
+/* Return true if Clang for i386 Darwin returns a value of TYPE, which is a
+   part of a structure or union, in registers
+   (X86_32ABIInfo::shouldReturnTypeInRegister).  Not so for a size that is not
+   1, 2, 4 or 8 bytes, a 64-bit vector, _BitInt and _Atomic.  */
+
+static bool
+ix86_darwin_returns_in_regs_p (const_tree type)
+{
+  HOST_WIDE_INT size = int_size_in_bytes (type);
+
+  if (!(size == 1 || size == 2 || size == 4 || size == 8) || TYPE_ATOMIC (type))
+    return false;
+
+  switch (TREE_CODE (type))
+    {
+    case BITINT_TYPE:
+      return false;
+
+    case VECTOR_TYPE:
+      return size != 8;
+
+    case ARRAY_TYPE:
+      return ix86_darwin_returns_in_regs_p (TREE_TYPE (type));
+
+    case RECORD_TYPE:
+    case UNION_TYPE:
+    case QUAL_UNION_TYPE:
+      break;
+
+    default:
+      return true;
+    }
+
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    {
+      if (TREE_CODE (field) != FIELD_DECL
+	  || DECL_PADDING_P (field)
+	  /* Clang does not look at base classes.  */
+	  || (DECL_ARTIFICIAL (field)
+	      && RECORD_OR_UNION_TYPE_P (TREE_TYPE (field)))
+	  || darwin_empty_field_p (field, darwin_cxx_p ()))
+	continue;
+
+      tree field_type = (DECL_BIT_FIELD_TYPE (field)
+			 ? DECL_BIT_FIELD_TYPE (field) : TREE_TYPE (field));
+      if (!ix86_darwin_returns_in_regs_p (field_type))
+	return false;
+    }
+  return true;
+}
+#endif
+
 /* Return true iff type is returned in memory.  */
 
 static bool
 ix86_return_in_memory (const_tree type, const_tree fntype ATTRIBUTE_UNUSED)
 {
+#if TARGET_MACHO
+  /* Clang returns a vector of more than 16 bytes in memory, also with AVX
+     registers that could hold it.  Return before type_natural_mode warns
+     that the ABI depends on them.  */
+  if (!TARGET_64BIT && VECTOR_TYPE_P (type) && int_size_in_bytes (type) > 16)
+    return true;
+#endif
+
   const machine_mode mode = type_natural_mode (type, NULL, true);
   HOST_WIDE_INT size;
 
@@ -4927,6 +5110,20 @@ ix86_return_in_memory (const_tree type, const_tree fntype ATTRIBUTE_UNUSED)
   else
     {
       size = int_size_in_bytes (type);
+
+#if TARGET_MACHO
+      if (RECORD_OR_UNION_TYPE_P (type)
+	  && !ix86_darwin_returns_in_regs_p (type))
+	return true;
+
+      /* Clang returns an 8-byte vector in eax and edx if it has one element,
+	 and in memory otherwise.  */
+      if (VECTOR_TYPE_P (type) && size <= 8
+	  && known_eq (TYPE_VECTOR_SUBPARTS (type), 1U))
+	return false;
+      if (VECTOR_TYPE_P (type) && size == 8)
+	return true;
+#endif
 
       /* Intel MCU psABI returns scalars and aggregates no larger than 8
 	 bytes in registers.  */
@@ -5410,7 +5607,13 @@ ix86_gimplify_va_arg (tree valist, tree type, gimple_seq *pre_p,
 	  t = std_gimplify_va_arg_expr (valist, type, pre_p, post_p);
 	  return build_va_arg_indirect_ref (t);
 	}
-      return std_gimplify_va_arg_expr (valist, type, pre_p, post_p);
+      addr = std_gimplify_va_arg_expr (valist, type, pre_p, post_p);
+      /* std_gimplify_va_arg_expr advances by the size of the type, but the
+	 stack slot of such a vector has 16 bytes.  */
+      if (ix86_darwin_float_vector_p (type))
+	gimplify_assign (valist, fold_build_pointer_plus_hwi (valist, 8),
+			 pre_p);
+      return addr;
     }
 
   f_gpr = TYPE_FIELDS (TREE_TYPE (sysv_va_list_type_node));
@@ -30079,6 +30282,10 @@ static const scoped_attribute_specs *const ix86_attribute_table[] =
 #define TARGET_USE_PSEUDO_PIC_REG ix86_use_pseudo_pic_reg
 #undef TARGET_FUNCTION_ARG_BOUNDARY
 #define TARGET_FUNCTION_ARG_BOUNDARY ix86_function_arg_boundary
+#if TARGET_MACHO
+#undef TARGET_FUNCTION_ARG_ROUND_BOUNDARY
+#define TARGET_FUNCTION_ARG_ROUND_BOUNDARY ix86_function_arg_round_boundary
+#endif
 #undef TARGET_PASS_BY_REFERENCE
 #define TARGET_PASS_BY_REFERENCE ix86_pass_by_reference
 #undef TARGET_INTERNAL_ARG_POINTER
