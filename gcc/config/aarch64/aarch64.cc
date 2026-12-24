@@ -7715,7 +7715,9 @@ aarch64_function_arg_alignment (machine_mode mode, const_tree type,
 	   "s" contains only one Fundamental Data Type (the int field)
 	   but gains 8-byte alignment and size thanks to "e".  */
 	alignment = std::max (alignment, DECL_ALIGN (field));
-	if (DECL_BIT_FIELD_TYPE (field))
+	/* arm64_32 lays out bit-fields without the alignment of their type,
+	   and Clang passes such a structure according to its layout.  */
+	if (DECL_BIT_FIELD_TYPE (field) && !(TARGET_MACHO && TARGET_ILP32))
 	  {
 	    /* Take the bit-field type's alignment into account only
 	       if the user didn't reduce this field's alignment with
