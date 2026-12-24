@@ -360,6 +360,29 @@ ix86_convert_const_wide_int_to_broadcast (machine_mode mode, rtx op)
   return target;
 }
 
+#if TARGET_MACHO
+/* MEM stores an argument of MODE pushed onto the stack.  Its slot may be
+   aligned less than the type of the argument, as that of a structure holding
+   a vector is, so take the alignment from the stack depth.  */
+
+static rtx
+ix86_darwin_align_stack_store (machine_mode mode, rtx mem)
+{
+  HOST_WIDE_INT depth
+    = (stack_pointer_delta + GET_MODE_SIZE (mode)).to_constant ();
+  unsigned HOST_WIDE_INT known
+    = MIN ((unsigned HOST_WIDE_INT) (depth & -depth) * BITS_PER_UNIT,
+	   crtl->preferred_stack_boundary);
+
+  if (MEM_ALIGN (mem) > known)
+    {
+      mem = copy_rtx (mem);
+      set_mem_align (mem, known);
+    }
+  return mem;
+}
+#endif
+
 void
 ix86_expand_move (machine_mode mode, rtx operands[])
 {
@@ -369,6 +392,11 @@ ix86_expand_move (machine_mode mode, rtx operands[])
 
   op0 = operands[0];
   op1 = operands[1];
+
+#if TARGET_MACHO
+  if (!TARGET_64BIT && MEM_P (op0) && push_operand (op0, mode))
+    op0 = ix86_darwin_align_stack_store (mode, op0);
+#endif
 
   /* Avoid complex sets of likely spilled hard registers before reload.  */
   if (!ix86_hardreg_mov_ok (op0, op1))
@@ -651,7 +679,13 @@ ix86_expand_vector_move (machine_mode mode, rtx operands[])
 			: GET_MODE_ALIGNMENT (mode));
 
   if (push_operand (op0, VOIDmode))
-    op0 = emit_move_resolve_push (mode, op0);
+    {
+      op0 = emit_move_resolve_push (mode, op0);
+#if TARGET_MACHO
+      if (!TARGET_64BIT && MEM_P (op0))
+	op0 = ix86_darwin_align_stack_store (mode, op0);
+#endif
+    }
 
   /* Force constants other than zero into memory.  We do not know how
      the instructions used to build constants modify the upper 64 bits

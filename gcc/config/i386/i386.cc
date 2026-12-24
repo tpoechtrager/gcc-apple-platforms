@@ -3854,6 +3854,41 @@ ix86_compat_function_arg_boundary (machine_mode mode,
   return align;
 }
 
+#if TARGET_MACHO
+/* Return true if TYPE is a record that holds a 128-bit vector as Clang
+   looks for one to choose the alignment of its stack slot: as a member of
+   its own or of a member record, but not of an array, and in C++ only if
+   every base is such a record too.  */
+
+static bool
+ix86_darwin_record_with_simd_vector_p (const_tree type)
+{
+  if (!RECORD_OR_UNION_TYPE_P (type))
+    return false;
+
+  tree binfo = TYPE_BINFO (type);
+  if (binfo)
+    for (unsigned int i = 0; i < BINFO_N_BASE_BINFOS (binfo); i++)
+      if (!ix86_darwin_record_with_simd_vector_p
+	     (BINFO_TYPE (BINFO_BASE_BINFO (binfo, i))))
+	return false;
+
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    {
+      /* An unnamed artificial field is a base subobject.  */
+      if (TREE_CODE (field) != FIELD_DECL
+	  || (DECL_ARTIFICIAL (field) && !DECL_NAME (field)))
+	continue;
+      tree ftype = TREE_TYPE (field);
+      if ((VECTOR_TYPE_P (ftype) && int_size_in_bytes (ftype) == 16)
+	  || ix86_darwin_record_with_simd_vector_p (ftype))
+	return true;
+    }
+
+  return false;
+}
+#endif
+
 /* Return true when TYPE should be 128bit aligned for 32bit argument
    passing ABI.  */
 
@@ -3935,6 +3970,12 @@ ix86_function_arg_boundary (machine_mode mode, const_tree type)
       HOST_WIDE_INT width = TARGET_AVX512F ? 64 : TARGET_AVX ? 32 : 16;
       return MIN (int_size_in_bytes (type), width) * BITS_PER_UNIT;
     }
+  /* The same for a structure or union.  Clang gives it a slot of 16 or of
+     4 bytes, whatever larger alignment it has.  */
+  if (!TARGET_64BIT && type && RECORD_OR_UNION_TYPE_P (type))
+    return (TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) >= 128
+	    && ix86_darwin_record_with_simd_vector_p (type)
+	    ? 128 : PARM_BOUNDARY);
 #endif
   if (type)
     {
