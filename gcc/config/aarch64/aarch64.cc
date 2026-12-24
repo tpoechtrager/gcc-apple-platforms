@@ -7497,6 +7497,21 @@ aarch64_function_value (const_tree type, const_tree func,
 	  rtx pair = gen_rtx_EXPR_LIST (VOIDmode, reg, const0_rtx);
 	  return gen_rtx_PARALLEL (mode, gen_rtvec (1, pair));
 	}
+      /* A variadic function of arm64_32 returns an Advanced SIMD tuple in
+	 general registers, as a structure.  Its mode does not fit them.  */
+      if (aarch64_darwin_ilp32_variadic_result_p (type, func)
+	  && (vec_flags & VEC_STRUCT))
+	{
+	  HOST_WIDE_INT size = int_size_in_bytes (type);
+	  int count = CEIL (size, UNITS_PER_WORD);
+	  rtx par = gen_rtx_PARALLEL (mode, rtvec_alloc (count));
+	  for (int i = 0; i < count; i++)
+	    XVECEXP (par, 0, i)
+	      = gen_rtx_EXPR_LIST (VOIDmode,
+				   gen_rtx_REG (DImode, R0_REGNUM + i),
+				   GEN_INT (i * UNITS_PER_WORD));
+	  return par;
+	}
       return gen_rtx_REG (mode, R0_REGNUM);
     }
 }
