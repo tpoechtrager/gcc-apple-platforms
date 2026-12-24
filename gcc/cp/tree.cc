@@ -4881,9 +4881,12 @@ type_has_nontrivial_copy_init (const_tree type)
       gcc_assert (COMPLETE_TYPE_P (t));
 
       /* Without a flag and without a member that can delete an implicit
-	 constructor, the rules below agree with Clang.  */
+	 constructor, the rules below agree with Clang.  Do not declare the
+	 constructors of an Objective-C class, which would put functions among
+	 its instance variables.  */
       if (cxx_dialect >= cxx11
 	  && clang_class_layout_p ()
+	  && !(c_dialect_objc () && LANG_TYPE_CLASS_CHECK (t)->info.objc_info)
 	  && (TYPE_HAS_COMPLEX_COPY_CTOR (t)
 	      || TYPE_HAS_COMPLEX_MOVE_CTOR (t)
 	      || may_delete_ctor_p (t)))

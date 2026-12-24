@@ -2231,8 +2231,7 @@ objc_build_struct (tree klass, tree fields, tree super_name)
   tree s = objc_start_struct (name);
   tree super = (super_name ? xref_tag (RECORD_TYPE, super_name) : NULL_TREE);
   tree t;
-  vec<tree> objc_info = vNULL;
-  int i;
+  hash_map<tree, tree> objc_info;
 
   if (super)
     {
@@ -2287,17 +2286,19 @@ objc_build_struct (tree klass, tree fields, tree super_name)
      variants use the same objc_info), but it is therein that we store
      protocol conformance info (e.g., 'NSObject <MyProtocol>').
      Hence, we must save the ObjC-specific information before calling
-     finish_struct(), and then reinstate it afterwards.  */
+     finish_struct(), and then reinstate it afterwards.  finish_struct() may
+     also add variants, so look up the information by variant.  */
 
   for (t = TYPE_MAIN_VARIANT (s); t; t = TYPE_NEXT_VARIANT (t))
     {
       INIT_TYPE_OBJC_INFO (t);
-      objc_info.safe_push (TYPE_OBJC_INFO (t));
+      objc_info.put (t, TYPE_OBJC_INFO (t));
     }
+  tree main_info = TYPE_OBJC_INFO (TYPE_MAIN_VARIANT (s));
 
   s = objc_finish_struct (s, fields);
 
-  for (i = 0, t = TYPE_MAIN_VARIANT (s); t; t = TYPE_NEXT_VARIANT (t), i++)
+  for (t = TYPE_MAIN_VARIANT (s); t; t = TYPE_NEXT_VARIANT (t))
     {
       /* We now want to restore the different TYPE_OBJC_INFO, but we
 	 have the additional problem that the C frontend doesn't just
@@ -2323,12 +2324,12 @@ objc_build_struct (tree klass, tree fields, tree super_name)
       /* Replace TYPE_OBJC_INFO with the saved one.  This restores any
 	 protocol information that may have been associated with the
 	 type.  */
-      TYPE_OBJC_INFO (t) = objc_info[i];
+      tree *info = objc_info.get (t);
+      TYPE_OBJC_INFO (t) = info ? *info : main_info;
       /* Replace the IDENTIFIER_NODE with an actual @interface now
 	 that we have it.  */
       TYPE_OBJC_INTERFACE (t) = klass;
     }
-  objc_info.release ();
 
   /* Use TYPE_BINFO structures to point at the super class, if any.  */
   objc_xref_basetypes (s, super);
