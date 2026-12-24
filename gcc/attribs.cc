@@ -1017,12 +1017,12 @@ decl_attributes (tree *node, tree attributes, int flags,
 	  fn_ptr_tmp = build_pointer_type (fn_ptr_tmp);
 	  /* A block pointer is a pointer type with an attribute that
 	     identifies it.  Keep it, and its own canonical type.  */
-	  if (lookup_attribute ("__block_pointer", fn_ptr_attrs))
+	  if (lookup_attribute ("block pointer", fn_ptr_attrs))
 	    {
 	      fn_ptr_tmp
 		= build_type_attribute_variant (fn_ptr_tmp,
 						tree_cons (get_identifier
-							   ("__block_pointer"),
+							   ("block pointer"),
 							   NULL_TREE,
 							   NULL_TREE));
 	      if (!TYPE_STRUCTURAL_EQUALITY_P (fn_ptr_tmp))

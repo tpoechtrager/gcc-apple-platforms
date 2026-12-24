@@ -13812,7 +13812,7 @@ cp_parser_lambda_declarator_opt (cp_parser* parser, tree lambda_expr,
       fco_attrs
 	= chainon (c_block_adjust_attributes (chainon (block_attrs, fco_attrs),
 					      true),
-		   tree_cons (get_identifier ("__block_invoke"), NULL_TREE,
+		   tree_cons (get_identifier ("block invoke"), NULL_TREE,
 			      NULL_TREE));
     fco = grokmethod (&return_type_specs, declarator, fco_attrs);
     if (fco != error_mark_node)

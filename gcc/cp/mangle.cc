@@ -2897,7 +2897,7 @@ mangle_type_attribute_p (tree name)
     return false;
 
   /* The block pointer attribute is mangled by write_type.  */
-  if (!strcmp (IDENTIFIER_POINTER (name), "__block_pointer"))
+  if (!strcmp (IDENTIFIER_POINTER (name), "block pointer"))
     return false;
 
   /* Skip internal-only attributes, which are distinguished from others

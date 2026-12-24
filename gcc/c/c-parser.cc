@@ -11897,7 +11897,7 @@ c_parser_block_literal (c_parser *parser)
   if (c_parser_next_token_is_keyword (parser, RID_ATTRIBUTE))
     attrs = chainon (attrs, c_parser_gnu_attributes (parser));
   attrs = c_block_adjust_attributes (attrs, true);
-  attrs = chainon (attrs, tree_cons (get_identifier ("__block_invoke"),
+  attrs = chainon (attrs, tree_cons (get_identifier ("block invoke"),
 				     NULL_TREE, NULL_TREE));
   /* Find the identifier declarator and the function declarator around it,
      and give the function a name.  */

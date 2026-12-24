@@ -17147,11 +17147,11 @@ grokdeclarator (const cp_declarator *declarator,
 	  return error_mark_node;
 	if (byref_p)
 	  DECL_ATTRIBUTES (decl)
-	    = tree_cons (get_identifier ("__block_byref"), NULL_TREE,
+	    = tree_cons (get_identifier ("block byref"), NULL_TREE,
 			 DECL_ATTRIBUTES (decl));
 	if (block_pending_p && decl != error_mark_node)
 	  DECL_ATTRIBUTES (decl)
-	    = tree_cons (get_identifier ("__block_pending"), NULL_TREE,
+	    = tree_cons (get_identifier ("block pending"), NULL_TREE,
 			 DECL_ATTRIBUTES (decl));
 
 	bad_specifiers (decl, BSP_VAR, virtualp,

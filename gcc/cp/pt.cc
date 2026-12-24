@@ -16406,12 +16406,12 @@ tsubst_decl (tree t, tree args, tsubst_flags_t complain,
 	else if (DECL_SELF_REFERENCE_P (t))
 	  SET_DECL_SELF_REFERENCE_P (r);
 	if (flag_blocks && VAR_P (r)
-	    && lookup_attribute ("__block_pending", DECL_ATTRIBUTES (r)))
+	    && lookup_attribute ("block pending", DECL_ATTRIBUTES (r)))
 	  {
 	    /* A __block variable of a dependent type: now the type is known,
 	       so the byref structure can be made.  */
 	    DECL_ATTRIBUTES (r)
-	      = remove_attribute ("__block_pending", DECL_ATTRIBUTES (r));
+	      = remove_attribute ("block pending", DECL_ATTRIBUTES (r));
 	    if (type == error_mark_node
 		|| (!TYPE_REF_P (type) && !COMPLETE_TYPE_P (type)))
 	      {
@@ -16423,7 +16423,7 @@ tsubst_decl (tree t, tree args, tsubst_flags_t complain,
 	      {
 		type = c_block_byref_type (TYPE_MAIN_VARIANT (type));
 		DECL_ATTRIBUTES (r)
-		  = tree_cons (get_identifier ("__block_byref"), NULL_TREE,
+		  = tree_cons (get_identifier ("block byref"), NULL_TREE,
 			       DECL_ATTRIBUTES (r));
 	      }
 	  }
@@ -23121,7 +23121,7 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 	       the appropriate INDIRECT_REF.  */
 	    r = convert_from_reference (r);
 	  if (flag_blocks && VAR_P (t) && !block_capture_init_p
-	      && lookup_attribute ("__block_pending",
+	      && lookup_attribute ("block pending",
 				   DECL_ATTRIBUTES
 				   (strip_normal_capture_proxy (t))))
 	    r = cp_block_byref_rewrite (r);

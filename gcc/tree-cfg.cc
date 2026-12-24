@@ -9749,7 +9749,7 @@ pass_warn_function_return::execute (function *fun)
 	}
       if (location == UNKNOWN_LOCATION)
 	location = cfun->function_end_locus;
-      if (lookup_attribute ("__block_invoke", DECL_ATTRIBUTES (fun->decl)))
+      if (lookup_attribute ("block invoke", DECL_ATTRIBUTES (fun->decl)))
 	error_at (location, "block declared %<noreturn%> should not return");
       else
 	warning_at (location, 0, "%<noreturn%> function does return");

@@ -105,7 +105,7 @@ static GTY(()) tree runtime_dispose_fn;
 static tree
 get_identifier_attr (void)
 {
-  return get_identifier ("__block_pointer");
+  return get_identifier ("block pointer");
 }
 
 /* Return a block pointer type to the function type FNTYPE.  It is a
@@ -129,7 +129,7 @@ bool
 c_block_pointer_type_p (const_tree type)
 {
   return (type && TREE_CODE (type) == POINTER_TYPE
-	  && lookup_attribute ("__block_pointer", TYPE_ATTRIBUTES (type)));
+	  && lookup_attribute ("block pointer", TYPE_ATTRIBUTES (type)));
 }
 
 /* Check the operands of the binary operator CODE when one of them is a
@@ -1595,7 +1595,7 @@ make_debug_decl (tree d, tree vtype, tree expr, tree fn)
   suppress_warning (p);
   SET_DECL_VALUE_EXPR (p, expr);
   DECL_HAS_VALUE_EXPR_P (p) = 1;
-  DECL_ATTRIBUTES (p) = tree_cons (get_identifier ("__block_debug"),
+  DECL_ATTRIBUTES (p) = tree_cons (get_identifier ("block debug"),
 				   NULL_TREE, NULL_TREE);
   return p;
 }
@@ -1607,7 +1607,7 @@ bool
 c_block_debug_decl_p (const_tree d)
 {
   return (VAR_P (d) && DECL_ATTRIBUTES (d)
-	  && lookup_attribute ("__block_debug", DECL_ATTRIBUTES (d)));
+	  && lookup_attribute ("block debug", DECL_ATTRIBUTES (d)));
 }
 
 /* Return the field of B that holds the captured variable D.  */
@@ -1705,7 +1705,7 @@ bool
 c_block_byref_decl_p (const_tree d)
 {
   return (VAR_P (d) && DECL_ATTRIBUTES (d)
-	  && lookup_attribute ("__block_byref", DECL_ATTRIBUTES (d)));
+	  && lookup_attribute ("block byref", DECL_ATTRIBUTES (d)));
 }
 
 /* A __block variable of reference type holds a pointer to the object, in a
@@ -2066,7 +2066,7 @@ c_block_debug_type (const_tree type)
   /* A TYPE_DECL of C++ gets the name "typedef X X" in the debug info.  */
   TYPE_NAME (drec) = get_identifier ("__block_descriptor");
   TYPE_ARTIFICIAL (drec) = 0;
-  TYPE_ATTRIBUTES (drec) = tree_cons (get_identifier ("__block_debug"),
+  TYPE_ATTRIBUTES (drec) = tree_cons (get_identifier ("block debug"),
 				      NULL_TREE, NULL_TREE);
 
   tree head = NULL_TREE, last = NULL_TREE;
@@ -2081,7 +2081,7 @@ c_block_debug_type (const_tree type)
   finish_record (rec, "__block_literal_generic", head);
   TYPE_NAME (rec) = NULL_TREE;
   TYPE_ARTIFICIAL (rec) = 0;
-  TYPE_ATTRIBUTES (rec) = tree_cons (get_identifier ("__block_debug"),
+  TYPE_ATTRIBUTES (rec) = tree_cons (get_identifier ("block debug"),
 				     NULL_TREE, NULL_TREE);
   tree result = build_pointer_type (rec);
   hash_map_safe_put<hm_ggc> (block_debug_type_map, key, result);

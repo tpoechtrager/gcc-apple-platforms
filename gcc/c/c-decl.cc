@@ -8469,7 +8469,7 @@ grokdeclarator (const struct c_declarator *declarator,
 			   VAR_DECL, declarator->u.id.id, type);
 	if (byref_p)
 	  DECL_ATTRIBUTES (decl)
-	    = tree_cons (get_identifier ("__block_byref"), NULL_TREE,
+	    = tree_cons (get_identifier ("block byref"), NULL_TREE,
 			 DECL_ATTRIBUTES (decl));
 	if (size_varies)
 	  C_DECL_VARIABLE_SIZE (decl) = 1;
