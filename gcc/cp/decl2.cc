@@ -56,6 +56,11 @@ along with GCC; see the file COPYING3.  If not see
 #include "tree-pretty-print-markup.h"
 #include "contracts.h"
 
+/* Not every target defines TARGET_MACHO.  */
+#ifndef TARGET_MACHO
+#define TARGET_MACHO 0
+#endif
+
 /* Id for dumping the raw trees.  */
 int raw_dump_id;
 
@@ -4613,6 +4618,12 @@ generate_tls_wrapper (tree fn)
 static void
 generate_tls_dummy_init (tree fn)
 {
+  /* Only ld64 needs the dummy, as it rejects undefined weak references.
+     On ELF, the dummy of an executable would preempt the init function
+     that a shared library defines.  */
+  if (!TARGET_MACHO)
+    return;
+
   tree var = DECL_BEFRIENDING_CLASSES (fn);
   tree init_fn = get_tls_init_fn (var);
   /* If have no init fn, or it is non-weak, then we do not need to make a
@@ -5707,9 +5718,7 @@ handle_tls_init (void)
       one_static_initialization_or_destruction (/*initp=*/true, var, init,
 						false);
 
-      /* Output inits even with -fno-extern-tls-init.
-	We save the list here and output either an alias or a stub function
-	below.  */
+      /* Output init aliases or stubs even with -fno-extern-tls-init.  */
       if (TREE_PUBLIC (var))
 	{
 	  tree single_init_fn = get_tls_init_fn (var);
@@ -5717,7 +5726,15 @@ handle_tls_init (void)
 	    continue;
 	  if (single_init_fn == fn)
 	    continue;
-	  direct_calls.safe_push (single_init_fn);
+	  if (TARGET_SUPPORTS_ALIASES)
+	    {
+	      cgraph_node *alias
+		= cgraph_node::get_create (fn)->create_same_body_alias
+		    (single_init_fn, fn);
+	      gcc_assert (alias != NULL);
+	    }
+	  else
+	    direct_calls.safe_push (single_init_fn);
 	}
     }
   decomp_finalize_var_list (sl, save_stmts_are_full_exprs_p);
@@ -5727,28 +5744,17 @@ handle_tls_init (void)
   finish_function_body (body);
   expand_or_defer_fn (finish_function (/*inline_p=*/false));
 
-  /* For each TLS var that we have an init function, we either emit an alias
-     between that and the tls_init, or a stub function that just calls the
-     tls_init.  */
+  /* Without aliases, each variable with an init function gets a stub that
+     calls the tls_init.  */
   while (!direct_calls.is_empty())
     {
       tree single_init_fn = direct_calls.pop ();
-      if (TARGET_SUPPORTS_ALIASES)
-	{
-	  cgraph_node *alias
-	     = cgraph_node::get_create (fn)->create_same_body_alias
-		(single_init_fn, fn);
-	  gcc_assert (alias != NULL);
-	}
-      else
-	{
-	  start_preparsed_function (single_init_fn, NULL_TREE, SF_PRE_PARSED);
-	  tree body = begin_function_body ();
-	  tree r = build_call_expr (fn, 0);
-	  finish_expr_stmt (r);
-	  finish_function_body (body);
-	  expand_or_defer_fn (finish_function (/*inline_p=*/false));
-	}
+      start_preparsed_function (single_init_fn, NULL_TREE, SF_PRE_PARSED);
+      tree body = begin_function_body ();
+      tree r = build_call_expr (fn, 0);
+      finish_expr_stmt (r);
+      finish_function_body (body);
+      expand_or_defer_fn (finish_function (/*inline_p=*/false));
     }
 }
 
