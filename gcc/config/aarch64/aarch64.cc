@@ -7718,6 +7718,11 @@ aarch64_function_arg_alignment (machine_mode mode, const_tree type,
 	  }
       }
 
+  /* Clang for Darwin honors an alignment that the user gave to the
+     aggregate itself, but not one of a typedef of it.  */
+  if (TARGET_MACHO && TYPE_USER_ALIGN (TYPE_MAIN_VARIANT (type)))
+    alignment = std::max (alignment, aarch64_darwin_type_align (type));
+
   /* Emit a warning if the alignment is different when taking the
      'packed' attribute into account.  */
   if (bitfield_alignment != bitfield_alignment_with_packed
@@ -7729,11 +7734,6 @@ aarch64_function_arg_alignment (machine_mode mode, const_tree type,
       *abi_break_gcc_9 = alignment;
       return bitfield_alignment;
     }
-
-  /* Clang for Darwin honors an alignment that the user gave to the
-     aggregate itself, but not one of a typedef of it.  */
-  if (TARGET_MACHO && TYPE_USER_ALIGN (TYPE_MAIN_VARIANT (type)))
-    alignment = std::max (alignment, aarch64_darwin_type_align (type));
 
   return alignment;
 }
