@@ -9513,16 +9513,21 @@ cp_finish_decl (tree decl, tree init, bool init_const_expr_p,
   else if (init || TYPE_NEEDS_CONSTRUCTING (TREE_TYPE (value)))
     {
       tree vt = TREE_TYPE (value);
-      if (init == NULL_TREE && CLASS_TYPE_P (vt))
-	init = NULL_TREE;
-      /* A string literal that initializes a pointer is still an array.  */
-      if (init && !CLASS_TYPE_P (vt) && !TYPE_REF_P (vt)
-	  && TREE_CODE (vt) != ARRAY_TYPE
-	  && TREE_CODE (init) != TREE_LIST && TREE_CODE (init) != CONSTRUCTOR
-	  && TREE_TYPE (init) && TREE_CODE (TREE_TYPE (init)) == ARRAY_TYPE)
-	init = decay_conversion (init, tf_warning_or_error);
-      tree e = build_aggr_init (value, init, flags | LOOKUP_NORMAL,
-				tf_warning_or_error);
+      tree e;
+      if (CLASS_TYPE_P (vt) || TREE_CODE (vt) == ARRAY_TYPE)
+	e = build_aggr_init (value, init, flags | LOOKUP_NORMAL,
+			     tf_warning_or_error);
+      else
+	{
+	  /* build_aggr_init handles classes and arrays only.  */
+	  if (TREE_CODE (init) == TREE_LIST)
+	    init = build_x_compound_expr_from_list (init, ELK_INIT,
+						    tf_warning_or_error);
+	  if (BRACE_ENCLOSED_INITIALIZER_P (init))
+	    init = digest_init (vt, init, tf_warning_or_error);
+	  e = cp_build_modify_expr (DECL_SOURCE_LOCATION (decl), value,
+				    INIT_EXPR, init, tf_warning_or_error);
+	}
       if (e && e != error_mark_node)
 	finish_expr_stmt (e);
     }
