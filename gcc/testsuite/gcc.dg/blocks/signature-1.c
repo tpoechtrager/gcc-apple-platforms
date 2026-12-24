@@ -6,4 +6,5 @@ int (^g) (int) = ^(int y) { return y * 2; };
 
 /* BLOCK_IS_GLOBAL | BLOCK_HAS_SIGNATURE.  */
 /* { dg-final { scan-assembler "1342177280" } } */
-/* { dg-final { scan-assembler "i12@\\?0i8" } } */
+/* { dg-final { scan-assembler "i12@\\?0i8" { target lp64 } } } */
+/* { dg-final { scan-assembler "i8@\\?0i4" { target { ! lp64 } } } } */
