@@ -3057,6 +3057,29 @@ ivar_offset_ref (tree class_name, tree field_decl)
   return decl;
 }
 
+/* Return the alignment in bytes that Clang records for an ivar of TYPE.  It
+   is the preferred one: a double or a long long, or an array or complex of
+   them, is aligned to its size unless an attribute aligns it, also where the
+   ABI asks for less, as on 32-bit ARM.  */
+
+static unsigned HOST_WIDE_INT
+ivar_type_alignment (tree type)
+{
+  unsigned HOST_WIDE_INT align = TYPE_ALIGN_UNIT (type);
+  tree elem = strip_array_types (type);
+
+  if (TYPE_USER_ALIGN (type) || TYPE_USER_ALIGN (elem))
+    return align;
+  if (TREE_CODE (elem) == COMPLEX_TYPE)
+    elem = TREE_TYPE (elem);
+  if (TYPE_MAIN_VARIANT (elem) == double_type_node
+      || ((TREE_CODE (elem) == INTEGER_TYPE
+	   || TREE_CODE (elem) == ENUMERAL_TYPE)
+	  && TYPE_PRECISION (elem) == 64))
+    align = MAX (align, (unsigned HOST_WIDE_INT) int_size_in_bytes (elem));
+  return align;
+}
+
 /* This routine builds initializer-list needed to initialize 'struct
    ivar_t list[count] of 'struct ivar_list_t' meta data. TYPE is
    'struct ivar_t' and FIELD_DECL is list of ivars for the target
@@ -3095,12 +3118,12 @@ build_v2_ivar_list_initializer (tree class_name, tree type, tree field_decl)
                             meth_var_types);
       CONSTRUCTOR_APPEND_ELT (ivar, NULL_TREE, id);
 
-      /* A bit-field has the alignment and size of its declared type, as in
-	 Clang.  */
+      /* As in Clang, the alignment is that of the declared type, whatever
+	 the declaration says, and a bit-field has the size of that type.  */
       tree ftype = DECL_BIT_FIELD_TYPE (field_decl);
 
       /* Set alignment.  */
-      val = ftype ? TYPE_ALIGN_UNIT (ftype) : DECL_ALIGN_UNIT (field_decl);
+      val = ivar_type_alignment (ftype ? ftype : TREE_TYPE (field_decl));
       val = exact_log2 (val);
       CONSTRUCTOR_APPEND_ELT (ivar, NULL_TREE,
 			      build_int_cst (integer_type_node, val));
