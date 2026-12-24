@@ -670,6 +670,23 @@ composite_pointer_error (const op_location_t &location,
     }
 }
 
+/* Return the attributes of RESULT, the composite type of the pointer types
+   T1 and T2.  Block pointers of different types, or a block pointer and
+   another pointer, are an error.  RESULT then does not point to a
+   function and is not a block pointer.  A pointer to member function is a
+   RECORD_TYPE.  */
+
+static tree
+merge_composite_pointer_attributes (tree t1, tree t2, tree result)
+{
+  tree attributes = (*targetm.merge_type_attributes) (t1, t2);
+  if (POINTER_TYPE_P (result)
+      && TREE_CODE (TREE_TYPE (result)) != FUNCTION_TYPE
+      && lookup_attribute ("block pointer", attributes))
+    attributes = remove_attribute ("block pointer", copy_list (attributes));
+  return attributes;
+}
+
 /* Subroutine of composite_pointer_type to implement the recursive
    case.  See that function for documentation of the parameters.  And ADD_CONST
    is used to track adding "const" where needed.  */
@@ -752,7 +769,7 @@ composite_pointer_type_r (const op_location_t &location,
     result_type = build_pointer_type (result_type);
 
   /* Merge the attributes.  */
-  attributes = (*targetm.merge_type_attributes) (t1, t2);
+  attributes = merge_composite_pointer_attributes (t1, t2, result_type);
   return build_type_attribute_variant (result_type, attributes);
 }
 
@@ -836,7 +853,7 @@ composite_pointer_type (const op_location_t &location,
 				    | cp_type_quals (TREE_TYPE (t2))));
       result_type = build_pointer_type (result_type);
       /* Merge the attributes.  */
-      attributes = (*targetm.merge_type_attributes) (t1, t2);
+      attributes = merge_composite_pointer_attributes (t1, t2, result_type);
       return build_type_attribute_variant (result_type, attributes);
     }
 
