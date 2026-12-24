@@ -3916,6 +3916,16 @@ ix86_function_arg_boundary (machine_mode mode, const_tree type)
   unsigned int align;
   if (ix86_darwin_float_vector_p (type))
     return 128;
+#if TARGET_MACHO
+  /* Without SSE, Clang passes such a vector as its elements.  */
+  if (!TARGET_64BIT
+      && !TARGET_SSE
+      && type
+      && VECTOR_TYPE_P (type)
+      && int_size_in_bytes (type) >= 16
+      && int_size_in_bytes (TREE_TYPE (type)) >= 4)
+    return PARM_BOUNDARY;
+#endif
   if (type)
     {
       /* Since the main variant type is used for call, we convert it to
