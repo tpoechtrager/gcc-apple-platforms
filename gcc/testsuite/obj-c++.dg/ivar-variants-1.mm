@@ -3,6 +3,9 @@
    its instance variables follow those of all its superclasses.  */
 /* { dg-do compile } */
 /* { dg-additional-options "-std=gnu++17" } */
+/* The GNU runtime does not construct such instance variables.  */
+/* { dg-prune-output "has a user-defined constructor" } */
+/* { dg-prune-output "constructors and destructors will not be invoked" } */
 
 typedef struct objc_object { struct objc_class *isa; } *id;
 
