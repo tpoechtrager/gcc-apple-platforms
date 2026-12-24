@@ -6830,7 +6830,13 @@ start_decl (const cp_declarator *declarator,
       && cxx_dialect < cxx23)
     {
       bool ok = false;
-      if (CP_DECL_THREAD_LOCAL_P (decl) && !DECL_REALLY_EXTERN (decl))
+      /* System headers may use what C++23 allows (P2647), a static or
+	 thread_local constexpr variable, in every dialect, as Clang lets
+	 them.  libc++ does.  */
+      if (DECL_DECLARED_CONSTEXPR_P (decl)
+	  && in_system_header_at (DECL_SOURCE_LOCATION (decl)))
+	ok = true;
+      else if (CP_DECL_THREAD_LOCAL_P (decl) && !DECL_REALLY_EXTERN (decl))
 	{
 	  if (DECL_DECLARED_CONSTEXPR_P (current_function_decl))
 	    error_at (DECL_SOURCE_LOCATION (decl),
