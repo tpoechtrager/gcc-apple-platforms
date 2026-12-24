@@ -40,8 +40,8 @@ typedef int __v16si __attribute__ ((__vector_size__ (64)));
 
 /* The Intel API is flexible enough that we must allow aliasing with other
    vector types, and their scalar components.  */
-typedef long long __m512i __attribute__ ((__vector_size__ (64), __may_alias__));
-typedef double __m512d __attribute__ ((__vector_size__ (64), __may_alias__));
+typedef long long __m512i __attribute__ ((__vector_size__ (64), __may_alias__ __IX86_VECTOR_ALIGNED (64)));
+typedef double __m512d __attribute__ ((__vector_size__ (64), __may_alias__ __IX86_VECTOR_ALIGNED (64)));
 
 typedef unsigned char  __mmask8;
 typedef unsigned short __mmask16;

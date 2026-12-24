@@ -643,6 +643,15 @@ extern GTY(()) tree x86_mfence;
 # define SUBTARGET_DRIVER_SELF_SPECS ""
 #endif
 
+/* The largest alignment in bytes that Darwin gives a vector for the ISA flags
+   ISA, as Clang does, and that of a vector mode of BYTES bytes under the
+   command line.  Target attributes and pragmas must not change either.  */
+#define IX86_DARWIN_VECTOR_ALIGN_CAP(ISA) \
+  (TARGET_AVX512F_P (ISA) ? 64 : TARGET_AVX_P (ISA) ? 32 : 16)
+#define IX86_VECTOR_MODE_ALIGN(BYTES) \
+  (TARGET_MACHO ? MIN (BYTES, IX86_DARWIN_VECTOR_ALIGN_CAP (ix86_isa_flags)) \
+   : BYTES)
+
 #define DRIVER_SELF_SPECS SUBTARGET_DRIVER_SELF_SPECS
 
 /* -march=native handling only makes sense with compiler running on

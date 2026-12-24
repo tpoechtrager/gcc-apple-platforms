@@ -53,11 +53,11 @@ typedef unsigned char __v32qu __attribute__ ((__vector_size__ (32)));
 /* The Intel API is flexible enough that we must allow aliasing with other
    vector types, and their scalar components.  */
 typedef float __m256 __attribute__ ((__vector_size__ (32),
-				     __may_alias__));
+				     __may_alias__ __IX86_VECTOR_ALIGNED (32)));
 typedef long long __m256i __attribute__ ((__vector_size__ (32),
-					  __may_alias__));
+					  __may_alias__ __IX86_VECTOR_ALIGNED (32)));
 typedef double __m256d __attribute__ ((__vector_size__ (32),
-				       __may_alias__));
+				       __may_alias__ __IX86_VECTOR_ALIGNED (32)));
 
 /* Unaligned version of the same types.  */
 typedef float __m256_u __attribute__ ((__vector_size__ (32),

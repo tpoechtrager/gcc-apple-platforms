@@ -24,6 +24,14 @@
 #ifndef _IMMINTRIN_H_INCLUDED
 #define _IMMINTRIN_H_INCLUDED
 
+/* Darwin caps the alignment of generic vectors, which the public vector types
+   are not.  */
+#ifdef __APPLE__
+#define __IX86_VECTOR_ALIGNED(N) , __aligned__ (N)
+#else
+#define __IX86_VECTOR_ALIGNED(N)
+#endif
+
 #include <x86gprintrin.h>
 
 #include <mmintrin.h>

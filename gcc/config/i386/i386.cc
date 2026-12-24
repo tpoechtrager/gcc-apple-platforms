@@ -25327,12 +25327,19 @@ x86_field_alignment (tree type, int computed)
   if (TARGET_IAMCU)
     return iamcu_alignment (type, computed);
   type = strip_array_types (type);
+  /* Clang never lowers the alignment of a structure or union.  */
+  if (TARGET_MACHO && RECORD_OR_UNION_TYPE_P (type))
+    return computed;
   mode = TYPE_MODE (type);
   if (mode == DFmode || mode == DCmode
       || GET_MODE_CLASS (mode) == MODE_INT
       || GET_MODE_CLASS (mode) == MODE_COMPLEX_INT)
     {
-      if (TYPE_ATOMIC (type) && computed > 32)
+      /* Clang for Darwin does not raise the alignment of the _Atomic types
+	 that are wider than its atomic operations.  */
+      if (TYPE_ATOMIC (type) && computed > 32
+	  && !(TARGET_MACHO && TREE_CODE (type) == COMPLEX_TYPE
+	       && TYPE_PRECISION (TREE_TYPE (type)) > 32))
 	{
 	  static bool warned;
 
@@ -30746,6 +30753,23 @@ ix86_set_handled_components (sbitmap components)
   ix86_emit_epilogue_components
 #undef TARGET_SHRINK_WRAP_SET_HANDLED_COMPONENTS
 #define TARGET_SHRINK_WRAP_SET_HANDLED_COMPONENTS ix86_set_handled_components
+
+#if TARGET_MACHO
+/* Implement TARGET_VECTOR_ALIGNMENT.  The cap follows the command line, so
+   that a type has one alignment in all functions.  */
+static HOST_WIDE_INT
+ix86_darwin_vector_alignment (const_tree type)
+{
+  HOST_WIDE_INT isa = (target_option_default_node
+		       ? TREE_TARGET_OPTION (target_option_default_node)
+			   ->x_ix86_isa_flags
+		       : ix86_isa_flags);
+  return MIN (default_vector_alignment (type),
+	      IX86_DARWIN_VECTOR_ALIGN_CAP (isa) * BITS_PER_UNIT);
+}
+#undef TARGET_VECTOR_ALIGNMENT
+#define TARGET_VECTOR_ALIGNMENT ix86_darwin_vector_alignment
+#endif
 
 struct gcc_target targetm = TARGET_INITIALIZER;
 

@@ -47,7 +47,7 @@ typedef __bf16 __v32bf __attribute__ ((__vector_size__ (64)));
 
 /* The Intel API is flexible enough that we must allow aliasing with other
    vector types, and their scalar components.  */
-typedef __bf16 __m512bh __attribute__ ((__vector_size__ (64), __may_alias__));
+typedef __bf16 __m512bh __attribute__ ((__vector_size__ (64), __may_alias__ __IX86_VECTOR_ALIGNED (64)));
 
 extern __inline __m128bh
 __attribute__ ((__gnu_inline__, __always_inline__, __artificial__))
