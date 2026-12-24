@@ -14008,6 +14008,18 @@ ix86_expand_round_builtin (const struct builtin_description *d,
   return target;
 }
 
+/* The alignment that a builtin which needs an aligned memory operand of MODE
+   asks for.  Darwin lowers the alignment of the wide vector modes, not that
+   of these builtins.  */
+
+static unsigned int
+ix86_aligned_mem_alignment (machine_mode mode)
+{
+  if (TARGET_MACHO && VECTOR_MODE_P (mode))
+    return GET_MODE_BITSIZE (mode);
+  return GET_MODE_ALIGNMENT (mode);
+}
+
 /* Subroutine of ix86_expand_builtin to take care of special insns
    with variable number of operands.  */
 
@@ -14344,8 +14356,8 @@ ix86_expand_special_args_builtin (const struct builtin_description *d,
 	     Failure to do so could lead to ix86_legitimate_combined_insn
 	     rejecting all changes to such insns.  */
 	  unsigned int align = get_pointer_alignment (arg);
-	  if (aligned_mem && align < GET_MODE_ALIGNMENT (tmode))
-	    align = GET_MODE_ALIGNMENT (tmode);
+	  if (aligned_mem && align < ix86_aligned_mem_alignment (tmode))
+	    align = ix86_aligned_mem_alignment (tmode);
 	  if (MEM_ALIGN (target) < align)
 	    set_mem_align (target, align);
 	}
@@ -14382,8 +14394,8 @@ ix86_expand_special_args_builtin (const struct builtin_description *d,
 	     Failure to do so could lead to ix86_legitimate_combined_insn
 	     rejecting all changes to such insns.  */
 	  unsigned int align = get_pointer_alignment (arg);
-	  if (aligned_mem && align < GET_MODE_ALIGNMENT (mode))
-	    align = GET_MODE_ALIGNMENT (mode);
+	  if (aligned_mem && align < ix86_aligned_mem_alignment (mode))
+	    align = ix86_aligned_mem_alignment (mode);
 	  if (MEM_ALIGN (op) < align)
 	    set_mem_align (op, align);
 	}

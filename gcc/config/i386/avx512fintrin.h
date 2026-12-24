@@ -3817,9 +3817,9 @@ typedef unsigned char __v64qu __attribute__ ((__vector_size__ (64)));
 
 /* The Intel API is flexible enough that we must allow aliasing with other
    vector types, and their scalar components.  */
-typedef float __m512 __attribute__ ((__vector_size__ (64), __may_alias__));
-typedef long long __m512i __attribute__ ((__vector_size__ (64), __may_alias__));
-typedef double __m512d __attribute__ ((__vector_size__ (64), __may_alias__));
+typedef float __m512 __attribute__ ((__vector_size__ (64), __may_alias__ __IX86_VECTOR_ALIGNED (64)));
+typedef long long __m512i __attribute__ ((__vector_size__ (64), __may_alias__ __IX86_VECTOR_ALIGNED (64)));
+typedef double __m512d __attribute__ ((__vector_size__ (64), __may_alias__ __IX86_VECTOR_ALIGNED (64)));
 
 /* Unaligned version of the same type.  */
 typedef float __m512_u __attribute__ ((__vector_size__ (64), __may_alias__, __aligned__ (1)));

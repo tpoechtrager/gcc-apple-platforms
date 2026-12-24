@@ -3925,6 +3925,16 @@ ix86_function_arg_boundary (machine_mode mode, const_tree type)
       && int_size_in_bytes (type) >= 16
       && int_size_in_bytes (TREE_TYPE (type)) >= 4)
     return PARM_BOUNDARY;
+  /* Clang aligns such a vector to the width of the widest vector register
+     of the function, whatever the alignment of the type is.  */
+  if (!TARGET_64BIT
+      && type
+      && VECTOR_TYPE_P (type)
+      && int_size_in_bytes (type) >= 32)
+    {
+      HOST_WIDE_INT width = TARGET_AVX512F ? 64 : TARGET_AVX ? 32 : 16;
+      return MIN (int_size_in_bytes (type), width) * BITS_PER_UNIT;
+    }
 #endif
   if (type)
     {
@@ -29405,6 +29415,23 @@ ix86_set_handled_components (sbitmap components)
   ix86_emit_epilogue_components
 #undef TARGET_SHRINK_WRAP_SET_HANDLED_COMPONENTS
 #define TARGET_SHRINK_WRAP_SET_HANDLED_COMPONENTS ix86_set_handled_components
+
+#if TARGET_MACHO
+/* Implement TARGET_VECTOR_ALIGNMENT.  The cap follows the command line, so
+   that a type has one alignment in all functions.  */
+static HOST_WIDE_INT
+ix86_darwin_vector_alignment (const_tree type)
+{
+  HOST_WIDE_INT isa = (target_option_default_node
+		       ? TREE_TARGET_OPTION (target_option_default_node)
+			   ->x_ix86_isa_flags
+		       : ix86_isa_flags);
+  return MIN (default_vector_alignment (type),
+	      IX86_DARWIN_VECTOR_ALIGN_CAP (isa) * BITS_PER_UNIT);
+}
+#undef TARGET_VECTOR_ALIGNMENT
+#define TARGET_VECTOR_ALIGNMENT ix86_darwin_vector_alignment
+#endif
 
 struct gcc_target targetm = TARGET_INITIALIZER;
 

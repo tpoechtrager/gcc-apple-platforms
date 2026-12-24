@@ -80,9 +80,9 @@ int named_si (int a, v4si v, int c) { return c; }
 
 /*
 ** named_v4df:
-**	...
-**	movl	44\(%ebp\), %eax
-**	...
+**	subl	\$44, %esp
+**	movl	84\(%esp\), %eax
+**	addl	\$44, %esp
 **	ret
 */
 int named_v4df (int a, v4df v, int c) { return c; }

@@ -41,7 +41,7 @@ typedef _Float16 __v16hf __attribute__ ((__vector_size__ (32)));
 /* The Intel API is flexible enough that we must allow aliasing with other
    vector types, and their scalar components.  */
 typedef _Float16 __m128h __attribute__ ((__vector_size__ (16), __may_alias__));
-typedef _Float16 __m256h __attribute__ ((__vector_size__ (32), __may_alias__));
+typedef _Float16 __m256h __attribute__ ((__vector_size__ (32), __may_alias__ __IX86_VECTOR_ALIGNED (32)));
 
 /* Unaligned version of the same type.  */
 typedef _Float16 __m128h_u __attribute__ ((__vector_size__ (16),	\
@@ -2853,7 +2853,7 @@ _mm_maskz_fmul_round_sch (__mmask8 __A, __m128h __B, __m128h __C, const int __E)
   _mm_maskz_fcmul_round_sch ((U), (A), (B), (R))
 
 typedef _Float16 __v32hf __attribute__ ((__vector_size__ (64)));
-typedef _Float16 __m512h __attribute__ ((__vector_size__ (64), __may_alias__));
+typedef _Float16 __m512h __attribute__ ((__vector_size__ (64), __may_alias__ __IX86_VECTOR_ALIGNED (64)));
 typedef _Float16 __m512h_u __attribute__ ((__vector_size__ (64),	\
 					   __may_alias__, __aligned__ (1)));
 
