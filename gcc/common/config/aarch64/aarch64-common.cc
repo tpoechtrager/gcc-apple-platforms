@@ -679,9 +679,11 @@ aarch64_get_extension_string_for_isa_flags
 	}
     }
 
-  /* Replace any aliased extensions.  */
+  /* Replace any aliased extensions.  Only Darwin writes the "rdm" alias,
+     other targets keep "rdma", the name that GNU as lists.  */
   for (auto alias: all_extensions)
     if (alias.flags_alias_preferred_over
+	&& (TARGET_MACHO || alias.flag_canonical != AARCH64_FL_RDM)
 	&& (added & alias.flags_alias_preferred_over)
 	     == alias.flags_alias_preferred_over
 	&& (alias.flags_on | isa_flags) == isa_flags)
@@ -718,6 +720,8 @@ aarch64_get_extension_string_for_isa_flags
 	 (to avoid dependending on whether "+nocrypto" also disables "sm4").  */
       if (alias.flag_canonical == AARCH64_FL_CRYPTO
 	  && (current_flags & AARCH64_FL_SM4))
+	continue;
+      if (!TARGET_MACHO && alias.flag_canonical == AARCH64_FL_RDM)
 	continue;
 
       if (alias.flags_alias_preferred_over /* Check this is an alias.  */
