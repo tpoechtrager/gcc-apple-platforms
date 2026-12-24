@@ -12330,29 +12330,16 @@ aarch64_address_valid_for_prefetch_p (rtx x, bool strict_p)
   if (!res)
     return false;
 
-  /* For ELF targets using GAS, we emit prfm unconditionally; GAS will alter
-     the instruction to pick the prfum form where possible (i.e. when the
-     offset is in the range -256..255) and fall back to prfm otherwise.
-     We can reject cases where the offset exceeds the range usable by both
-     insns [-256..32760], or for offsets > 255 when the value is not divisible
-     by 8.
-     For Mach-O (Darwin) where the assembler uses the LLVM back end, that does
-     not yet do the substitution, so we must reject all prfum cases.  */
-  if (addr.offset)
+  /* GAS turns prfm into prfum where the offset needs it.  The LLVM based
+     assembler of Darwin does not, so for Mach-O the offset must be one
+     that prfm can encode.  It can also be an index register or a
+     symbol.  */
+  if (TARGET_MACHO && addr.offset)
     {
+      if (!CONST_INT_P (addr.offset))
+	return false;
       HOST_WIDE_INT offs = INTVAL (addr.offset);
-      if (offs < -256) /* Out of range for both prfum and prfm.  */
-	return false;
-      if (offs > 32760) /* Out of range for prfm.  */
-	return false;
-      if (offs & 0x07) /* We cannot use prfm.  */
-	{
-	  if (offs > 255) /* Out of range for prfum.  */
-	    return false;
-	  if (TARGET_MACHO)
-	    return false;
-	}
-      if (TARGET_MACHO && offs < 0)
+      if (!IN_RANGE (offs, 0, 32760) || (offs & 0x07))
 	return false;
     }
 
@@ -12369,15 +12356,20 @@ aarch64_address_valid_for_unscaled_prefetch_p (rtx x, bool strict_p)
 {
   struct aarch64_address_info addr;
 
+  /* Only Mach-O needs a PRFUM pattern, see above.  */
+  if (!TARGET_MACHO)
+    return false;
+
   /* PRFUM accepts the same addresses as DImode, but constrained to a range
      -256..255.  */
   bool res = aarch64_classify_address (&addr, x, DImode, strict_p);
   if (!res)
     return false;
 
-  if (addr.offset && ((INTVAL (addr.offset) > 255)
-		       || (INTVAL (addr.offset) < -256)))
-     return false;
+  if (addr.offset
+      && (!CONST_INT_P (addr.offset)
+	  || !IN_RANGE (INTVAL (addr.offset), -256, 255)))
+    return false;
 
   /* ... except writeback forms.  */
   return addr.type != ADDRESS_REG_WB;
