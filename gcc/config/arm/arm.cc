@@ -7358,12 +7358,14 @@ aapcs_allocate_return_reg (machine_mode mode, const_tree type,
     }
 
   /* Apple's armv7k returns an aggregate of up to 16 bytes, which is not a
-     candidate for VFP registers, in r0 to r3.  */
+     candidate for VFP registers, in r0 to r3.  arm_function_ok_for_sibcall
+     also asks for the location of larger ones, which are in memory.  */
   if (TARGET_AAPCS16
       && type
       && (AGGREGATE_TYPE_P (type) || TREE_CODE (type) == COMPLEX_TYPE)
       && !TYPE_EMPTY_P (type)
-      && int_size_in_bytes (type) > UNITS_PER_WORD)
+      && int_size_in_bytes (type) > UNITS_PER_WORD
+      && int_size_in_bytes (type) <= 4 * UNITS_PER_WORD)
     {
       int n = (int_size_in_bytes (type) + UNITS_PER_WORD - 1) / UNITS_PER_WORD;
       rtx parts[4];
