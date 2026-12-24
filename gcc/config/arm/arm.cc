@@ -18448,8 +18448,13 @@ add_minipool_backward_ref (Mfix *fix)
      insert this entry at the end of the pool without pushing other
      fixes out of range, then we don't try.  This ensures that we
      can't fail later on.  */
+  /* The test of the last entry takes it to be of one word.  Apple's ABIs do
+     not align 8-byte constants, so one can follow entries of one word, and
+     the entries before it would end up out of range.  */
+  int tail_excess
+    = TARGET_MACHO ? MAX (minipool_vector_tail->fix_size - 4, 0) : 0;
   if (min_address >= minipool_barrier->address
-      || (minipool_vector_tail->min_address + fix->fix_size
+      || (minipool_vector_tail->min_address + tail_excess + fix->fix_size
 	  >= minipool_barrier->address))
     return NULL;
 
