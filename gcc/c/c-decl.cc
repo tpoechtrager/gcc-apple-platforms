@@ -11796,7 +11796,12 @@ finish_function (location_t end_loc)
 	      cgraph_node::add_new_function (fndecl, false);
 	      return;
 	    }
-	  cgraph_node::finalize_function (fndecl, false);
+	  /* The invoke function of a block literal is finished in the middle
+	     of an expression.  The trees that the parser holds there are not
+	     GC roots, so do not collect.  */
+	  bool block_p
+	    = lookup_attribute ("block invoke", DECL_ATTRIBUTES (fndecl));
+	  cgraph_node::finalize_function (fndecl, block_p);
 	}
       else
 	{
