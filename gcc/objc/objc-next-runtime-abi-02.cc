@@ -3521,12 +3521,13 @@ generate_v2_class_structs (struct imp_entry *impent)
   /* Unnamed bit-fields are not listed, but are ivars of the class.  */
   bool own_ivars = chain && ivar_list_length (chain);
 
-  /* Compute instanceSize.  */
-  while (field && TREE_CHAIN (field)
-         && TREE_CODE (TREE_CHAIN (field)) == FIELD_DECL)
+  /* Compute instanceSize.  An Objective-C++ class template also holds
+     declarations that are not fields, so look at all of it.  */
+  field = TYPE_FIELDS (CLASS_STATIC_TEMPLATE (impent->imp_template));
+  while (field && TREE_CODE (field) != FIELD_DECL)
     field = TREE_CHAIN (field);
 
-  if (field && TREE_CODE (field) == FIELD_DECL)
+  if (field)
     instanceSize
       = tree_to_uhwi (objc_ivar_data_size
 			(CLASS_STATIC_TEMPLATE (impent->imp_template)))
