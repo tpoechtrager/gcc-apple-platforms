@@ -7595,6 +7595,34 @@ aarch64_vfp_is_call_candidate (cumulative_args_t pcum_v, machine_mode mode,
 }
 #endif
 
+/* Return the alignment of TYPE for argument passing on Darwin, in bits.
+   Clang passes the canonical type, so an alignment that a typedef gave
+   does not count.  For an unnamed class in C++, the typedef aligns the
+   class itself.  The front end then records the alignment that the class
+   had, and a size that is not a multiple of the alignment also shows it,
+   because the layout of a class rounds its size up.  */
+
+static unsigned int
+aarch64_darwin_type_align (const_tree type)
+{
+  type = TYPE_MAIN_VARIANT (type);
+  if (!RECORD_OR_UNION_TYPE_P (type) || !TYPE_USER_ALIGN (type))
+    return TYPE_ALIGN (type);
+
+  tree attr = lookup_attribute ("typedef align", TYPE_ATTRIBUTES (type));
+  if (!attr
+      && (int_size_in_bytes (type) * BITS_PER_UNIT) % TYPE_ALIGN (type) == 0)
+    return TYPE_ALIGN (type);
+
+  unsigned int alignment
+    = attr ? tree_to_uhwi (TREE_VALUE (TREE_VALUE (attr))) : 0;
+  alignment = MAX (alignment, BITS_PER_UNIT);
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL)
+      alignment = MAX (alignment, DECL_ALIGN (field));
+  return alignment;
+}
+
 /* Given MODE and TYPE of a function argument, return the alignment in
    bits.  The idea is to suppress any stronger alignment requested by
    the user and opt for the natural alignment (specified in AAPCS64 \S
@@ -7705,7 +7733,7 @@ aarch64_function_arg_alignment (machine_mode mode, const_tree type,
   /* Clang for Darwin honors an alignment that the user gave to the
      aggregate itself, but not one of a typedef of it.  */
   if (TARGET_MACHO && TYPE_USER_ALIGN (TYPE_MAIN_VARIANT (type)))
-    alignment = std::max (alignment, TYPE_ALIGN (TYPE_MAIN_VARIANT (type)));
+    alignment = std::max (alignment, aarch64_darwin_type_align (type));
 
   return alignment;
 }
@@ -7874,8 +7902,7 @@ static unsigned int
 aarch64_darwin_ilp32_ha_alignment (const_tree type, machine_mode element_mode)
 {
   unsigned int alignment = GET_MODE_ALIGNMENT (element_mode);
-  if (element_mode != HFmode
-      && TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) > alignment)
+  if (element_mode != HFmode && aarch64_darwin_type_align (type) > alignment)
     return MAX (alignment, darwin_ilp32_slot);
   return 0;
 }
@@ -8305,7 +8332,7 @@ on_stack:
 	     on the type's alignment.  Homogeneous aggregates use the
 	     alignment of their element type on the outgoing stack.  */
 	  if (!allocate_nvrn && type && AGGREGATE_TYPE_P (type))
-	    alignment = TYPE_ALIGN (TYPE_MAIN_VARIANT (type));
+	    alignment = aarch64_darwin_type_align (type);
 
 	  if (type && is_ha && pcum->aapcs_vfp_rmode == HFmode)
 	    {
@@ -8313,7 +8340,7 @@ on_stack:
 		 widens the outgoing elements but reads the original
 		 object layout in va_arg.  */
 	      if (!arg.named)
-		alignment = TYPE_ALIGN (TYPE_MAIN_VARIANT (type));
+		alignment = aarch64_darwin_type_align (type);
 	    }
 	  else if (type && AGGREGATE_TYPE_P (type) && is_ha && !arg.named)
 	    {
@@ -8669,7 +8696,7 @@ aarch64_function_arg_boundary (machine_mode mode, const_tree type)
   if (TARGET_ILP32)
     {
       if (type && AGGREGATE_TYPE_P (type))
-	alignment = TYPE_ALIGN (TYPE_MAIN_VARIANT (type));
+	alignment = aarch64_darwin_type_align (type);
       return MIN (MAX (alignment, darwin_ilp32_slot), STACK_BOUNDARY);
     }
 
@@ -23439,7 +23466,7 @@ aarch64_gimplify_va_arg_expr (tree valist, tree type, gimple_seq *pre_p,
       unsigned int boundary
 	= aarch64_function_arg_boundary (TYPE_MODE (type), type);
       if (AGGREGATE_TYPE_P (type)
-	  && TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) > darwin_ilp32_slot)
+	  && aarch64_darwin_type_align (type) > darwin_ilp32_slot)
 	{
 	  bool homogeneous;
 	  machine_mode element_mode;

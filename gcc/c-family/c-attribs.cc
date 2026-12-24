@@ -451,6 +451,10 @@ const struct attribute_spec c_common_gnu_attributes[] =
      by c_build_block_pointer_type only.  */
   { "block pointer",	      0, 0, false, true,  false, true,
 			      NULL, NULL },
+  /* On a C++ class whose alignment a typedef changed; the argument is the
+     user alignment it had before, in bits.  */
+  { "typedef align",	      1, 1, false, true,  false, false,
+			      NULL, NULL },
   /* Marks the invoke function of a block literal.  */
   { "block invoke",	      0, 0, true,  false, false, false,
 			      NULL, NULL },

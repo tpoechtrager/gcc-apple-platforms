@@ -6579,7 +6579,6 @@ start_decl (const cp_declarator *declarator,
   tree decl;
   tree context;
   bool was_public;
-  int flags;
   bool alias;
   tree initial;
 
@@ -6645,16 +6644,14 @@ start_decl (const cp_declarator *declarator,
   if (alias && TREE_CODE (decl) == FUNCTION_DECL)
     record_key_method_defined (decl);
 
-  /* If this is a typedef that names the class for linkage purposes
+  /* Set attributes here so if duplicate decl, will have proper attributes.
+     If this is a typedef that names the class for linkage purposes
      (7.1.3p8), apply any attributes directly to the type.  */
   if (TREE_CODE (decl) == TYPE_DECL
       && TYPE_DECL_FOR_LINKAGE_PURPOSES_P (decl))
-    flags = ATTR_FLAG_TYPE_IN_PLACE;
+    cplus_linkage_typedef_attributes (&decl, attributes);
   else
-    flags = 0;
-
-  /* Set attributes here so if duplicate decl, will have proper attributes.  */
-  cplus_decl_attributes (&decl, attributes, flags);
+    cplus_decl_attributes (&decl, attributes, 0);
 
   /* Restore the original DECL_INITIAL that we may have clobbered earlier to
      assist with attribute validation.  */

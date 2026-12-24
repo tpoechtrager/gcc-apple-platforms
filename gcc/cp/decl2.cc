@@ -1304,14 +1304,12 @@ grokfield (const cp_declarator *declarator,
 
       if (attrlist)
 	{
-	  int attrflags = 0;
-
 	  /* If this is a typedef that names the class for linkage purposes
 	     (7.1.3p8), apply any attributes directly to the type.  */
 	  if (TYPE_DECL_FOR_LINKAGE_PURPOSES_P (value))
-	    attrflags = ATTR_FLAG_TYPE_IN_PLACE;
-
-	  cplus_decl_attributes (&value, attrlist, attrflags);
+	    cplus_linkage_typedef_attributes (&value, attrlist);
+	  else
+	    cplus_decl_attributes (&value, attrlist, 0);
 	}
 
       if (decl_spec_seq_has_spec_p (declspecs, ds_typedef)
@@ -2085,6 +2083,31 @@ find_last_decl (tree decl)
     }
 
   return NULL_TREE;
+}
+
+/* Apply ATTRIBUTES to *DECL, a typedef that names its class for linkage
+   purposes, directly to the class.  Clang for Darwin passes such a class
+   without the alignment of the typedef, so record the one it had.  */
+
+void
+cplus_linkage_typedef_attributes (tree *decl, tree attributes)
+{
+  tree type = TREE_TYPE (*decl);
+  unsigned int old_align = 0, old_user_align = 0;
+  if (TARGET_MACHO && CLASS_TYPE_P (type))
+    {
+      old_align = TYPE_ALIGN (type);
+      old_user_align = TYPE_USER_ALIGN (type) ? old_align : 0;
+    }
+
+  cplus_decl_attributes (decl, attributes, ATTR_FLAG_TYPE_IN_PLACE);
+
+  if (old_align && TYPE_ALIGN (type) != old_align
+      && !lookup_attribute ("typedef align", TYPE_ATTRIBUTES (type)))
+    TYPE_ATTRIBUTES (type)
+      = tree_cons (get_identifier ("typedef align"),
+		   build_tree_list (NULL_TREE, size_int (old_user_align)),
+		   TYPE_ATTRIBUTES (type));
 }
 
 /* Like decl_attributes, but handle C++ complexity.  */
