@@ -7386,6 +7386,7 @@ aarch64_return_widened_vector_mode (const_tree type)
 {
   if (TARGET_MACHO
       && VECTOR_TYPE_P (type)
+      && !aarch64_sve::builtin_type_p (type)
       && INTEGRAL_TYPE_P (TREE_TYPE (type))
       && known_gt (TYPE_VECTOR_SUBPARTS (type), 1U)
       && IN_RANGE (int_size_in_bytes (type), 2, 4))
