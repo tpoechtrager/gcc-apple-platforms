@@ -235,6 +235,16 @@ along with GCC; see the file COPYING3.  If not see
     SUBTARGET_C_COMMON_OVERRIDE_OPTIONS;				\
   } while (0)
 
+/* Weak functions that are not COMDAT, such as the replaceable operator new
+   of libstdc++, can be split into hot and cold parts.  The jump from the
+   cold part back to the hot one is then relative to the weak symbol, and
+   ld64 warns about the direct access to it.  Clang does not split functions
+   by default.  This is in the table of the defaults, so that it also applies
+   to the optimize attribute and pragma.  */
+#undef SUBTARGET_OPTIMIZATION_OPTIONS
+#define SUBTARGET_OPTIMIZATION_OPTIONS					\
+  { OPT_LEVELS_ALL, OPT_freorder_blocks_and_partition, NULL, 0 }
+
 #undef SUBTARGET_OVERRIDE_OPTIONS
 #define SUBTARGET_OVERRIDE_OPTIONS					\
   do {									\
