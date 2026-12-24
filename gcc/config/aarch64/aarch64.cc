@@ -7870,6 +7870,11 @@ aarch64_pass_by_reference (cumulative_args_t pcum_v,
   if (!arg.type)
     return aarch64_pass_by_reference_1 (pcum, arg);
 
+  /* An empty class that Clang ignores is not passed at all, also when its
+     alignment makes it larger than 16 bytes.  */
+  if (TARGET_MACHO && TYPE_EMPTY_P (arg.type))
+    return false;
+
   pure_scalable_type_info pst_info;
   switch (pst_info.analyze (arg.type))
     {
@@ -7952,6 +7957,20 @@ aarch64_darwin_return_in_v0_p (const_tree type)
 	      || FLOAT_TYPE_P (TREE_TYPE (type))));
 }
 
+/* Return true if the result of FN has the composite type TYPE and FN is a
+   variadic function of arm64_32.  Clang returns such a result in memory or
+   in general registers, also if TYPE is a homogeneous aggregate.  */
+
+static bool
+aarch64_darwin_ilp32_variadic_result_p (const_tree type, const_tree fn)
+{
+  return (TARGET_MACHO && TARGET_ILP32 && fn
+	  && aarch64_composite_type_p (type, TYPE_MODE (type))
+	  /* The classes of std::decimal are returned like their member.  */
+	  && !(RECORD_OR_UNION_TYPE_P (type) && TYPE_TRANSPARENT_AGGR (type))
+	  && stdarg_p (TREE_CODE (fn) == FUNCTION_DECL ? TREE_TYPE (fn) : fn));
+}
+
 /* Implement TARGET_FUNCTION_VALUE.
    Define how to find the value returned by a function.  */
 
@@ -7992,8 +8011,9 @@ aarch64_function_value (const_tree type, const_tree func,
 
   int count;
   machine_mode ag_mode;
-  if (aarch64_vfp_is_call_or_return_candidate (mode, type, &ag_mode, &count,
-					       NULL, false))
+  if (!aarch64_darwin_ilp32_variadic_result_p (type, func)
+      && aarch64_vfp_is_call_or_return_candidate (mode, type, &ag_mode, &count,
+						  NULL, false))
     {
       gcc_assert (!sve_p);
       if (!aarch64_composite_type_p (type, mode))
@@ -8044,6 +8064,21 @@ aarch64_function_value (const_tree type, const_tree func,
 	  rtx reg = gen_rtx_REG (int_mode, R0_REGNUM);
 	  rtx pair = gen_rtx_EXPR_LIST (VOIDmode, reg, const0_rtx);
 	  return gen_rtx_PARALLEL (mode, gen_rtvec (1, pair));
+	}
+      /* A variadic function of arm64_32 returns an Advanced SIMD tuple in
+	 general registers, as a structure.  Its mode does not fit them.  */
+      if (aarch64_darwin_ilp32_variadic_result_p (type, func)
+	  && (vec_flags & VEC_STRUCT))
+	{
+	  HOST_WIDE_INT size = int_size_in_bytes (type);
+	  int count = CEIL (size, UNITS_PER_WORD);
+	  rtx par = gen_rtx_PARALLEL (mode, rtvec_alloc (count));
+	  for (int i = 0; i < count; i++)
+	    XVECEXP (par, 0, i)
+	      = gen_rtx_EXPR_LIST (VOIDmode,
+				   gen_rtx_REG (DImode, R0_REGNUM + i),
+				   GEN_INT (i * UNITS_PER_WORD));
+	  return par;
 	}
       return gen_rtx_REG (mode, R0_REGNUM);
     }
@@ -8111,6 +8146,9 @@ aarch64_return_in_memory_1 (const_tree type)
 static bool
 aarch64_return_in_memory (const_tree type, const_tree fndecl ATTRIBUTE_UNUSED)
 {
+  if (aarch64_darwin_ilp32_variadic_result_p (type, fndecl))
+    return int_size_in_bytes (type) > 2 * UNITS_PER_WORD;
+
   pure_scalable_type_info pst_info;
   switch (pst_info.analyze (type))
     {
@@ -8127,6 +8165,34 @@ aarch64_return_in_memory (const_tree type, const_tree fndecl ATTRIBUTE_UNUSED)
       return aarch64_return_in_memory_1 (type);
     }
   gcc_unreachable ();
+}
+
+/* Return the alignment of the aggregate TYPE for argument passing on Darwin,
+   in bits.  Clang passes the canonical type, so an alignment that a typedef
+   gave does not count.  For an unnamed class in C++, the typedef aligns the
+   class itself.  The front end then records the alignment that the class
+   had, and a size that is not a multiple of the alignment also shows it,
+   because the layout of a class rounds its size up.  */
+
+static unsigned int
+aarch64_darwin_type_align (const_tree type)
+{
+  type = TYPE_MAIN_VARIANT (type);
+  if (!RECORD_OR_UNION_TYPE_P (type) || !TYPE_USER_ALIGN (type))
+    return TYPE_ALIGN (type);
+
+  tree attr = lookup_attribute ("typedef align", TYPE_ATTRIBUTES (type));
+  if (!attr
+      && (int_size_in_bytes (type) * BITS_PER_UNIT) % TYPE_ALIGN (type) == 0)
+    return TYPE_ALIGN (type);
+
+  unsigned int alignment
+    = attr ? tree_to_uhwi (TREE_VALUE (TREE_VALUE (attr))) : 0;
+  alignment = MAX (alignment, BITS_PER_UNIT);
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL)
+      alignment = MAX (alignment, DECL_ALIGN (field));
+  return alignment;
 }
 
 /* Given MODE and TYPE of a function argument, return the alignment in
@@ -8201,6 +8267,11 @@ aarch64_function_arg_alignment (machine_mode mode, const_tree type,
 
   if (TREE_CODE (type) == ARRAY_TYPE)
     return TYPE_ALIGN (TREE_TYPE (type));
+
+  /* Clang for Darwin honors an alignment that the user gave to the aggregate
+     itself, and uses the alignment that the layout of bit-fields gave.  */
+  if (TARGET_MACHO)
+    return aarch64_darwin_type_align (type);
 
   unsigned int alignment = 0;
   unsigned int bitfield_alignment_with_packed = 0;
@@ -8415,7 +8486,7 @@ aarch64_darwin_no_pack_p (const_tree type, bool is_ha)
   return (type
 	  && ((TREE_CODE (type) == COMPLEX_TYPE && !is_ha)
 	      || (TREE_CODE (type) == RECORD_TYPE && !is_ha)
-	      || TREE_CODE (type) == UNION_TYPE));
+	      || (TREE_CODE (type) == UNION_TYPE && !is_ha)));
 }
 
 /* Layout a function argument according to the AAPCS64 rules.  The rule
@@ -8511,6 +8582,16 @@ aarch64_layout_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
      Both behaviors were wrong, but in different cases.  */
 
   pcum->aapcs_arg_processed = true;
+
+  /* Clang for Darwin does not pass an empty class: it takes no register and
+     no stack space.  */
+  if (TARGET_MACHO && type && TYPE_EMPTY_P (type))
+    {
+      pcum->aapcs_nextncrn = pcum->aapcs_ncrn;
+      pcum->aapcs_nextnvrn = pcum->aapcs_nvrn;
+      pcum->aapcs_nextnprn = pcum->aapcs_nprn;
+      return;
+    }
 
   pure_scalable_type_info pst_info;
   if (type && pst_info.analyze_registers (type))
@@ -8771,9 +8852,8 @@ on_stack:
 	 But we don't do this for:
 	  * unnamed parms in variadic functions
 	  * complex integer types
-	  * unions
-	  * aggregates (except for homogeneous ones which are handled as the
-	    enclosed type).
+	  * aggregates, also unions (except for homogeneous ones, which are
+	    handled as the enclosed type).
 	 Each entry starts a new slot.
 
 	 16-byte entities are naturally aligned on the stack.
@@ -9006,18 +9086,25 @@ aarch64_function_arg_regno_p (unsigned regno)
   gcc_unreachable ();
 }
 
-/* Return true if, on Darwin, ARG starts a new 8-byte slot when it is passed on
-   the stack, rather than being packed at its natural alignment.  */
+/* Return the size in bits of a slot of the stack arguments on Darwin.  */
+
+static unsigned int
+aarch64_darwin_arg_slot ()
+{
+  return TARGET_ILP32 ? 32 : PARM_BOUNDARY;
+}
+
+/* Return true if, on Darwin, ARG starts a new slot when it is passed on the
+   stack, rather than being packed at its natural alignment.  If ARG is a
+   homogeneous aggregate, set *HA_MODE to the mode of its elements.  */
 
 static bool
-aarch64_darwin_new_slot_p (const function_arg_info &arg)
+aarch64_darwin_new_slot_p (const function_arg_info &arg,
+			   machine_mode *ha_mode = NULL)
 {
-  /* darwinpcs D.7.  */
-  if (!arg.named)
-    return true;
-
-  /* darwinpcs D.1.  A zero-sized argument takes no space.  */
-  if (arg.type && integer_zerop (TYPE_SIZE (arg.type)))
+  /* darwinpcs D.1.  An argument without data takes no space.  */
+  if (arg.type
+      && (TYPE_EMPTY_P (arg.type) || integer_zerop (TYPE_SIZE (arg.type))))
     return false;
 
   machine_mode ag_mode;
@@ -9025,7 +9112,11 @@ aarch64_darwin_new_slot_p (const function_arg_info &arg)
   bool is_ha = false;
   aarch64_vfp_is_call_or_return_candidate (arg.mode, arg.type, &ag_mode,
 					   &nregs, &is_ha, true);
-  return aarch64_darwin_no_pack_p (arg.type, is_ha);
+  if (is_ha && ha_mode)
+    *ha_mode = ag_mode;
+
+  /* darwinpcs D.7.  */
+  return !arg.named || aarch64_darwin_no_pack_p (arg.type, is_ha);
 }
 
 /* Implement FUNCTION_ARG_BOUNDARY.
@@ -9038,6 +9129,11 @@ aarch64_darwin_new_slot_p (const function_arg_info &arg)
 static unsigned int
 aarch64_function_arg_boundary (const function_arg_info &arg)
 {
+  /* Clang for Darwin does not pass an empty class, so its alignment has no
+     effect on the next argument.  */
+  if (TARGET_MACHO && arg.type && TYPE_EMPTY_P (arg.type))
+    return BITS_PER_UNIT;
+
   unsigned int abi_break_gcc_9;
   unsigned int abi_break_gcc_13;
   unsigned int abi_break_gcc_14;
@@ -9047,7 +9143,29 @@ aarch64_function_arg_boundary (const function_arg_info &arg)
 							   &abi_break_gcc_14);
   /* We rely on aarch64_layout_arg and aarch64_gimplify_va_arg_expr
      to emit warnings about ABI incompatibility.  */
-  if (!TARGET_MACHO || aarch64_darwin_new_slot_p (arg))
+  if (TARGET_MACHO)
+    {
+      machine_mode ha_mode = VOIDmode;
+      bool new_slot = aarch64_darwin_new_slot_p (arg, &ha_mode);
+
+      /* Clang passes a homogeneous aggregate as an array of its elements, so
+	 only they align it, not packed or aligned on the aggregate.  Unnamed
+	 arguments keep the alignment of the aggregate for arm64.  For
+	 arm64_32 they lose a higher one, except with elements of 2 bytes:
+	 there Clang's caller and its va_arg do not agree, and this is the
+	 layout that its va_arg reads.  */
+      if (ha_mode != VOIDmode && AGGREGATE_TYPE_P (arg.type))
+	{
+	  unsigned int ha_align = GET_MODE_ALIGNMENT (ha_mode);
+	  if (arg.named)
+	    alignment = ha_align;
+	  else if (TARGET_ILP32 && ha_mode != HFmode)
+	    alignment = MIN (alignment, ha_align);
+	}
+      if (new_slot)
+	alignment = MAX (alignment, aarch64_darwin_arg_slot ());
+    }
+  else
     alignment = MAX (alignment, PARM_BOUNDARY);
   return MIN (alignment, STACK_BOUNDARY);
 }
@@ -9060,7 +9178,7 @@ static unsigned int
 aarch64_darwin_function_arg_round_boundary (const function_arg_info &arg)
 {
   if (aarch64_darwin_new_slot_p (arg))
-    return PARM_BOUNDARY;
+    return aarch64_darwin_arg_slot ();
   /* darwinpcs D.11.  */
   return aarch64_darwin_small_vector_p (arg.type) ? 32 : BITS_PER_UNIT;
 }
@@ -24277,9 +24395,10 @@ aarch64_expand_builtin_va_start (tree valist, rtx nextarg)
 	 next stack slot.  So recompute NEXTARG (as in
 	 expand_builtin_next_arg) with the offset rounded up to a slot.  */
       rtx off = crtl->args.arg_offset_rtx;
-      if (CONST_INT_P (off) && (INTVAL (off) % UNITS_PER_WORD) != 0)
+      int slot = aarch64_darwin_arg_slot () / BITS_PER_UNIT;
+      if (CONST_INT_P (off) && (INTVAL (off) % slot) != 0)
 	{
-	  HOST_WIDE_INT rounded = ROUND_UP (INTVAL (off), UNITS_PER_WORD);
+	  HOST_WIDE_INT rounded = ROUND_UP (INTVAL (off), slot);
 	  nextarg = expand_binop (ptr_mode, add_optab,
 				  crtl->args.internal_arg_pointer,
 				  GEN_INT (rounded), NULL_RTX, 0,
@@ -24361,6 +24480,49 @@ aarch64_expand_builtin_va_start (tree valist, rtx nextarg)
   expand_expr (t, const0_rtx, VOIDmode, EXPAND_NORMAL);
 }
 
+/* Implement TARGET_GIMPLIFY_VA_ARG_EXPR for arm64_32, whose slots of 4 bytes
+   are smaller than the PARM_BOUNDARY of std_gimplify_va_arg_expr.  */
+
+static tree
+aarch64_darwin_ilp32_gimplify_va_arg_expr (tree valist, tree type,
+					   gimple_seq *pre_p)
+{
+  bool indirect = pass_va_arg_by_reference (type);
+  if (indirect)
+    type = build_pointer_type (type);
+
+  unsigned int slot = aarch64_darwin_arg_slot () / BITS_PER_UNIT;
+  unsigned int boundary
+    = aarch64_function_arg_boundary (function_arg_info (type,
+							/*named=*/false));
+  /* The stack address guarantees only the ABI alignment, which can be less
+     than that of a typedef.  */
+  if (boundary < TYPE_ALIGN (type))
+    {
+      type = build_variant_type_copy (type);
+      SET_TYPE_ALIGN (type, boundary);
+    }
+  boundary /= BITS_PER_UNIT;
+
+  tree ptr_type = TREE_TYPE (valist);
+  tree cursor = get_initialized_tmp_var (valist, pre_p);
+  tree bytes = arg_size_in_bytes (type);
+  if (boundary > slot && !integer_zerop (bytes))
+    {
+      tree aligned = fold_build_pointer_plus_hwi (cursor, boundary - 1);
+      aligned = fold_build2 (BIT_AND_EXPR, ptr_type, aligned,
+			     build_int_cst (ptr_type, -boundary));
+      cursor = get_initialized_tmp_var (aligned, pre_p);
+    }
+
+  tree next = fold_build_pointer_plus (cursor, round_up (bytes, slot));
+  gimplify_and_add (build2 (MODIFY_EXPR, ptr_type, valist, next), pre_p);
+  tree addr = fold_convert (build_pointer_type (type), cursor);
+  if (indirect)
+    addr = build_va_arg_indirect_ref (addr);
+  return build_va_arg_indirect_ref (addr);
+}
+
 /* Implement TARGET_GIMPLIFY_VA_ARG_EXPR.  */
 
 #if TARGET_AARCH64_MS_ABI == 0
@@ -24392,6 +24554,8 @@ aarch64_gimplify_va_arg_expr (tree valist, tree type, gimple_seq *pre_p,
 						      &ag_mode, &nregs, &is_ha,
 						      false))
 	aarch64_err_no_fpadvsimd (TYPE_MODE (type));
+      if (TARGET_ILP32)
+	return aarch64_darwin_ilp32_gimplify_va_arg_expr (valist, type, pre_p);
       return std_gimplify_va_arg_expr (valist, type, pre_p, post_p);
     }
 
@@ -25113,6 +25277,13 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 		&& aarch64_darwin_empty_class_p (TREE_TYPE (field)))
 	      continue;
 
+	    /* Clang ignores a zero-width bit-field of a union on Darwin,
+	       as it does that of a structure.  */
+	    if (TARGET_MACHO
+		&& DECL_BIT_FIELD (field)
+		&& integer_zerop (DECL_SIZE (field)))
+	      continue;
+
 	    sub_count = aapcs_vfp_sub_candidate (TREE_TYPE (field), modep,
 						 warn_psabi_flags);
 	    if (sub_count < 0)
@@ -25145,6 +25316,12 @@ aarch64_short_vector_p (const_tree type,
 			machine_mode mode)
 {
   poly_int64 size = -1;
+
+  /* A structure or union with the mode of its only vector member is not a
+     short vector.  It can still be a homogeneous aggregate, but not with a
+     zero-length array, which Clang keeps in general registers.  */
+  if (TARGET_MACHO && type && AGGREGATE_TYPE_P (type))
+    return false;
 
   if (type && VECTOR_TYPE_P (type))
     {
@@ -36490,6 +36667,23 @@ aarch64_run_selftests (void)
 
 #undef TARGET_STACK_PROTECT_GUARD
 #define TARGET_STACK_PROTECT_GUARD aarch64_stack_protect_guard
+
+#if TARGET_MACHO
+/* Implement TARGET_EMPTY_RECORD_P.  Clang for Darwin does not pass empty
+   classes, while AAPCS64 passes them in a register or on the stack.  Clang's
+   notion of "empty" differs from is_empty_type, see darwin_empty_record_p: a
+   structure with only unnamed bit-fields is empty, and in C++ a member of
+   class type is not.  */
+
+static bool
+aarch64_darwin_empty_record_p (const_tree type)
+{
+  return darwin_empty_record_p (type, darwin_cxx_p ());
+}
+
+#undef TARGET_EMPTY_RECORD_P
+#define TARGET_EMPTY_RECORD_P aarch64_darwin_empty_record_p
+#endif
 
 #undef TARGET_ADDRESS_COST
 #define TARGET_ADDRESS_COST aarch64_address_cost

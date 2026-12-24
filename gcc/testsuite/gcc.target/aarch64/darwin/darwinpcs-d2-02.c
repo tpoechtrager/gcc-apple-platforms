@@ -9,11 +9,11 @@ __attribute__((__noinline__)) void
 c_cc_packing (int a, int b, int c, int d, int e, int f, int g, int h,
 	      _Complex char i, _Complex char j);
 
-/* We check that these values are not packed on the stack.
+/* Each value starts a new pointer-sized slot.
 **call_c_cc_packing:
 **	...
 **	ldrh	w[0-9]+, \[x[0-9]+\]
-**	strh	w[0-9]+, \[sp, 8\]
+**	strh	w[0-9]+, \[sp, [48]\]
 **	ldrh	w[0-9]+, \[x[0-9]+, 2\]
 **	strh	w[0-9]+, \[sp\]
 **	...
@@ -34,11 +34,21 @@ c_cs_packing (int a, int b, int c, int d, int e, int f, int g, int h,
 		   _Complex short i, _Complex short j);
 
 /*
-**call_c_cs_packing:
+**call_c_cs_packing: { target lp64 }
 **	...
 **	ldp	(w[0-9]+), (w[0-9]+), \[x[0-9]+, 4\]
 **	str	\1, \[sp, 8\]
 **	str	\2, \[sp\]
+**	...
+**	bl	_c_cs_packing
+**	...
+*/
+
+/*
+**call_c_cs_packing: { target ilp32 }
+**	...
+**	ldp	(w[0-9]+), (w[0-9]+), \[x[0-9]+, 4\]
+**	stp	\2, \1, \[sp\]
 **	...
 **	bl	_c_cs_packing
 **	...

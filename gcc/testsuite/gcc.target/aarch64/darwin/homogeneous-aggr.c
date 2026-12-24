@@ -8,7 +8,7 @@ __attribute__((__noinline__)) void
 hmg_f (SF a);
 
 /* we should use registers for each item
-**call_hmg_f:
+**call_hmg_f: { target lp64 }
 **	...
 **(
 **	fmov	s0, 1.0e\+0
@@ -18,6 +18,15 @@ hmg_f (SF a);
 **	ldr	s0.*
 **	ldp	s1, s2.*
 **)
+**	bl	_hmg_f
+**	...
+*/
+
+/*
+**call_hmg_f: { target ilp32 }
+**	...
+**	ldr	s0, .*
+**	ldp	s1, s2, .*
 **	bl	_hmg_f
 **	...
 */

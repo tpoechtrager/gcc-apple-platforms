@@ -10,10 +10,10 @@ __attribute__((__noinline__)) void
 u_packing (int a, int b, int c, int d, int e, int f, int g, int h,
 	   U i, U j);
 
-/* We check that these values are not packed on the stack.
+/* Each union starts a new pointer-sized slot.
 **call_u_packing:
 **	...
-**	strh	w[0-9]+, \[sp, 8\]
+**	strh	w[0-9]+, \[sp, [48]\]
 **	strh	w[0-9]+, \[sp\]
 **	...
 **	bl	_u_packing
@@ -36,7 +36,7 @@ sf_packing (float a, float b, float c, float d,
 	    SF i, SF j);
 
 /* So the stores to sp+12 and 20 pack the floats onto the stack.
-**call_sf_packing:
+**call_sf_packing: { target lp64 }
 **	...
 **	fmov	s7, 7.0e\+0
 **	fmov	s6, 6.0e\+0
@@ -46,6 +46,19 @@ sf_packing (float a, float b, float c, float d,
 **	fmov	s2, 2.0e\+0
 **	fmov	s1, 1.0e\+0
 **	movi	v0.2s, #0
+**	...
+**	str	x[0-9]+, \[sp\]
+**	str	w[0-9]+, \[sp, 8\]
+**	str	x[0-9]+, \[sp, 12\]
+**	str	w[0-9]+, \[sp, 20\]
+**	bl	_sf_packing
+**	...
+*/
+
+/*
+**call_sf_packing: { target ilp32 }
+**	...
+**	fmov	s7, 7.0e\+0
 **	...
 **	str	x[0-9]+, \[sp\]
 **	str	w[0-9]+, \[sp, 8\]

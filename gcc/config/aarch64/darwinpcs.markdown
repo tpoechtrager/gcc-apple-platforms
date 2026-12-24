@@ -22,8 +22,14 @@ on Darwin platforms (to some extent, the two names are interchangeable in
 describing rules applicable to a back end).
 
 The `AArch64` port for Darwin is known as `arm64` (`arm64` is synonymous with
-`aarch64` for Darwin in GCC).   There is an ILP32 variant, `arm64_32` (not yet
-considered in detail or handled by these branches).
+`aarch64` for Darwin in GCC).   There is an ILP32 variant, `arm64_32`, used by
+watchOS.  Its rules are the same with these exceptions:
+
+* The slots of the stack arguments (`D.7`, `D.15a`) have 4 bytes.
+* An unnamed homogeneous aggregate is aligned like its elements, except with
+  elements of 2 bytes, where clang's caller and its `va_arg` do not agree.
+* A variadic function returns a homogeneous aggregate like any other one.
+* The declared type of a bit-field does not align the structure.
 
 There are three main technical sections
 
@@ -526,15 +532,21 @@ are part of the informal ABI.
   (for unnamed arguments see `D.7`, for small vectors `D.11`).  Whether an
   aggregate is homogeneous follows `D.10` and `D.14`.
 
-  * `D.15a` Unions, structures that are not homogeneous aggregates, and
+  * `D.15a` Structures and unions that are not homogeneous aggregates, and
     complex integer types start a new 8-byte slot and occupy whole 8-byte
     slots, unless they have zero size; e.g. for
     `f (9×int, union { char a; short b; }, char)` the `char` is at sp+16.
+    An alignment that the user gave to the aggregate counts, one of a typedef
+    does not.
 
   * `D.15b` Complex floating-point types are packed like the equivalent
     homogeneous aggregate, at their natural alignment: after a `float` on
     the stack a `_Complex float` is at sp+4, and after a `_Float16` a
     `_Complex _Float16` is at sp+2.
+
+  * `D.15c` Homogeneous aggregates, also unions, are packed at the alignment
+    of their elements, even if the aggregate is packed or has a higher
+    alignment.
 
 * `D.17b` The array cookie (`D.17a`) for an element type with an alignment of
   more than 16 bytes is as large as that alignment, with the two words at the

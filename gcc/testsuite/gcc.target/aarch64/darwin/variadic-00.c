@@ -1,7 +1,7 @@
 /* { dg-do compile } */
 
 /* { dg-additional-options " -O -fno-schedule-insns -fno-schedule-insns2 " } */
-/* { dg-final { check-function-bodies "**" "" "" { target *-*-darwin* } } } */
+/* { dg-final { check-function-bodies "**" "" "" { target lp64 } } } */
 
 #include <stdarg.h>
 
