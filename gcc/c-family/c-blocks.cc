@@ -102,27 +102,12 @@ static GTY(()) tree runtime_global_block;
 static GTY(()) tree runtime_assign_fn;
 static GTY(()) tree runtime_dispose_fn;
 
-static tree
-get_identifier_attr (void)
-{
-  return get_identifier ("block pointer");
-}
-
-/* Return a block pointer type to the function type FNTYPE.  It is a
-   variant of the pointer type with an attribute that affects the type
-   identity, so that it is not compatible with a pointer to function.  */
+/* Return a block pointer type to the function type FNTYPE.  */
 
 tree
 c_build_block_pointer_type (tree fntype)
 {
-  tree t = build_type_attribute_variant (build_pointer_type (fntype),
-					 tree_cons (get_identifier_attr (),
-						    NULL_TREE, NULL_TREE));
-  /* Types are compared by their canonical type, and the canonical type
-     of an attribute variant would be that of the plain pointer.  */
-  if (!TYPE_STRUCTURAL_EQUALITY_P (t))
-    TYPE_CANONICAL (t) = t;
-  return t;
+  return build_block_pointer_variant (fntype);
 }
 
 bool

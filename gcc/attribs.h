@@ -66,6 +66,7 @@ extern void handle_ignored_attributes_option (vec<char *> *);
    are not made.  */
 
 extern tree build_type_attribute_variant (tree, tree);
+extern tree build_block_pointer_variant (tree);
 extern tree build_decl_attribute_variant (tree, tree);
 extern tree build_type_attribute_qual_variant (tree, tree, int);
 

@@ -2560,7 +2560,10 @@ write_type (tree type)
       /* The "Advanced SIMD type" attribute of an arm_neon.h vector type
 	 gives its name on Darwin, so it must stay, as must the identity of
 	 the unqualified type for the substitutions.  */
+      /* The "block pointer" attribute must stay, as the type is otherwise
+	 the pointer to function.  */
       if (TYPE_ATTRIBUTES (t) && !OVERLOAD_TYPE_P (t)
+	  && !c_block_pointer_type_p (t)
 #ifdef TARGET_MACHO
 	  && !(TARGET_MACHO
 	       && VECTOR_TYPE_P (t)

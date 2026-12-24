@@ -1569,7 +1569,11 @@ structural_comptypes (tree t1, tree t2, int strict)
       gcc_fallthrough ();
 
     case POINTER_TYPE:
+      /* A block pointer is not a pointer to function, although the
+	 attribute that tells them apart does not make
+	 comp_type_attributes return zero.  */
       if (TYPE_MODE (t1) != TYPE_MODE (t2)
+	  || c_block_pointer_type_p (t1) != c_block_pointer_type_p (t2)
 	  || !same_type_p (TREE_TYPE (t1), TREE_TYPE (t2)))
 	return false;
       break;
