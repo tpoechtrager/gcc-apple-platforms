@@ -4641,6 +4641,14 @@ ix86_darwin_returns_in_regs_p (const_tree type)
 static bool
 ix86_return_in_memory (const_tree type, const_tree fntype ATTRIBUTE_UNUSED)
 {
+#if TARGET_MACHO
+  /* Clang returns a vector of more than 16 bytes in memory, also with AVX
+     registers that could hold it.  Return before type_natural_mode warns
+     that the ABI depends on them.  */
+  if (!TARGET_64BIT && VECTOR_TYPE_P (type) && int_size_in_bytes (type) > 16)
+    return true;
+#endif
+
   const machine_mode mode = type_natural_mode (type, NULL, true);
   HOST_WIDE_INT size;
 
