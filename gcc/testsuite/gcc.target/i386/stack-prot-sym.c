@@ -3,6 +3,7 @@
 /* { dg-options "-O2 -fstack-protector-all -mstack-protector-guard=tls -mstack-protector-guard-reg=gs -mstack-protector-guard-symbol=my_guard" } */
 /* We don't expect GOT relocations; should we?  */
 /* { dg-additional-options "-fno-PIE" { target ia32 } } */
+/* { dg-skip-if "ELF TLS sequences" { *-*-darwin* } } */
 
 void f(void) { }
 

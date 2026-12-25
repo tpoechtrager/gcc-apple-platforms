@@ -1053,9 +1053,12 @@ ix86_function_ok_for_sibcall (tree decl, tree exp)
     return false;
 
   /* Sibling call isn't OK if there are no caller-saved registers
-     since all registers must be preserved before return.  */
+     since all registers must be preserved before return.  The same is true
+     for the registers that the wrappers of thread_local variables on
+     Darwin keep.  */
   if (cfun->machine->call_saved_registers
-      == TYPE_NO_CALLER_SAVED_REGISTERS)
+      == TYPE_NO_CALLER_SAVED_REGISTERS
+      || cfun->machine->call_saved_registers == TYPE_DARWIN_CXX_TLS)
     return false;
 
   /* If we are generating position-independent code, we cannot sibcall
@@ -12930,6 +12933,13 @@ legitimate_pic_address_disp_p (rtx disp)
       disp = XVECEXP (disp, 0, 0);
       return (SYMBOL_REF_P (disp)
 	      && SYMBOL_REF_TLS_MODEL (disp) == TLS_MODEL_INITIAL_EXEC);
+    case UNSPEC_TLVP:
+      /* The pointer to the descriptor of a thread-local variable of
+	 Darwin.  */
+      if (saw_plus)
+	return false;
+      disp = XVECEXP (disp, 0, 0);
+      return SYMBOL_REF_P (disp) && SYMBOL_REF_TLS_MODEL (disp) != 0;
     case UNSPEC_NTPOFF:
       disp = XVECEXP (disp, 0, 0);
       return (SYMBOL_REF_P (disp)
@@ -13221,6 +13231,7 @@ ix86_legitimate_address_p (machine_mode, rtx addr, bool strict,
 	  case UNSPEC_NTPOFF:
 	  case UNSPEC_DTPOFF:
 	  case UNSPEC_SECREL32:
+	  case UNSPEC_TLVP:
 	    break;
 
 	  default:
@@ -13262,7 +13273,10 @@ ix86_legitimate_address_p (machine_mode, rtx addr, bool strict,
 	    return false;
 #if TARGET_MACHO
 	  else if (MACHO_DYNAMIC_NO_PIC_P
-		   && !ix86_legitimate_constant_p (Pmode, disp))
+		   && !ix86_legitimate_constant_p (Pmode, disp)
+		   && !(GET_CODE (disp) == CONST
+			&& GET_CODE (XEXP (disp, 0)) == UNSPEC
+			&& XINT (XEXP (disp, 0), 1) == UNSPEC_TLVP))
 	    /* displacement must be referenced via non_lazy_pointer */
 	    return false;
 #endif
@@ -13686,6 +13700,36 @@ legitimize_tls_address (rtx x, enum tls_model model, bool for_mov)
   rtx pic = NULL_RTX, tp = NULL_RTX;
   machine_mode tp_mode = Pmode;
   int type;
+
+#if TARGET_MACHO
+  if (TARGET_MACHO)
+    {
+      /* The thread-local variables of Darwin: the pointer to the descriptor
+	 of the variable, which the linker makes, is in the argument register
+	 of a call through the first word of the descriptor.  The call
+	 returns the address of the variable.  */
+      rtx arg = gen_rtx_REG (Pmode, TARGET_64BIT ? DI_REG : AX_REG);
+      rtx ret = gen_rtx_REG (Pmode, AX_REG);
+
+      off = gen_rtx_UNSPEC (Pmode, gen_rtvec (1, x), UNSPEC_TLVP);
+      off = gen_rtx_CONST (Pmode, off);
+      /* Without PIC, as with -mdynamic-no-pic, the pointer is addressed
+	 directly and needs no base register.  */
+      if (!TARGET_64BIT && flag_pic)
+	off = gen_rtx_PLUS (Pmode, pic_offset_table_rtx, off);
+      off = gen_const_mem (Pmode, off);
+      set_mem_alias_set (off, GOT_ALIAS_SET);
+      emit_move_insn (arg, off);
+
+      rtx fn = gen_rtx_MEM (QImode, gen_const_mem (Pmode, arg));
+      rtx_insn *call = ix86_expand_call (ret, fn, const0_rtx, constm1_rtx,
+					 NULL_RTX, false);
+      use_reg (&CALL_INSN_FUNCTION_USAGE (call), arg);
+      dest = gen_reg_rtx (Pmode);
+      emit_move_insn (dest, ret);
+      return dest;
+    }
+#endif
 
   /* Windows implements a single form of TLS.  */
   if (TARGET_WIN32_TLS)
@@ -14413,6 +14457,18 @@ output_pic_addr_const (FILE *file, rtx x, int code)
 	  fputs ("@secrel32", file);
 	  break;
 #if TARGET_MACHO
+	case UNSPEC_TLVP:
+	  /* The pointer to the descriptor, from the pc, from the PIC base
+	     or, without PIC, its address.  */
+	  fputs ("@TLVP", file);
+	  if (TARGET_64BIT)
+	    fputs (ASSEMBLER_DIALECT == ASM_ATT ? "(%rip)" : "[rip]", file);
+	  else if (flag_pic)
+	    {
+	      putc ('-', file);
+	      machopic_output_function_base_name (file);
+	    }
+	  break;
 	case UNSPEC_MACHOPIC_OFFSET:
 	  putc ('-', file);
 	  machopic_output_function_base_name (file);
@@ -16224,6 +16280,17 @@ i386_asm_output_addr_const_extra (FILE *file, rtx x)
       fputs ("@secrel32", file);
       break;
 #if TARGET_MACHO
+    case UNSPEC_TLVP:
+      output_addr_const (file, op);
+      fputs ("@TLVP", file);
+      if (TARGET_64BIT)
+	fputs (ASSEMBLER_DIALECT == ASM_ATT ? "(%rip)" : "[rip]", file);
+      else if (flag_pic)
+	{
+	  putc ('-', file);
+	  machopic_output_function_base_name (file);
+	}
+      break;
     case UNSPEC_MACHOPIC_OFFSET:
       output_addr_const (file, op);
       putc ('-', file);
@@ -23293,6 +23360,26 @@ ix86_alternate_abi (void)
   return ix86_standard_abi (ABI_ALTERNATE);
 }
 
+/* Return the descriptor of the ABI of the wrapper and init functions of C++
+   thread_local variables on Darwin.  They keep all general registers except
+   rax and rdi.  */
+
+static const predefined_function_abi &
+ix86_darwin_cxx_tls_abi (void)
+{
+  auto &abi = function_abis[ABI_DARWIN_CXX_TLS];
+  if (!abi.initialized_p ())
+    {
+      HARD_REG_SET full_reg_clobbers
+	= default_function_abi.full_reg_clobbers ();
+      for (int i = 0; i < FIRST_PSEUDO_REGISTER; i++)
+	if (GENERAL_REGNO_P (i) && i != AX_REG && i != DI_REG)
+	  CLEAR_HARD_REG_BIT (full_reg_clobbers, i);
+      ix86_initialize_abi (ABI_DARWIN_CXX_TLS, full_reg_clobbers);
+    }
+  return abi;
+}
+
 /* Return the function ABI ID based on FNTYPE.  */
 
 static int
@@ -23302,6 +23389,9 @@ ix86_function_abi_id (const_tree fntype)
   if (call_saved_registers == TYPE_PRESERVE_NONE
       || call_saved_registers == TYPE_NO_CALLEE_SAVED_REGISTERS)
     return ABI_NO_CALLEE_SAVED;
+
+  if (call_saved_registers == TYPE_DARWIN_CXX_TLS)
+    return ABI_DARWIN_CXX_TLS;
 
   if (call_saved_registers == TYPE_NO_CALLER_SAVED_REGISTERS)
     {
@@ -23387,6 +23477,9 @@ ix86_fntype_abi (const_tree fntype)
     case ABI_NO_CALLEE_SAVED:
       return ix86_no_callee_saved_abi ();
 
+    case ABI_DARWIN_CXX_TLS:
+      return ix86_darwin_cxx_tls_abi ();
+
     case ABI_NO_CALLER_SAVED_RETURN_VOID:
     case ABI_NO_CALLER_SAVED_RETURN_AX:
     case ABI_NO_CALLER_SAVED_RETURN_AX_DX:
@@ -23452,6 +23545,7 @@ ix86_hard_regno_call_part_clobbered (unsigned int abi_id, unsigned int regno,
     case ABI_DEFAULT:
     case ABI_ALTERNATE:
     case ABI_NO_CALLEE_SAVED:
+    case ABI_DARWIN_CXX_TLS:
       break;
 
     case ABI_NO_CALLER_SAVED_RETURN_VOID:

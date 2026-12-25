@@ -2,6 +2,7 @@
 // { dg-do compile { target { ! ia32 } } }
 // { dg-require-effective-target fpic }
 // { dg-require-effective-target tls_native }
+// { dg-skip-if "ELF TLS sequences" { *-*-darwin* } }
 // { dg-options "-O2 -fPIC -mtls-dialect=gnu -ffixed-rdx -fno-reorder-blocks-and-partition" }
 
 __thread int t1 = 10;

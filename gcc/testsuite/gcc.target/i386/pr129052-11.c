@@ -3,6 +3,7 @@
 /* { dg-require-effective-target fpic } */
 /* { dg-require-effective-target tls_native } */
 /* { dg-options "-O2 -fPIC -mtls-dialect=gnu -fexceptions -fno-reorder-blocks-and-partition" } */
+/* { dg-skip-if "ELF TLS sequences" { *-*-darwin* } } */
 
 __thread int t;
 extern void may_throw (void);

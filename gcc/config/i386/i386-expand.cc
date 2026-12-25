@@ -11835,6 +11835,21 @@ ix86_expand_call (rtx retval, rtx fnaddr, rtx callarg1,
       vec[vec_len++] = pop;
     }
 
+  /* The wrapper of a C++ thread_local variable on Darwin keeps the general
+     registers except rax and rdi, but do not rely on it.  The code of dyld
+     that binds a lazy symbol at the first call changes r10 and r11, and the
+     wrapper may be of a compiler without that convention.  */
+  if (fndecl
+      && (ix86_fntype_call_saved_registers (TREE_TYPE (fndecl))
+	  == TYPE_DARWIN_CXX_TLS))
+    {
+      const predefined_function_abi &abi = fntype_abi (TREE_TYPE (fndecl));
+      for (int i = 0; i < FIRST_PSEUDO_REGISTER; i++)
+	if (default_function_abi.clobbers_full_reg_p (i)
+	    && !abi.clobbers_full_reg_p (i))
+	  clobber_reg (&use, gen_rtx_REG (word_mode, i));
+    }
+
   /* Set here, but it may get cleared later.  */
   if (TARGET_64BIT_MS_ABI
       && (!callarg2 || INTVAL (callarg2) != -2)

@@ -3367,6 +3367,14 @@ ix86_fntype_call_saved_registers (const_tree fntype, location_t *loc)
   else if (lookup_attribute ("no_caller_saved_registers",
 			     TYPE_ATTRIBUTES (fntype)))
     call_saved_registers = TYPE_NO_CALLER_SAVED_REGISTERS;
+#if TARGET_MACHO
+  /* The wrapper and init functions of C++ thread_local variables on Darwin.
+     Clang's code for x86_64 relies on them to keep the general registers
+     except rax and rdi.  Clang has no special convention for i386.  */
+  else if (TARGET_64BIT
+	   && lookup_attribute (DARWIN_CXX_TLS_ATTR, TYPE_ATTRIBUTES (fntype)))
+    call_saved_registers = TYPE_DARWIN_CXX_TLS;
+#endif
 
   if (lookup_attribute ("interrupt", TYPE_ATTRIBUTES (fntype)))
     {

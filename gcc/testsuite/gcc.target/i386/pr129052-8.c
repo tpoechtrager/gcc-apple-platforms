@@ -3,6 +3,7 @@
 /* { dg-require-effective-target fpic } */
 /* { dg-require-effective-target tls_native } */
 /* { dg-options "-O2 -fPIC -mtls-dialect=gnu -march=x86-64-v3 -fexceptions -fnon-call-exceptions" } */
+/* { dg-skip-if "ELF TLS sequences" { *-*-darwin* } } */
 
 extern __thread int a;
 double d;

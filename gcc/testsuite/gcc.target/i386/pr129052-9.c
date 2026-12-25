@@ -3,6 +3,7 @@
 /* { dg-require-effective-target fpic } */
 /* { dg-require-effective-target tls_native } */
 /* { dg-options "-O2 -fPIC -mtls-dialect=gnu -mavx -fcall-saved-xmm8" } */
+/* { dg-skip-if "ELF TLS sequences" { *-*-darwin* } } */
 
 typedef float v8sf __attribute__ ((vector_size (32)));
 

@@ -3,6 +3,7 @@
 /* { dg-require-effective-target fpic } */
 /* { dg-require-effective-target tls_native } */
 /* { dg-options "-O2 -fPIC -mtls-dialect=gnu -ffixed-r10 -fdump-rtl-x86_cse" } */
+/* { dg-skip-if "ELF TLS sequences" { *-*-darwin* } } */
 
 struct big { long x[8]; };
 __thread long t;

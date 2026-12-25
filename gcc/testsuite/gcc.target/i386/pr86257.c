@@ -2,6 +2,7 @@
 /* { dg-require-effective-target fpic } */
 /* { dg-require-effective-target tls_native } */
 /* { dg-options "-g -fPIC -mtls-dialect=gnu" } */
+/* { dg-skip-if "ELF TLS sequences" { *-*-darwin* } } */
 
 __thread int i;
 

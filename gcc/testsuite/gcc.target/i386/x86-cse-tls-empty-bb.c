@@ -2,6 +2,7 @@
 /* { dg-require-effective-target fpic } */
 /* { dg-require-effective-target tls_native } */
 /* { dg-options "-O1 -fPIC -mtls-dialect=gnu" } */
+/* { dg-skip-if "ELF TLS sequences" { *-*-darwin* } } */
 
 /* Deleting OG leaves only NOTE_INSN_DELETED_LABEL in the entry block.  */
 

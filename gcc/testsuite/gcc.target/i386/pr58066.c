@@ -2,6 +2,7 @@
 /* { dg-require-effective-target tls_native } */
 /* { dg-require-effective-target fpic } */
 /* { dg-options "-fPIC -fomit-frame-pointer -O2 -fdump-rtl-final" } */
+/* { dg-skip-if "ELF TLS sequences" { *-*-darwin* } } */
 
 /* Check whether the stack frame starting addresses of tls expanded calls
    in foo and goo are 16bytes aligned.  */
