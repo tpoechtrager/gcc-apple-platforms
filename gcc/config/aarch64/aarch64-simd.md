@@ -4209,7 +4209,8 @@
       rtx reduc = gen_lowpart (V4SImode, tmp);
       rtx res = gen_reg_rtx (V4SImode);
       emit_insn (gen_aarch64_umaxpv4si (res, reduc, reduc));
-      emit_move_insn (tmp, gen_lowpart (<MODE>mode, res));
+      /* TMP can be operands[1], which must not be written.  */
+      tmp = gen_lowpart (<MODE>mode, res);
     }
 
   rtx val = gen_reg_rtx (DImode);
