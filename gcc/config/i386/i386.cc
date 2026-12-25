@@ -2435,6 +2435,17 @@ classify_argument (machine_mode mode, const_tree type,
 	  /* Arrays are handled as small records.  */
 	  {
 	    int num;
+#if TARGET_MACHO
+	    /* Clang gives an array of zero elements no class.  It only passes
+	       the object in memory if the array is not aligned for its
+	       elements.  */
+	    if (TYPE_SIZE (type) && integer_zerop (TYPE_SIZE (type)))
+	      {
+		if (bit_offset % TYPE_ALIGN (TREE_TYPE (type)))
+		  return 0;
+		break;
+	      }
+#endif
 	    num = classify_argument (TYPE_MODE (TREE_TYPE (type)),
 				     TREE_TYPE (type), subclasses, bit_offset,
 				     zero_width_bitfields);
