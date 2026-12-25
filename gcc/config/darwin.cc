@@ -52,6 +52,8 @@ along with GCC; see the file COPYING3.  If not see
 #include "opts.h"
 #include "asan.h"
 #include "c-family/c-objc.h"    /* for objc_method_decl().  */
+#include "context.h"
+#include "tree-pass.h"
 
 /* Fix and Continue.
 
@@ -2493,10 +2495,10 @@ const char *availability_os[NUM_AV_OSES]
       "maccatalyst", "macCatalyst", "xros", "visionos", "android", "zos",
       "anyAppleOS", "anyappleos" };
 
-#define NUM_AV_CLAUSES 6
+#define NUM_AV_CLAUSES 7
 const char *availability_clause[NUM_AV_CLAUSES]
   = { "unavailable", "introduced", "deprecated", "obsoleted", "message",
-      "replacement" };
+      "replacement", "strict" };
 
 /* Return true if an availability attribute for the OS NAME applies to the
    platform that we compile for, which is not macOS.  "ios" applies to the iOS
@@ -2576,6 +2578,91 @@ darwin_filter_any_apple_os (tree *attributes)
     }
   *attributes = kept;
 }
+
+/* The attribute of a declaration that availability made a weak import.  Its
+   name cannot be written in a program.  */
+#define DARWIN_AVAILABILITY_WEAK "darwin availability weak"
+
+/* Whether the attributes that are being applied include "weak".  */
+static bool darwin_applying_weak_attribute;
+
+/* Make the function or variable DECL, which the deployment target is older
+   than, a weak import, as Clang does.  A definition of it is not to become
+   weak; darwin_availability_weak_pass sees to that.  */
+
+static void
+darwin_availability_weak_import (tree decl)
+{
+  if (!VAR_OR_FUNCTION_DECL_P (decl)
+      || !TREE_PUBLIC (decl)
+      /* Somebody else decides about these.  */
+      || DECL_WEAK (decl)
+      || darwin_applying_weak_attribute
+      /* Clang has no weak import of an inline function.  */
+      || (TREE_CODE (decl) == FUNCTION_DECL && DECL_DECLARED_INLINE_P (decl)))
+    return;
+
+  declare_weak (decl);
+  DECL_ATTRIBUTES (decl)
+    = tree_cons (get_identifier ("weak_import"), NULL_TREE,
+		 tree_cons (get_identifier (DARWIN_AVAILABILITY_WEAK),
+			    NULL_TREE, DECL_ATTRIBUTES (decl)));
+}
+
+/* Undo darwin_availability_weak_import for what this translation unit
+   defines.  A definition in a COMDAT group is weak anyway, so it must not
+   look like an import.  The others keep "weak_import", which stops
+   ASM_WEAKEN_DECL from emitting a weak definition.  */
+
+static unsigned int
+darwin_availability_weak_execute (void)
+{
+  symtab_node *node;
+  FOR_EACH_SYMBOL (node)
+    {
+      tree decl = node->decl;
+      if (!node->definition
+	  || !lookup_attribute (DARWIN_AVAILABILITY_WEAK,
+				DECL_ATTRIBUTES (decl)))
+	continue;
+      if (DECL_COMDAT (decl) || DECL_ONE_ONLY (decl))
+	DECL_ATTRIBUTES (decl)
+	  = remove_attribute ("weak_import", DECL_ATTRIBUTES (decl));
+      else
+	DECL_WEAK (decl) = 0;
+    }
+  return 0;
+}
+
+namespace {
+
+const pass_data pass_data_darwin_availability_weak =
+{
+  SIMPLE_IPA_PASS, /* type */
+  "darwin_availability", /* name */
+  OPTGROUP_NONE, /* optinfo_flags */
+  TV_IPA_OPT, /* tv_id */
+  0, /* properties_required */
+  0, /* properties_provided */
+  0, /* properties_destroyed */
+  0, /* todo_flags_start */
+  0, /* todo_flags_finish */
+};
+
+class pass_darwin_availability_weak : public simple_ipa_opt_pass
+{
+public:
+  pass_darwin_availability_weak (gcc::context *ctxt)
+    : simple_ipa_opt_pass (pass_data_darwin_availability_weak, ctxt)
+  {}
+
+  unsigned int execute (function *) final override
+  {
+    return darwin_availability_weak_execute ();
+  }
+}; // class pass_darwin_availability_weak
+
+} // anon namespace
 
 /* Validate and act upon the arguments to an 'availability' attribute.  */
 
@@ -2687,6 +2774,7 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
   tree msg = NULL_TREE;
   tree replacement = NULL_TREE;
   bool unavailable = false;
+  bool strict = false;
   unsigned introduced = 1000;
   unsigned deprecated = current_os_version + 1;
   unsigned obsoleted = current_os_version + 1;
@@ -2711,6 +2799,9 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
 	  break;
 	case 0:
 	  unavailable = true;
+	  break;
+	case 6:
+	  strict = true;
 	  break;
 	case 1:
 	case 2:
@@ -2759,7 +2850,8 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
   else if (msg)
     maybe_text = tree_cons (NULL_TREE, msg, NULL_TREE);
 
-  if (unavailable || current_os_version >= obsoleted)
+  if (unavailable || current_os_version >= obsoleted
+      || (strict && current_os_version < introduced))
     {
       TREE_UNAVAILABLE (*node) = true;
       /* We do not handle the availability attribute at diagnostics-time, so
@@ -2804,7 +2896,11 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
 	}
     }
   else if (current_os_version < introduced)
-    *no_add_attrs = false;
+    {
+      *no_add_attrs = false;
+      if (DECL_P (*node))
+	darwin_availability_weak_import (*node);
+    }
   return NULL_TREE;
 }
 
@@ -4214,6 +4310,8 @@ darwin_insert_attributes (tree node, tree *attributes)
   static bool warned;
 
   darwin_filter_any_apple_os (attributes);
+  darwin_applying_weak_attribute
+    = lookup_attribute ("weak", *attributes) != NULL_TREE;
 
   if (!VAR_P (node) || !DECL_THREAD_LOCAL_P (node))
     return;
@@ -4293,6 +4391,17 @@ darwin_override_options (void)
     }
 
   darwin_choose_tls_mode ();
+
+  static bool registered;
+  if (!registered)
+    {
+      opt_pass *pass = new pass_darwin_availability_weak (g);
+      /* Before the first pass that looks at DECL_WEAK of definitions.  */
+      struct register_pass_info info
+	= { pass, "visibility", 1, PASS_POS_INSERT_BEFORE };
+      register_pass (&info);
+      registered = true;
+    }
 
   /* Some codegen needs to account for the capabilities of the target
      linker.  */
