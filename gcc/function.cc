@@ -2156,7 +2156,10 @@ aggregate_value_p (const_tree exp, const_tree fntype)
 	{
 	  tree fndecl = get_callee_fndecl (fntype);
 	  if (fndecl)
-	    fntype = TREE_TYPE (fndecl);
+	    {
+	      tree ret = call_return_decl_or_type (fntype, fndecl);
+	      fntype = ret == fndecl ? TREE_TYPE (fndecl) : ret;
+	    }
 	  else if (CALL_EXPR_FN (fntype))
 	    fntype = TREE_TYPE (TREE_TYPE (CALL_EXPR_FN (fntype)));
 	  else

@@ -2693,6 +2693,26 @@ update_stack_alignment_for_call (struct locate_and_pad_arg_data *locate)
     crtl->preferred_stack_boundary = locate->boundary;
 }
 
+/* Return the declaration or type that decides how the call EXP of the
+   declared function FNDECL returns its value.  This is FNDECL, except for
+   a call of a variadic function through a type that is not variadic, as the
+   Objective-C front ends emit for message sends through objc_msgSend.  The
+   arguments of such a call follow the type of the call, and so must the
+   return value, as targets such as 32-bit ARM with the VFP ABI return
+   values differently from a variadic function.  */
+
+tree
+call_return_decl_or_type (const_tree exp, tree fndecl)
+{
+  if (fndecl && stdarg_p (TREE_TYPE (fndecl)) && CALL_EXPR_FN (exp))
+    {
+      tree type = TREE_TYPE (TREE_TYPE (CALL_EXPR_FN (exp)));
+      if (!stdarg_p (type))
+	return type;
+    }
+  return fndecl;
+}
+
 /* Generate all the code for a CALL_EXPR exp
    and return an rtx for its value.
    Store the value in TARGET (specified as an rtx) if convenient.
@@ -2847,6 +2867,14 @@ expand_call (tree exp, rtx target, int ignore)
 	flags |= ECF_BY_DESCRIPTOR;
     }
   rettype = TREE_TYPE (exp);
+
+  /* RET_DECL and FNTYPE decide where the value comes back.  */
+  tree ret_decl = fndecl;
+  if (call_return_decl_or_type (exp, fndecl) != fndecl)
+    {
+      fntype = call_return_decl_or_type (exp, fndecl);
+      ret_decl = NULL_TREE;
+    }
 
   struct_value = targetm.calls.struct_value_rtx (fntype, 0);
 
@@ -3678,9 +3706,11 @@ expand_call (tree exp, rtx target, int ignore)
 	{
 	  if (pcc_struct_value)
 	    valreg = hard_function_value (build_pointer_type (rettype),
-					  fndecl, NULL, (pass == 0));
+					  ret_decl,
+					  ret_decl ? NULL_TREE : fntype,
+					  (pass == 0));
 	  else
-	    valreg = hard_function_value (rettype, fndecl, fntype,
+	    valreg = hard_function_value (rettype, ret_decl, fntype,
 					  (pass == 0));
 
 	  /* If VALREG is a PARALLEL whose first member has a zero

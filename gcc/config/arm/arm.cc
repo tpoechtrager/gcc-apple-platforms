@@ -7966,6 +7966,8 @@ arm_function_ok_for_sibcall (tree decl, tree exp)
       /* If it is an indirect function pointer, get the function type.  */
       if (!decl)
 	decl_or_type = TREE_TYPE (TREE_TYPE (CALL_EXPR_FN (exp)));
+      else if (TREE_CODE (exp) == CALL_EXPR)
+	decl_or_type = call_return_decl_or_type (exp, decl);
 
       a = arm_function_value (TREE_TYPE (exp), decl_or_type, false);
       b = arm_function_value (TREE_TYPE (DECL_RESULT (cfun->decl)),
