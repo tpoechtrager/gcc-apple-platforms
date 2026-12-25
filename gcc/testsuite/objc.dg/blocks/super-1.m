@@ -28,6 +28,14 @@ extern void abort (void);
 {
   return class_createInstance (self, 0);
 }
+/* A block that captures self retains it.  */
+- (id) retain
+{
+  return self;
+}
+- (oneway void) release
+{
+}
 - (int) foo
 {
   return 1;
