@@ -6289,10 +6289,13 @@ arm_apply_result_size (void)
 /* Return true if TYPE is a structure or union that Clang calls empty
    (isEmptyRecord in clang/lib/CodeGen/ABIInfoImpl.cpp) when it returns
    a value of it: all its fields are unnamed bit-fields or empty records.
-   Arrays are not allowed.  Clang does not return such a value at all.  */
+   Arrays are not allowed.  In C++, a member of class type makes the class
+   not empty unless it is [[no_unique_address]]; a base class does not.
+   IN_BASE is true inside a base class, where Clang also ignores
+   zero-length arrays.  Clang does not return an empty value at all.  */
 
 static bool
-arm_empty_record_p (const_tree type)
+arm_empty_record_p (const_tree type, bool in_base)
 {
   if (TREE_CODE (type) != RECORD_TYPE && TREE_CODE (type) != UNION_TYPE)
     return false;
@@ -6303,8 +6306,26 @@ arm_empty_record_p (const_tree type)
 	continue;
       if (DECL_BIT_FIELD_TYPE (field) && !DECL_NAME (field))
 	continue;
-      if (DECL_BIT_FIELD_TYPE (field)
-	  || !arm_empty_record_p (TREE_TYPE (field)))
+      if (DECL_BIT_FIELD_TYPE (field))
+	return false;
+
+      tree ftype = TREE_TYPE (field);
+      bool base = false;
+#if TARGET_MACHO
+      if (darwin_cxx_p ())
+	{
+	  if (in_base && TREE_CODE (ftype) == ARRAY_TYPE
+	      && TYPE_DOMAIN (ftype) && int_size_in_bytes (ftype) == 0)
+	    continue;
+	  /* Base classes are artificial fields.  */
+	  base = DECL_ARTIFICIAL (field);
+	  if (!base
+	      && !lookup_attribute ("no_unique_address",
+				    DECL_ATTRIBUTES (field)))
+	    return false;
+	}
+#endif
+      if (!arm_empty_record_p (ftype, in_base || base))
 	return false;
     }
   return true;
@@ -6463,6 +6484,13 @@ arm_return_in_memory (const_tree type, const_tree fntype)
   /* For the arm-wince targets we choose to be compatible with Microsoft's
      ARM and Thumb compilers, which always return aggregates in memory.  */
 #ifndef ARM_WINCE
+  /* Clang does not return an empty record, which can be larger than a word
+     because of unnamed bit-fields.  r0 to r3 are free to hold it here.  */
+  if (ARM_APCS_INTEGER_LIKE_AS_CLANG
+      && IN_RANGE (size, 0, 4 * UNITS_PER_WORD)
+      && arm_empty_record_p (type, false))
+    return false;
+
   /* All structures/unions bigger than one word are returned in memory.
      Also catch the case where int_size_in_bytes returns -1.  In this case
      the aggregate is either huge or of variable size, and in either case
@@ -6473,7 +6501,7 @@ arm_return_in_memory (const_tree type, const_tree fntype)
   /* Clang decides it differently, see arm_integer_like_type_p.  */
   if (ARM_APCS_INTEGER_LIKE_AS_CLANG
       && (TREE_CODE (type) == RECORD_TYPE || TREE_CODE (type) == UNION_TYPE))
-    return !arm_empty_record_p (type) && !arm_integer_like_type_p (type);
+    return !arm_integer_like_type_p (type);
 
   if (TREE_CODE (type) == RECORD_TYPE)
     {
