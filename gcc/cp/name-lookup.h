@@ -466,6 +466,7 @@ enum class TAG_how
 extern tree lookup_elaborated_type (tree, TAG_how);
 extern tree get_namespace_binding (tree ns, tree id);
 extern void set_global_binding (tree decl);
+extern tree get_global_internal_function (tree name);
 inline tree get_global_binding (tree id)
 {
   return get_namespace_binding (NULL_TREE, id);

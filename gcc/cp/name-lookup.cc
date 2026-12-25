@@ -6624,12 +6624,58 @@ set_global_binding (tree decl)
 
   tree *slot = find_namespace_slot (global_namespace, DECL_NAME (decl), true);
 
+  /* Imported modules may have bindings of the name in other slots.  */
+  if (*slot && TREE_CODE (*slot) == BINDING_VECTOR)
+    {
+      binding_cluster *cluster = BINDING_VECTOR_CLUSTER_BASE (*slot);
+      slot = &static_cast<tree &> (cluster->slots[BINDING_SLOT_CURRENT]);
+    }
+
   if (*slot)
     /* The user's placed something in the implementor's namespace.  */
     diagnose_name_conflict (decl, MAYBE_STAT_DECL (*slot));
 
   /* Force the binding, so compiler internals continue to work.  */
   *slot = decl;
+}
+
+/* Return the function NAME of the global namespace which the compiler makes
+   itself, such as a TLS wrapper.  Unlike get_global_binding, this also finds
+   the declaration of an imported module.  */
+
+tree
+get_global_internal_function (tree name)
+{
+  if (tree fn = get_global_binding (name))
+    return fn;
+
+  auto_cond_timevar tv (TV_NAME_LOOKUP);
+
+  tree *slot = find_namespace_slot (global_namespace, name);
+  if (!slot || !*slot || TREE_CODE (*slot) != BINDING_VECTOR)
+    return NULL_TREE;
+
+  tree vec = *slot;
+  binding_cluster *cluster = BINDING_VECTOR_CLUSTER_BASE (vec);
+  for (unsigned ix = BINDING_VECTOR_NUM_CLUSTERS (vec); ix--; cluster++)
+    for (unsigned jx = 0; jx != BINDING_VECTOR_SLOTS_PER_CLUSTER; jx++)
+      {
+	/* Only the slots of imports can be lazy.  */
+	if (cluster->slots[jx].is_lazy ())
+	  lazy_load_binding (cluster->indices[jx].base, global_namespace,
+			     name, &cluster->slots[jx]);
+	if (tree bind = cluster->slots[jx])
+	  {
+	    tree value = MAYBE_STAT_DECL (bind);
+	    if (value)
+	      for (ovl_iterator iter (value); iter; ++iter)
+		if (TREE_CODE (*iter) == FUNCTION_DECL
+		    && DECL_ARTIFICIAL (*iter))
+		  return *iter;
+	  }
+      }
+
+  return NULL_TREE;
 }
 
 /* Set the context of a declaration to scope. Complain if we are not

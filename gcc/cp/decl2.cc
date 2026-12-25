@@ -4430,6 +4430,9 @@ get_tls_init_fn (tree var)
   return fn;
 }
 
+/* The TLS wrappers of imported modules that are noted already.  */
+static GTY(()) hash_set<tree> *imported_tls_wrappers;
+
 /* Get a FUNCTION_DECL for the init wrapper function for the thread_local
    variable VAR.  The wrapper function calls the init function (if any) for
    VAR and then returns a reference to VAR.  The wrapper function is used
@@ -4440,6 +4443,18 @@ get_tls_wrapper_fn_1 (tree var)
 {
   tree sname = mangle_tls_wrapper_fn (var);
   tree fn = get_global_binding (sname);
+  if (!fn && (fn = get_global_internal_function (sname)))
+    {
+      /* An imported module declares the wrapper.  It is this translation
+	 unit that may have to define it.  */
+      if (!imported_tls_wrappers)
+	imported_tls_wrappers = hash_set<tree>::create_ggc (8);
+      if (!imported_tls_wrappers->add (fn))
+	{
+	  note_vague_linkage_fn (fn);
+	  mark_used (fn);
+	}
+    }
   if (!fn)
     {
       /* A named rvalue reference is an lvalue, so the wrapper should
