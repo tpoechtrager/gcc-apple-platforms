@@ -22,6 +22,10 @@ along with GCC; see the file COPYING3.  If not see
 #undef TARGET_MACHO
 #define TARGET_MACHO 1
 
+/* Apply the precedence of availability attributes.  */
+#undef SUBTARGET_INSERT_ATTRIBUTES
+#define SUBTARGET_INSERT_ATTRIBUTES darwin_insert_attributes
+
 #undef DARWIN_X86
 #define DARWIN_X86 1
 

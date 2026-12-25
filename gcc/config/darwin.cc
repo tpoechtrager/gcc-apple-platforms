@@ -2360,8 +2360,10 @@ version_from_version_array (unsigned vers[3])
   if (vers[0] == 100000)
     return 999999;
 
-  /* Here, we follow the 'modern' / 'legacy' numbering scheme for versions.  */
-  if (vers[0] > 10 || vers[1] >= 10)
+  /* Here, we follow the 'modern' / 'legacy' numbering scheme for versions.
+     The legacy scheme is for macOS 10.9 and earlier only.  */
+  if (darwin_platform != DARWIN_PLATFORM_MACOS
+      || vers[0] > 10 || vers[1] >= 10)
     res = vers[0] * 10000 + vers[1] * 100 + vers[2];
   else
     {
@@ -2378,7 +2380,8 @@ version_from_version_array (unsigned vers[3])
   return res;
 }
 
-/* Extract a macOS version from an availability attribute argument.  */
+/* Extract a macOS version from an availability attribute argument.  Return 0
+   if the argument is not a version string.  */
 
 static unsigned long
 os_version_from_avail_value (tree value)
@@ -2390,8 +2393,6 @@ os_version_from_avail_value (tree value)
       if (parse_version (&vers[0], TREE_STRING_POINTER (value)))
 	res = version_from_version_array (&vers[0]);
     }
-  else
-    gcc_unreachable ();
   return res;
 }
 
@@ -2416,10 +2417,11 @@ darwin_handle_weak_import_attribute (tree *node, tree name,
   return NULL_TREE;
 }
 
-#define NUM_AV_OSES 13
+#define NUM_AV_OSES 15
 const char *availability_os[NUM_AV_OSES]
   = { "macos", "macosx", "ios", "tvos", "watchos", "driverkit", "swift",
-      "maccatalyst", "macCatalyst", "xros", "visionos", "android", "zos" };
+      "maccatalyst", "macCatalyst", "xros", "visionos", "android", "zos",
+      "anyAppleOS", "anyappleos" };
 
 #define NUM_AV_CLAUSES 6
 const char *availability_clause[NUM_AV_CLAUSES]
@@ -2449,6 +2451,62 @@ darwin_availability_for_platform (const char *name)
   return false;
 }
 
+/* "anyAppleOS" stands for every Apple platform, from version 26.0 on.  */
+
+static bool
+darwin_any_apple_os_p (const char *name)
+{
+  return strcmp (name, "anyAppleOS") == 0 || strcmp (name, "anyappleos") == 0;
+}
+
+/* Return the platform of the 'availability' attribute ATTR, or NULL if ATTR
+   is another attribute or malformed.  */
+
+static const char *
+darwin_availability_attribute_platform (const_tree attr)
+{
+  if (!is_attribute_p ("availability", get_attribute_name (attr))
+      || !TREE_VALUE (attr)
+      || !TREE_VALUE (TREE_VALUE (attr))
+      || TREE_CODE (TREE_VALUE (TREE_VALUE (attr))) != IDENTIFIER_NODE)
+    return NULL;
+  return IDENTIFIER_POINTER (TREE_VALUE (TREE_VALUE (attr)));
+}
+
+/* As in Clang, an availability attribute for the platform that we compile for
+   overrides the anyAppleOS attributes of the same declaration.  Remove the
+   latter from the list *ATTRIBUTES then, which may be shared with other
+   declarations.  */
+
+static void
+darwin_filter_any_apple_os (tree *attributes)
+{
+  bool any = false, specific = false;
+  for (tree attr = *attributes; attr; attr = TREE_CHAIN (attr))
+    if (const char *name = darwin_availability_attribute_platform (attr))
+      {
+	if (darwin_any_apple_os_p (name))
+	  any = true;
+	else if (darwin_platform == DARWIN_PLATFORM_MACOS
+		 ? (strcmp (name, "macos") == 0
+		    || strcmp (name, "macosx") == 0)
+		 : darwin_availability_for_platform (name))
+	  specific = true;
+      }
+  if (!any || !specific)
+    return;
+
+  tree kept = NULL_TREE;
+  for (tree attr = *attributes; attr; attr = TREE_CHAIN (attr))
+    {
+      const char *name = darwin_availability_attribute_platform (attr);
+      if (!name || !darwin_any_apple_os_p (name))
+	kept = chainon (kept, tree_cons (TREE_PURPOSE (attr),
+					 TREE_VALUE (attr), NULL_TREE));
+    }
+  *attributes = kept;
+}
+
 /* Validate and act upon the arguments to an 'availability' attribute.  */
 
 tree
@@ -2476,8 +2534,8 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
   else if (args == error_mark_node)
     return NULL_TREE;
 
-  /* The first argument must name a supported OS - although we could choose
-     to ignore any OS we don't recognise.  */
+  /* The first argument names the OS.  As Clang, ignore an OS that we do not
+     know with a warning; newer SDK headers may name new ones.  */
   gcc_checking_assert (TREE_CODE (args) == TREE_LIST);
   tree platform = TREE_VALUE (args);
   if (platform == error_mark_node)
@@ -2493,13 +2551,25 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
 	break;
       }
   if (!platform_ok)
-    {
-      error_at (input_location,
+    warning_at (input_location, OPT_Wattributes,
 		"platform %qE is not recognised for the %<availability%> "
 		"attribute", platform);
-      return NULL_TREE;
-    }
-  else if (plat_num > 1) /* We only compile for macos so far.  */
+
+  /* Only the attributes for the platform that we compile for have an effect.
+     "macos" and "macosx" are the same platform, "ios" is the iOS device and
+     the iOS Simulator.  */
+  bool any_apple_os = darwin_any_apple_os_p (IDENTIFIER_POINTER (platform));
+  bool for_target;
+  if (!platform_ok)
+    for_target = false;
+  else if (any_apple_os)
+    for_target = true;
+  else if (plat_num < 2)
+    for_target = darwin_platform == DARWIN_PLATFORM_MACOS;
+  else
+    for_target = darwin_availability_for_platform (availability_os[plat_num]);
+  /* The clauses of an unknown OS are still checked below.  */
+  if (!for_target && platform_ok)
     return NULL_TREE;
 
   /* We might be dealing with an object or type.  */
@@ -2577,12 +2647,22 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
 	case 3:
 	  if (!clause_value)
 	    error_at (input_location, "%<%E=%> requires a value", clause_name);
+	  else if (clause_num == 1
+		   && TREE_CODE (clause_value) == IDENTIFIER_NODE
+		   && strcmp (IDENTIFIER_POINTER (clause_value), "NA") == 0)
+	    /* NA is the SDK token for "not on this platform", as in
+	       CF_ENUM_AVAILABLE (10_7, NA).  Clang reads introduced=NA as
+	       unavailable.  */
+	    unavailable = true;
 	  else
 	    {
 	      unsigned version = os_version_from_avail_value (clause_value);
 	      if (version == 0)
 		error_at (input_location, "the value %qE provided to %qE is "
 			"not a valid OS version", clause_value, clause_name);
+	      else if (any_apple_os && version < 260000)
+		error_at (input_location, "invalid %<anyAppleOS%> version %qE "
+			  "in %<availability%> attribute", clause_value);
 	      else if (clause_num == 1)
 		introduced = version;
 	      else if (clause_num == 2)
@@ -2602,6 +2682,9 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
 	  break;
 	}
     }
+  if (!platform_ok)
+    return NULL_TREE;
+
   /* Now figure out what to do.  */
   tree maybe_text = NULL_TREE;
   if (replacement)
@@ -3827,6 +3910,15 @@ darwin_kextabi_p (void) {
   return flag_apple_kext;
 }
 
+/* Implement TARGET_INSERT_ATTRIBUTES.  Apply the precedence of availability
+   attributes.  */
+
+void
+darwin_insert_attributes (tree, tree *attributes)
+{
+  darwin_filter_any_apple_os (attributes);
+}
+
 void
 darwin_override_options (void)
 {
@@ -3867,6 +3959,17 @@ darwin_override_options (void)
 	darwin_platform_version_min = *desc.version_min;
 	break;
       }
+
+  /* The OS version in the availability attributes is the one of the
+     platform.  */
+  if (darwin_platform != DARWIN_PLATFORM_MACOS)
+    {
+      unsigned vers[3] = {0,0,0};
+      if (!parse_version (vers, darwin_platform_version_min))
+	error_at (UNKNOWN_LOCATION, "how did we get a bad OS version? (%s)",
+		  darwin_platform_version_min);
+      current_os_version = version_from_version_array (vers);
+    }
 
   /* Some codegen needs to account for the capabilities of the target
      linker.  */
