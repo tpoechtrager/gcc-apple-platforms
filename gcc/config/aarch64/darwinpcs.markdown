@@ -146,7 +146,7 @@ with 16-byte alignment passed in integer registers begin at an even-numbered
 xN, skipping a previous odd-numbered xN if necessary. The iOS ABI drops this
 requirement.
 
-`D.8` - `D.11`, `D.14`, `D.15`, `D.17b` and `D.18b`: rules that are not in [2]
+`D.8` - `D.11`, `D.14`, `D.15`, `D.17b` and `D.18b` - `D.20`: rules that are not in [2]
 but are what clang does (and so are part of the ABI); see PART 3, "Undocumented
 ABI differences".
 
@@ -489,7 +489,6 @@ are part of the informal ABI.
   is widened to 64 bits: two `char` or two `short` elements become two 32-bit
   lanes, four `char` elements become four 16-bit lanes; the bits outside the
   elements are unspecified.
-  **TODO: GCC does not yet implement the widened (multi-element integer) case.**
 
 * `D.9` Unnamed bit-fields do not contribute to the alignment of the containing
   structure, whether zero-width or not; named bit-fields do.  A zero-width
@@ -547,6 +546,13 @@ are part of the informal ABI.
   * `D.15c` Homogeneous aggregates, also unions, are packed at the alignment
     of their elements, even if the aggregate is packed or has a higher
     alignment.
+
+* `D.19` A `_BitInt` of up to 32 bits is sign- or zero-extended to 32 bits by
+  the caller in a register and by the callee in a return value.  A named one of
+  fewer than 32 bits on the stack is extended too and takes 4 bytes, except for
+  the widths 1, 8 and 16, which are packed like `_Bool`, `char` and `short`.
+
+* `D.20` A named `__mfp8` on the stack takes 8 bytes.
 
 * `D.17b` The array cookie (`D.17a`) for an element type with an alignment of
   more than 16 bytes is as large as that alignment, with the two words at the

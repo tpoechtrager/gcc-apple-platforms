@@ -7907,8 +7907,36 @@ static bool
 aarch64_darwin_small_vector_p (const_tree type)
 {
   return (TARGET_MACHO && type && VECTOR_TYPE_P (type)
+	  && !aarch64_acle::builtin_type_p (type)
 	  && tree_fits_uhwi_p (TYPE_SIZE_UNIT (type))
 	  && tree_to_uhwi (TYPE_SIZE_UNIT (type)) < UNITS_PER_WORD);
+}
+
+/* Return true if TYPE is a _BitInt of fewer than 32 bits for Darwin that does
+   not have the width of _Bool, char or short.  Clang passes a named argument
+   of such a type on the stack like an int: extended to 32 bits, in a slot of
+   four bytes.  darwinpcs D.19.  */
+
+static bool
+aarch64_darwin_narrow_bitint_p (const_tree type)
+{
+  return (TARGET_MACHO
+	  && type
+	  && TREE_CODE (type) == BITINT_TYPE
+	  && TYPE_PRECISION (type) < 32
+	  && TYPE_PRECISION (type) != 1
+	  && TYPE_PRECISION (type) != 8
+	  && TYPE_PRECISION (type) != 16);
+}
+
+/* Return true if a named argument of TYPE takes a slot of four bytes on the
+   stack for Darwin although TYPE is narrower or packed otherwise.  */
+
+static bool
+aarch64_darwin_int_slot_p (const_tree type)
+{
+  return (aarch64_darwin_small_vector_p (type)
+	  || aarch64_darwin_narrow_bitint_p (type));
 }
 
 /* Return TRUE if VALTYPE is padded to its least significant bits.  */
@@ -7957,6 +7985,19 @@ aarch64_darwin_return_in_v0_p (const_tree type)
 	      || FLOAT_TYPE_P (TREE_TYPE (type))));
 }
 
+/* Implement TARGET_RETURN_WIDENED_VECTOR_MODE.  Clang for Darwin returns a
+   vector of integers of less than 8 bytes like a vector of 8 bytes with wider
+   elements.  darwinpcs D.8.  */
+
+static machine_mode
+aarch64_return_widened_vector_mode (const_tree type)
+{
+  if (aarch64_darwin_small_vector_p (type)
+      && !aarch64_darwin_return_in_v0_p (type))
+    return DImode;
+  return VOIDmode;
+}
+
 /* Return true if the result of FN has the composite type TYPE and FN is a
    variadic function of arm64_32.  Clang returns such a result in memory or
    in general registers, also if TYPE is a homogeneous aggregate.  */
@@ -7992,6 +8033,8 @@ aarch64_function_value (const_tree type, const_tree func,
 
   if (aarch64_darwin_return_in_v0_p (type))
     return gen_rtx_REG (mode, V0_REGNUM);
+  if (type && aarch64_return_widened_vector_mode (type) != VOIDmode)
+    return gen_rtx_REG (aarch64_return_widened_vector_mode (type), V0_REGNUM);
 
   /* Generic vectors that map to full SVE modes with -msve-vector-bits=N
      are returned in memory, not by value.  */
@@ -8222,8 +8265,8 @@ aarch64_function_arg_alignment (machine_mode mode, const_tree type,
   if (integer_zerop (TYPE_SIZE (type)))
     return 0;
 
-  if (aarch64_darwin_small_vector_p (type))
-    return 32;  /* darwinpcs D.11.  */
+  if (aarch64_darwin_int_slot_p (type))
+    return 32;  /* darwinpcs D.11, D.19.  */
 
   /* On Darwin the argument may already have been promoted
      (see aarch64_darwin_promote_function_mode).  */
@@ -9006,7 +9049,7 @@ aarch64_init_cumulative_args (CUMULATIVE_ARGS *pcum,
       int nregs ATTRIBUTE_UNUSED; /* Likewise.  */
       if (aarch64_vfp_is_call_or_return_candidate (TYPE_MODE (type), type,
 						   &mode, &nregs, NULL, false)
-	  || aarch64_darwin_return_in_v0_p (type))
+	  || aarch64_darwin_small_vector_p (type))
 	aarch64_err_no_fpadvsimd (TYPE_MODE (type));
     }
 
@@ -9086,12 +9129,17 @@ aarch64_function_arg_regno_p (unsigned regno)
   gcc_unreachable ();
 }
 
-/* Return the size in bits of a slot of the stack arguments on Darwin.  */
+/* Return the size in bits of a slot of the stack arguments on Darwin, for an
+   argument of type TYPE if it is not null.  Clang passes __mfp8 like a vector
+   of 8 bytes on arm64_32 as well.  */
 
 static unsigned int
-aarch64_darwin_arg_slot ()
+aarch64_darwin_arg_slot (const_tree type = NULL_TREE)
 {
-  return TARGET_ILP32 ? 32 : PARM_BOUNDARY;
+  if (TARGET_ILP32
+      && !(type && TYPE_MAIN_VARIANT (type) == aarch64_mfp8_type_node))
+    return 32;
+  return PARM_BOUNDARY;
 }
 
 /* Return true if, on Darwin, ARG starts a new slot when it is passed on the
@@ -9115,8 +9163,11 @@ aarch64_darwin_new_slot_p (const function_arg_info &arg,
   if (is_ha && ha_mode)
     *ha_mode = ag_mode;
 
-  /* darwinpcs D.7.  */
-  return !arg.named || aarch64_darwin_no_pack_p (arg.type, is_ha);
+  /* darwinpcs D.7, D.20.  */
+  return (!arg.named
+	  || aarch64_darwin_no_pack_p (arg.type, is_ha)
+	  || (arg.type
+	      && TYPE_MAIN_VARIANT (arg.type) == aarch64_mfp8_type_node));
 }
 
 /* Implement FUNCTION_ARG_BOUNDARY.
@@ -9163,7 +9214,7 @@ aarch64_function_arg_boundary (const function_arg_info &arg)
 	    alignment = MIN (alignment, ha_align);
 	}
       if (new_slot)
-	alignment = MAX (alignment, aarch64_darwin_arg_slot ());
+	alignment = MAX (alignment, aarch64_darwin_arg_slot (arg.type));
     }
   else
     alignment = MAX (alignment, PARM_BOUNDARY);
@@ -9178,9 +9229,9 @@ static unsigned int
 aarch64_darwin_function_arg_round_boundary (const function_arg_info &arg)
 {
   if (aarch64_darwin_new_slot_p (arg))
-    return aarch64_darwin_arg_slot ();
-  /* darwinpcs D.11.  */
-  return aarch64_darwin_small_vector_p (arg.type) ? 32 : BITS_PER_UNIT;
+    return aarch64_darwin_arg_slot (arg.type);
+  /* darwinpcs D.11, D.19.  */
+  return aarch64_darwin_int_slot_p (arg.type) ? 32 : BITS_PER_UNIT;
 }
 #endif
 
@@ -33476,6 +33527,10 @@ aarch64_bitint_type_info (int n, struct bitint_info *info)
     info->abi_limb_mode = info->limb_mode;
   info->big_endian = TARGET_BIG_END;
   info->extended = bitint_ext_undef;
+  /* Clang for Darwin extends a _BitInt of up to 32 bits to a register, and
+     relies on it for arguments and return values, but not in memory.
+     darwinpcs D.19.  */
+  info->extended_in_registers = TARGET_MACHO && n <= 32;
   return true;
 }
 
@@ -36384,8 +36439,10 @@ aarch64_darwin_promote_function_mode (cumulative_args_t ca,
     return arg.mode;
 
   /* darwinpcs D.3.  A named integer argument that is passed on the stack keeps
-     its own mode.  Without the cumulative args, assume a register.  */
+     its own mode, except for D.19.  Without the cumulative args, assume a
+     register.  */
   if (pcum && !for_return && new_mode != arg.mode && arg.named
+      && !aarch64_darwin_narrow_bitint_p (arg.type)
       && GET_MODE_CLASS (new_mode) == MODE_INT
       && known_le (GET_MODE_SIZE (new_mode), 4))
     {
@@ -36908,6 +36965,9 @@ aarch64_cxx_guard_type (void)
 
 #undef TARGET_FUNCTION_OK_FOR_SIBCALL
 #define TARGET_FUNCTION_OK_FOR_SIBCALL aarch64_function_ok_for_sibcall
+
+#undef TARGET_RETURN_WIDENED_VECTOR_MODE
+#define TARGET_RETURN_WIDENED_VECTOR_MODE aarch64_return_widened_vector_mode
 
 #undef TARGET_FUNCTION_VALUE
 #define TARGET_FUNCTION_VALUE aarch64_function_value
