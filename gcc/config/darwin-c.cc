@@ -816,6 +816,20 @@ darwin_cpp_builtins (cpp_reader *pfile)
 
   if (CPP_OPTION (pfile, objc) && flag_objc_abi == 2)
     builtin_define ("__OBJC2__");
+
+  /* Older spellings of the nullability qualifiers, which Clang predefines on
+     Darwin only; glibc uses __nonnull for something else.  GCC ignores the
+     qualifiers, and defines _Nonnull and the others empty by itself only with
+     -fblocks.  */
+  builtin_define ("__nonnull=_Nonnull");
+  builtin_define ("__nullable=_Nullable");
+  builtin_define ("__null_unspecified=_Null_unspecified");
+  if (!flag_blocks)
+    {
+      builtin_define ("_Nonnull=");
+      builtin_define ("_Nullable=");
+      builtin_define ("_Null_unspecified=");
+    }
 }
 
 /* Handle C family front-end options.  */
