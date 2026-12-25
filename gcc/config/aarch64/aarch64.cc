@@ -8108,10 +8108,12 @@ aarch64_function_value (const_tree type, const_tree func,
 	  rtx pair = gen_rtx_EXPR_LIST (VOIDmode, reg, const0_rtx);
 	  return gen_rtx_PARALLEL (mode, gen_rtvec (1, pair));
 	}
-      /* A variadic function of arm64_32 returns an Advanced SIMD tuple in
-	 general registers, as a structure.  Its mode does not fit them.  */
-      if (aarch64_darwin_ilp32_variadic_result_p (type, func)
-	  && (vec_flags & VEC_STRUCT))
+      /* A structure can have the mode of its Advanced SIMD tuple and still
+	 not be a homogeneous aggregate, for example with a zero-length array
+	 of another type.  A variadic function of arm64_32 returns no
+	 homogeneous aggregate in vector registers either.  The general
+	 registers cannot hold such a mode.  */
+      if (vec_flags & VEC_STRUCT)
 	{
 	  HOST_WIDE_INT size = int_size_in_bytes (type);
 	  int count = CEIL (size, UNITS_PER_WORD);
@@ -25101,6 +25103,38 @@ aarch64_darwin_empty_class_p (const_tree type)
   return true;
 }
 
+/* Return true if TYPE is an array with a dimension of zero elements.  A
+   flexible array member has no size and is not one.  darwinpcs D.10a.  */
+
+static bool
+aarch64_darwin_zero_length_array_p (const_tree type)
+{
+  for (; TREE_CODE (type) == ARRAY_TYPE; type = TREE_TYPE (type))
+    {
+      tree domain = TYPE_DOMAIN (type);
+      if (TYPE_SIZE (type)
+	  && domain
+	  && (!TYPE_MAX_VALUE (domain)
+	      || integer_all_onesp (TYPE_MAX_VALUE (domain))))
+	return true;
+    }
+  return false;
+}
+
+/* Return true if the member FIELD holds no data, such as a structure whose
+   only member is a zero-length array.  A flexible array member is not one.
+   darwinpcs D.10b.  */
+
+static bool
+aarch64_darwin_empty_member_p (const_tree field)
+{
+  tree type = strip_array_types (TREE_TYPE (field));
+  return (RECORD_OR_UNION_TYPE_P (type)
+	  && TYPE_SIZE (TREE_TYPE (field))
+	  && TYPE_SIZE (type)
+	  && integer_zerop (TYPE_SIZE (type)));
+}
+
 /* Walk down the type tree of TYPE counting consecutive base elements.
    If *MODEP is VOIDmode, then set it to the first valid floating point
    type.  If a non-floating point type is found, or if a floating point
@@ -25245,6 +25279,16 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 	    if (TREE_CODE (field) != FIELD_DECL)
 	      continue;
 
+	    /* Clang takes no structure or union with a zero-length array as a
+	       homogeneous aggregate, and ignores a member without data.  */
+	    if (TARGET_MACHO)
+	      {
+		if (aarch64_darwin_zero_length_array_p (TREE_TYPE (field)))
+		  return -1;
+		if (aarch64_darwin_empty_member_p (field))
+		  continue;
+	      }
+
 	    if (DECL_FIELD_ABI_IGNORED (field))
 	      {
 		/* See whether this is something that earlier versions of
@@ -25322,6 +25366,16 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 	  {
 	    if (TREE_CODE (field) != FIELD_DECL)
 	      continue;
+
+	    /* Clang takes no structure or union with a zero-length array as a
+	       homogeneous aggregate, and ignores a member without data.  */
+	    if (TARGET_MACHO)
+	      {
+		if (aarch64_darwin_zero_length_array_p (TREE_TYPE (field)))
+		  return -1;
+		if (aarch64_darwin_empty_member_p (field))
+		  continue;
+	      }
 
 	    /* darwinpcs D.10c.  */
 	    if (TARGET_MACHO
