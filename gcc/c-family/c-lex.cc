@@ -350,6 +350,10 @@ c_common_has_attribute (cpp_reader *pfile, bool std_syntax)
 		 "missing %<(%> after %<__has_attribute%>");
       return 0;
     }
+#if defined (TARGET_MACHO) && TARGET_MACHO
+  /* Where the operator is written; its argument can come from elsewhere.  */
+  location_t paren_loc = token->src_loc;
+#endif
   token = get_token_no_padding (pfile);
   if (token->type == CPP_NAME)
     {
@@ -459,6 +463,12 @@ c_common_has_attribute (cpp_reader *pfile, bool std_syntax)
 	    }
 	  if (result)
 	    attr_name = NULL_TREE;
+#if defined (TARGET_MACHO) && TARGET_MACHO
+	  /* The headers of the Apple SDKs take __has_attribute to give 1,
+	     as Clang does, and paste it into the name of a macro.  */
+	  if (result > 1 && !std_syntax && in_system_header_at (paren_loc))
+	    result = 1;
+#endif
 	}
       if (attr_name && (have_scope || !std_syntax))
 	{
