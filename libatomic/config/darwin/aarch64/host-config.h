@@ -27,7 +27,8 @@
 # define IFUNC_ALT 1
 #endif
 
-/* Those functions are lock-free, and 16-byte loads are single LDPs (LSE2).
+/* Those functions are lock-free.  A 16-byte load is a single LDP (LSE2), or a
+   loop of exclusives on the older CPUs of iOS, tvOS and watchOS.
    So 16-byte accesses are lock-free, and the generic code implements
    smaller accesses that lie within one 16-byte block with them; it must not
    take a lock for those, since the 16-byte load does not.  */

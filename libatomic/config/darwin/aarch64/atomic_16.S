@@ -33,11 +33,23 @@
      register, so in the entry points that take a 16-byte value it arrives
      in x1:x2, with the memory order in w3 (D4_ARGS moves them to where the
      shared code expects them);
-   - Darwin has no ifunc, but every arm64 Darwin CPU has LSE and LSE2, so
+   - Darwin has no ifunc, but every arm64 CPU of macOS has LSE and LSE2, so
      the LSE2 load and store and the LSE compare-exchange are used
-     directly.  The other operations use the ARMv8.0 exclusive loops.  */
+     directly.  The other systems also run on CPUs without them: there the
+     CPU that the library is built for decides.  The other operations use
+     the ARMv8.0 exclusive loops.  */
 
 #include "auto-config.h"
+
+/* There is no macro for LSE2.  The Apple CPUs have it since the A13, which is
+   also the first one with the dot product instructions.  */
+#if defined (__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) \
+    || defined (__ARM_FEATURE_DOTPROD)
+# define USE_LSE2 1
+#endif
+#if defined (USE_LSE2) || defined (__ARM_FEATURE_ATOMICS)
+# define USE_LSE 1
+#endif
 
 	.arch	armv8-a+lse
 
@@ -93,6 +105,8 @@ NAME:				\
 #define SEQ_CST 5
 
 
+#ifdef USE_LSE2
+
 /* LSE2: 16-byte aligned LDP and STP are single-copy atomic.  */
 
 ENTRY (load_16)
@@ -133,6 +147,47 @@ ENTRY (store_16)
 	ret
 END (store_16)
 
+#else /* !USE_LSE2 */
+
+/* ARMv8.0 exclusive loops.  A load is only atomic if the store succeeds.  */
+
+ENTRY (load_16)
+	mov	x5, x0
+	cbnz	w1, 2f
+
+	/* RELAXED.  */
+1:	ldxp	res0, res1, [x5]
+	stxp	w4, res0, res1, [x5]
+	cbnz	w4, 1b
+	ret
+
+	/* ACQUIRE/CONSUME/SEQ_CST.  */
+2:	ldaxp	res0, res1, [x5]
+	stxp	w4, res0, res1, [x5]
+	cbnz	w4, 2b
+	ret
+END (load_16)
+
+
+ENTRY (store_16)
+	D4_ARGS
+	cbnz	w4, 2f
+
+	/* RELAXED.  */
+1:	ldxp	xzr, tmp0, [x0]
+	stxp	w4, in0, in1, [x0]
+	cbnz	w4, 1b
+	ret
+
+	/* RELEASE/SEQ_CST.  */
+2:	ldxp	xzr, tmp0, [x0]
+	stlxp	w4, in0, in1, [x0]
+	cbnz	w4, 2b
+	ret
+END (store_16)
+
+#endif /* !USE_LSE2 */
+
 
 /* ARMv8.0 exclusive loops.  */
 
@@ -163,6 +218,8 @@ ENTRY (exchange_16)
 	ret
 END (exchange_16)
 
+
+#ifdef USE_LSE
 
 /* LSE.  */
 
@@ -200,6 +257,56 @@ ENTRY (compare_exchange_16)
 4:	caspal	exp0, exp1, in0, in1, [x0]
 	b	0b
 END (compare_exchange_16)
+
+#else /* !USE_LSE */
+
+ENTRY (compare_exchange_16)
+	ldp	exp0, exp1, [x1]
+	cbz	w4, 3f
+	cmp	w4, RELEASE
+	b.hs	5f
+
+	/* ACQUIRE/CONSUME.  */
+1:	ldaxp	tmp0, tmp1, [x0]
+	cmp	tmp0, exp0
+	ccmp	tmp1, exp1, 0, eq
+	csel	tmp0, in0, tmp0, eq
+	csel	tmp1, in1, tmp1, eq
+	stxp	w4, tmp0, tmp1, [x0]
+	cbnz	w4, 1b
+	beq	2f
+	stp	tmp0, tmp1, [x1]
+2:	cset	x0, eq
+	ret
+
+	/* RELAXED.  */
+3:	ldxp	tmp0, tmp1, [x0]
+	cmp	tmp0, exp0
+	ccmp	tmp1, exp1, 0, eq
+	csel	tmp0, in0, tmp0, eq
+	csel	tmp1, in1, tmp1, eq
+	stxp	w4, tmp0, tmp1, [x0]
+	cbnz	w4, 3b
+	beq	4f
+	stp	tmp0, tmp1, [x1]
+4:	cset	x0, eq
+	ret
+
+	/* RELEASE/ACQ_REL/SEQ_CST.  */
+5:	ldaxp	tmp0, tmp1, [x0]
+	cmp	tmp0, exp0
+	ccmp	tmp1, exp1, 0, eq
+	csel	tmp0, in0, tmp0, eq
+	csel	tmp1, in1, tmp1, eq
+	stlxp	w4, tmp0, tmp1, [x0]
+	cbnz	w4, 5b
+	beq	6f
+	stp	tmp0, tmp1, [x1]
+6:	cset	x0, eq
+	ret
+END (compare_exchange_16)
+
+#endif /* !USE_LSE */
 
 
 /* ARMv8.0 exclusive loops.  */
