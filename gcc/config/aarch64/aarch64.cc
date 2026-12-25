@@ -7361,6 +7361,8 @@ aarch64_darwin_ilp32_variadic_result_p (const_tree type, const_tree fn)
 {
   return (TARGET_MACHO && TARGET_ILP32 && fn
 	  && aarch64_composite_type_p (type, TYPE_MODE (type))
+	  /* The classes of std::decimal are returned like their member.  */
+	  && !(RECORD_OR_UNION_TYPE_P (type) && TYPE_TRANSPARENT_AGGR (type))
 	  && stdarg_p (TREE_CODE (fn) == FUNCTION_DECL ? TREE_TYPE (fn) : fn));
 }
 
