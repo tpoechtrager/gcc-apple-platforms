@@ -17937,7 +17937,8 @@ cp_parser_declaration (cp_parser* parser, tree prefix_attrs)
   else if (c_dialect_objc () && OBJC_IS_AT_KEYWORD (token1->keyword))
     cp_parser_objc_declaration (parser, attributes);
   else if (c_dialect_objc ()
-	   && token1->keyword == RID_ATTRIBUTE
+	   && (token1->keyword == RID_ATTRIBUTE
+	       || token1->keyword == RID_EXTERN)
 	   && cp_parser_objc_valid_prefix_attributes (parser, &attributes))
     cp_parser_objc_declaration (parser, attributes);
   /* At this point we may have a template declared by a concept
@@ -41086,24 +41087,32 @@ cp_parser_objc_statement (cp_parser * parser)
   return error_mark_node;
 }
 
-/* If we are compiling ObjC++ and we see an __attribute__ we neeed to
-   look ahead to see if an objc keyword follows the attributes.  This
-   is to detect the use of prefix attributes on ObjC @interface and
-   @protocol.  */
+/* We have found an attribute or an 'extern' in a place where an
+   Objective-C declaration may start; look ahead to see if an objc keyword
+   follows.  This is to detect the use of prefix attributes on ObjC
+   @interface and @protocol.  As in Objective-C, 'extern' may stand before
+   or after the attributes of @interface, @protocol and @implementation;
+   the SDK headers use 'extern __attribute__((...)) @interface'.  */
 
 static bool
 cp_parser_objc_valid_prefix_attributes (cp_parser* parser, tree *attrib)
 {
   cp_lexer_save_tokens (parser->lexer);
   tree addon = cp_parser_attributes_opt (parser);
-  if (addon
-      && OBJC_IS_AT_KEYWORD (cp_lexer_peek_token (parser->lexer)->keyword))
+  bool extern_p = cp_lexer_next_token_is_keyword (parser->lexer, RID_EXTERN);
+  if (extern_p)
+    {
+      cp_lexer_consume_token (parser->lexer);
+      addon = attr_chainon (addon, cp_parser_attributes_opt (parser));
+    }
+  enum rid keyword = cp_lexer_peek_token (parser->lexer)->keyword;
+  if (extern_p
+      ? (keyword == RID_AT_INTERFACE || keyword == RID_AT_PROTOCOL
+	 || keyword == RID_AT_IMPLEMENTATION)
+      : addon && OBJC_IS_AT_KEYWORD (keyword))
     {
       cp_lexer_commit_tokens (parser->lexer);
-      if (*attrib)
-	TREE_CHAIN (*attrib) = addon;
-      else
-	*attrib = addon;
+      *attrib = attr_chainon (*attrib, addon);
       return true;
     }
   cp_lexer_rollback_tokens (parser->lexer);
