@@ -680,8 +680,8 @@ build_v2_class_templates (void)
   add_field_decl (integer_type_node, "instanceSize", &chain);
 
   /* uint32_t const reserved; only on LP64, where it pads the alignment
-     of the pointers that follow.  */
-  if (TARGET_64BIT)
+     of the pointers that follow.  TARGET_64BIT is also set for arm64_32.  */
+  if (POINTER_SIZE == 64)
     add_field_decl (integer_type_node, "reserved", &chain);
 
   /* const uint8_t * const ivarLayout; */
@@ -3277,7 +3277,7 @@ build_v2_class_ro_t_initializer (tree type, tree name,
 			  build_int_cst (integer_type_node, instanceSize));
 
   /* reserved, pads alignment on LP64 only.  */
-  if (TARGET_64BIT)
+  if (POINTER_SIZE == 64)
     CONSTRUCTOR_APPEND_ELT (initlist, NULL_TREE, integer_zero_node);
 
   /* ivarLayout */
