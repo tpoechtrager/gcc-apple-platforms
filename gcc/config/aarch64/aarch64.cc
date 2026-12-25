@@ -353,7 +353,7 @@ enum aarch64_tp_reg aarch64_tpidr_register;
 /* The number of 64-bit elements in an SVE vector.  */
 poly_uint16 aarch64_sve_vg;
 
-#ifdef HAVE_AS_TLS
+#if defined (HAVE_AS_TLS) || TARGET_MACHO
 #undef TARGET_HAVE_TLS
 #define TARGET_HAVE_TLS 1
 #endif
@@ -800,6 +800,7 @@ handle_aarch64_vector_pcs_attribute (tree *node, tree name, tree,
     /* Rely on the exclusions list for preserve_none.  */
     case ARM_PCS_PRESERVE_NONE:
     case ARM_PCS_TLSDESC:
+    case ARM_PCS_DARWIN_CXX_TLS:
     case ARM_PCS_UNKNOWN:
       break;
     }
@@ -1390,6 +1391,34 @@ aarch64_sve_abi (void)
     }
   return sve_abi;
 }
+
+#if TARGET_MACHO
+/* Return the descriptor of the PCS of the wrapper and the init functions of
+   C++ thread_local variables on Darwin.  Clang gives these functions a
+   calling convention that keeps everything except x0 (the result), x9, x15,
+   x16, x17 and the flags, and the low 64 bits of the vector registers,
+   so that the access of a thread_local variable does not cost registers.  */
+
+static const predefined_function_abi &
+aarch64_darwin_cxx_tls_abi (void)
+{
+  auto &tls_abi = function_abis[ARM_PCS_DARWIN_CXX_TLS];
+  if (!tls_abi.initialized_p ())
+    {
+      HARD_REG_SET full_reg_clobbers = {};
+      SET_HARD_REG_BIT (full_reg_clobbers, R0_REGNUM);
+      SET_HARD_REG_BIT (full_reg_clobbers, R9_REGNUM);
+      SET_HARD_REG_BIT (full_reg_clobbers, R15_REGNUM);
+      SET_HARD_REG_BIT (full_reg_clobbers, R16_REGNUM);
+      SET_HARD_REG_BIT (full_reg_clobbers, R17_REGNUM);
+      SET_HARD_REG_BIT (full_reg_clobbers, CC_REGNUM);
+      for (int regno = P0_REGNUM; regno <= P15_REGNUM; ++regno)
+	SET_HARD_REG_BIT (full_reg_clobbers, regno);
+      tls_abi.initialize (ARM_PCS_DARWIN_CXX_TLS, full_reg_clobbers);
+    }
+  return tls_abi;
+}
+#endif
 
 /* Return the descriptor of the preserve_none PCS.  */
 
@@ -2887,6 +2916,11 @@ aarch64_fntype_abi (const_tree fntype)
   if (lookup_attribute ("aarch64_vector_pcs", TYPE_ATTRIBUTES (fntype)))
     return aarch64_simd_abi ();
 
+#if TARGET_MACHO
+  if (lookup_attribute (DARWIN_CXX_TLS_ATTR, TYPE_ATTRIBUTES (fntype)))
+    return aarch64_darwin_cxx_tls_abi ();
+#endif
+
   /* Fall back to AAPCS for variadic functions.  */
   if (lookup_attribute ("preserve_none", TYPE_ATTRIBUTES (fntype))
       && !stdarg_p (fntype))
@@ -3106,6 +3140,8 @@ aarch64_reg_save_mode (unsigned int regno)
       {
       case ARM_PCS_AAPCS64:
 	/* Only the low 64 bits are saved by the base PCS.  */
+      case ARM_PCS_DARWIN_CXX_TLS:
+	/* The same for the PCS of the wrappers of thread_local variables.  */
       case ARM_PCS_PRESERVE_NONE:
 	/* In preserve_none all fpr registers are caller saved, so the choice
 	   here should not matter.  Nevertheless, fall back to the base AAPCS
@@ -3903,6 +3939,25 @@ aarch64_load_symref_appropriately (rtx dest, rtx imm,
 	  tp = gen_lowpart (mode, tp);
 
 	emit_insn (gen_rtx_SET (dest, gen_rtx_PLUS (mode, tp, x0)));
+	if (REG_P (dest))
+	  set_unique_reg_note (get_last_insn (), REG_EQUIV, imm);
+	return;
+      }
+
+    case SYMBOL_MO_SMALL_TLS:
+      {
+	/* The call returns the address of the variable in x0 and preserves
+	   all other registers except x16, x17 and the link register, so it
+	   does not need the usual call sequence.  In ILP32, the descriptor
+	   and the function have 32-bit addresses, and the mode of dest can be
+	   SImode or DImode.  */
+	machine_mode mode = GET_MODE (dest);
+	gcc_assert (mode == Pmode || mode == ptr_mode);
+	rtx abi = aarch64_gen_callee_cookie (AARCH64_ISA_MODE, false);
+	rtx_insn *call = emit_call_insn (gen_tlv_small_di (imm, abi));
+	CALL_INSN_ABI_ID (call) = aarch64_tlsdesc_abi_id ();
+	RTL_CONST_CALL_P (call) = 1;
+	emit_move_insn (dest, gen_rtx_REG (mode, R0_REGNUM));
 	if (REG_P (dest))
 	  set_unique_reg_note (get_last_insn (), REG_EQUIV, imm);
 	return;
@@ -7451,6 +7506,7 @@ aarch64_expand_mov_immediate (rtx dest, rtx imm)
 	case SYMBOL_SMALL_GOT_28K:
 	case SYMBOL_SMALL_GOT_4G:
 	case SYMBOL_MO_SMALL_GOT:
+	case SYMBOL_MO_SMALL_TLS:
 	case SYMBOL_TINY_GOT:
 	case SYMBOL_TINY_TLSIE:
 	  if (const_offset != 0)
@@ -8417,6 +8473,7 @@ num_pcs_arg_regs (enum arm_pcs pcs)
     case ARM_PCS_SIMD:
     case ARM_PCS_SVE:
     case ARM_PCS_TLSDESC:
+    case ARM_PCS_DARWIN_CXX_TLS:
     case ARM_PCS_UNKNOWN:
       return NUM_ARG_REGS;
     }
@@ -8442,6 +8499,7 @@ get_pcs_arg_reg (enum arm_pcs pcs, int num)
     case ARM_PCS_SIMD:
     case ARM_PCS_SVE:
     case ARM_PCS_TLSDESC:
+    case ARM_PCS_DARWIN_CXX_TLS:
     case ARM_PCS_UNKNOWN:
       return R0_REGNUM + num;
     }
@@ -8982,6 +9040,7 @@ aarch64_function_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
 {
   CUMULATIVE_ARGS *pcum = get_cumulative_args (pcum_v);
   gcc_assert (pcum->pcs_variant == ARM_PCS_AAPCS64
+	      || pcum->pcs_variant == ARM_PCS_DARWIN_CXX_TLS
 	      || pcum->pcs_variant == ARM_PCS_PRESERVE_NONE
 	      || pcum->pcs_variant == ARM_PCS_MS_VARIADIC
 	      || pcum->pcs_variant == ARM_PCS_SIMD
@@ -9121,6 +9180,7 @@ aarch64_function_arg_regno_p (unsigned regno)
     case ARM_PCS_SIMD:
     case ARM_PCS_SVE:
     case ARM_PCS_TLSDESC:
+    case ARM_PCS_DARWIN_CXX_TLS:
     case ARM_PCS_UNKNOWN:
       return ((GP_REGNUM_P (regno) && regno < R0_REGNUM + NUM_ARG_REGS)
 	      || (FP_REGNUM_P (regno) && regno < V0_REGNUM + NUM_FP_ARG_REGS)
@@ -14544,6 +14604,9 @@ aarch64_print_operand (FILE *f, rtx x, int code)
 	case SYMBOL_MO_SMALL_GOT:
 	  output_macho_postfix_expr (asm_out_file, x, "GOTPAGE");
 	  break;
+	case SYMBOL_MO_SMALL_TLS:
+	  output_macho_postfix_expr (asm_out_file, x, "TLVPPAGE");
+	  break;
 	default:
 	  output_operand_lossage ("invalid operand for '%%%c'", code);
 	  return;
@@ -14597,8 +14660,19 @@ aarch64_print_operand (FILE *f, rtx x, int code)
       output_addr_const (asm_out_file, x);
 #else
       {
-	const char *reloc = (aarch64_classify_symbolic_expression (x)
-			     == SYMBOL_MO_SMALL_GOT) ? "GOTPAGEOFF" : "PAGEOFF";
+	const char *reloc;
+	switch (aarch64_classify_symbolic_expression (x))
+	  {
+	  case SYMBOL_MO_SMALL_GOT:
+	    reloc = "GOTPAGEOFF";
+	    break;
+	  case SYMBOL_MO_SMALL_TLS:
+	    reloc = "TLVPPAGEOFF";
+	    break;
+	  default:
+	    reloc = "PAGEOFF";
+	    break;
+	  }
 	output_macho_postfix_expr (asm_out_file, x, reloc);
       }
 #endif
@@ -24053,7 +24127,15 @@ aarch64_tls_symbol_p (rtx x)
 enum aarch64_symbol_type
 aarch64_classify_tls_symbol (rtx x)
 {
-  switch (tls_symbolic_operand_type (x))
+  enum tls_model tls_kind = tls_symbolic_operand_type (x);
+
+  /* Darwin has one way to get at a thread-local variable, whatever the
+     model is.  */
+  if (TARGET_MACHO && tls_kind != TLS_MODEL_NONE
+      && tls_kind != TLS_MODEL_EMULATED)
+    return SYMBOL_MO_SMALL_TLS;
+
+  switch (tls_kind)
     {
     case TLS_MODEL_GLOBAL_DYNAMIC:
     case TLS_MODEL_LOCAL_DYNAMIC:

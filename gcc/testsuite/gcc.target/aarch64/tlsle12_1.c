@@ -2,6 +2,7 @@
 /* { dg-require-effective-target tls_native } */
 /* { dg-options "-O2 -fpic -ftls-model=local-exec -mtls-size=12 --save-temps" } */
 /* { dg-require-effective-target fpic } */
+/* { dg-skip-if "ELF TLS sequences" { *-*-darwin* } } */
 
 #include "tls_1.x"
 

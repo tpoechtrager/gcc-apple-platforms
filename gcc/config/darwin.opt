@@ -67,6 +67,10 @@ Enum(darwin_clang_abi) String(23) Value(0)
 EnumValue
 Enum(darwin_clang_abi) String(23.0) Value(0)
 
+femulated-tls
+Target Var(darwin_emulated_tls) Init(-1)
+Use emulated thread-local storage, not the Darwin thread-local variables.
+
 iframework
 Target RejectNegative C ObjC C++ ObjC++ Joined Separate
 -iframework <dir>	Add <dir> to the end of the system framework include path.
@@ -74,6 +78,10 @@ Target RejectNegative C ObjC C++ ObjC++ Joined Separate
 mconstant-cfstrings
 Target Var(darwin_constant_cfstrings) Init(1)
 Generate compile-time CFString objects.
+
+Wemulated-tls
+Target Var(darwin_warn_emulated_tls) Init(1) Warning
+Warn if thread-local storage is emulated because the target is too old.
 
 Wnonportable-cfstrings
 Target Var(darwin_warn_nonportable_cfstrings) Init(1) Warning

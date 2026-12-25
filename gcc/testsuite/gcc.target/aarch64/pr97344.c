@@ -1,5 +1,6 @@
 /* { dg-do compile } */
 /* { dg-require-effective-target aarch64_gas_has_dtprel_reloc } */
+/* { dg-skip-if "the relocation is of ELF" { *-*-darwin* } } */
 /* { dg-options "-O0 -g" } */
 
 #include <stdio.h>

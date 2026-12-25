@@ -96,6 +96,11 @@ along with GCC; see the file COPYING3.  If not see
 #undef DEFAULT_SIGNED_CHAR
 #define DEFAULT_SIGNED_CHAR 1
 
+/* The thread-local variables of Darwin, as Clang uses them, also for
+   arm64_32 where the descriptor has 32-bit words.  */
+#undef DARWIN_NATIVE_TLS_P
+#define DARWIN_NATIVE_TLS_P() true
+
 /* Non-PIE executables are forbidden by the Arm64-darwin security model;
    remove the option from link-lines since they just produce a warning from
    ld64 and are then ignored anyway.  */

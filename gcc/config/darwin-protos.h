@@ -39,6 +39,7 @@ extern int machopic_symbol_defined_p (rtx sym_ref);
 extern enum machopic_addr_class machopic_classify_symbol (rtx);
 
 extern rtx machopic_indirect_data_reference (rtx, rtx);
+extern rtx machopic_tlv_pointer (rtx);
 extern rtx machopic_indirect_call_target (rtx);
 extern rtx machopic_legitimize_pic_address (rtx, machine_mode, rtx);
 
@@ -104,6 +105,9 @@ extern bool darwin_attribute_takes_identifier_p (const_tree);
 
 extern void machopic_output_stub (FILE *, const char *, const char *);
 extern void darwin_globalize_label (FILE *, const char *);
+extern void darwin_output_dwarf_dtprel (FILE *, int, rtx);
+extern tree darwin_cxx_tls_fntype (tree);
+extern const char *darwin_cxx_thread_atexit_name (void);
 extern void darwin_assemble_visibility (tree, int);
 
 extern void darwin_asm_output_dwarf_delta (FILE *, int, const char *,
@@ -140,6 +144,9 @@ extern bool darwin_kextabi_p (void);
 extern void darwin_override_options (void);
 extern int darwin_cxx_clang_abi_compat (void);
 extern void darwin_insert_attributes (tree, tree *);
+extern void darwin_asm_decl_end (void);
+extern void darwin_asm_tls_common (FILE *, tree, const char *,
+				   unsigned HOST_WIDE_INT);
 extern void darwin_patch_builtins (void);
 extern void darwin_rename_builtins (void);
 extern bool darwin_libc_has_function (enum function_class fn_class, tree);
@@ -149,7 +156,8 @@ extern bool darwin_libc_has_function (enum function_class fn_class, tree);
 enum darwin_platform_type {
   DARWIN_PLATFORM_MACOS = 1,
 #define DEF_DARWIN_PLATFORM(ID, NUMBER, OS, ENVIRONMENT, OPTION, OPT, VAR, \
-			    DEPLOY_ENV, SDK, MACRO, BUILD_VERSION) \
+			    DEPLOY_ENV, SDK, MACRO, BUILD_VERSION, \
+			    TLS_MIN) \
   DARWIN_PLATFORM_##ID = NUMBER,
 #include "darwin-platforms.def"
 #undef DEF_DARWIN_PLATFORM
@@ -164,6 +172,7 @@ struct darwin_platform_desc {
   const char *option;
   const char *macro;
   const char *build_version;
+  const char *tls_min;
   const char **version_min;
 };
 

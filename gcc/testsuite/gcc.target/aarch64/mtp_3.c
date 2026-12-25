@@ -1,6 +1,7 @@
 /* { dg-do compile } */
 /* { dg-require-effective-target tls_native } */
 /* { dg-options "-O -mtp=el2" } */
+/* { dg-skip-if "ELF TLS sequences" { *-*-darwin* } } */
 
 #include "mtp.c"
 

@@ -43,7 +43,8 @@ struct darwin_driver_platform
 
 static const struct darwin_driver_platform darwin_driver_platforms[] = {
 #define DEF_DARWIN_PLATFORM(ID, NUMBER, OS, ENVIRONMENT, OPTION, OPT, VAR, \
-			    DEPLOY_ENV, SDK, MACRO, BUILD_VERSION) \
+			    DEPLOY_ENV, SDK, MACRO, BUILD_VERSION, \
+			    TLS_MIN) \
   { OS, ENVIRONMENT, OPTION, OPT_##OPT, DEPLOY_ENV, SDK },
 #include "darwin-platforms.def"
 #undef DEF_DARWIN_PLATFORM
