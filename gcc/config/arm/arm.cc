@@ -186,6 +186,7 @@ static void arm_function_arg_advance (cumulative_args_t,
 				      const function_arg_info &);
 static pad_direction arm_function_arg_padding (machine_mode, const_tree);
 static unsigned int arm_function_arg_boundary (const function_arg_info &);
+static unsigned int arm_aapcs16_ha_alignment (machine_mode, const_tree);
 static rtx aapcs_allocate_return_reg (machine_mode, const_tree,
 				      const_tree);
 static rtx aapcs_libcall_value (machine_mode);
@@ -6051,6 +6052,14 @@ arm_function_value(const_tree type, const_tree func,
 
   mode = TYPE_MODE (type);
 
+  /* Clang for armv7k returns a vector of one float in s0.  */
+  if (TARGET_AAPCS16
+      && TARGET_HARD_FLOAT
+      && VECTOR_TYPE_P (type)
+      && known_eq (TYPE_VECTOR_SUBPARTS (type), 1U)
+      && TYPE_MODE (TREE_TYPE (type)) == SFmode)
+    return gen_rtx_REG (mode, FIRST_VFP_REGNUM);
+
   /* Clang returns the elements of a small vector in wider lanes, which are
      in r0 to r3, or in d0 for armv7k.  */
   if (VECTOR_TYPE_P (type)
@@ -6405,6 +6414,11 @@ arm_return_in_memory (const_tree type, const_tree fntype)
       if (((unsigned HOST_WIDE_INT) size) <= UNITS_PER_WORD)
 	return false;
 
+      /* On armv7k, a vector of more than 16 bytes is returned in memory,
+	 although it is passed in VFP registers.  */
+      if (TARGET_AAPCS16 && TREE_CODE (type) == VECTOR_TYPE && size > 16)
+	return true;
+
       /* Check any available co-processors to see if they accept the
 	 type as a register candidate (VFP, for example, can return
 	 some aggregates in consecutive registers).  These aren't
@@ -6420,7 +6434,9 @@ arm_return_in_memory (const_tree type, const_tree fntype)
 
       /* The aggregates of up to 16 bytes that are no candidates for VFP
 	 registers are returned in r0 to r3.  */
-      if (TARGET_AAPCS16 && size >= 0 && size <= 4 * UNITS_PER_WORD)
+      if (TARGET_AAPCS16
+	  && size >= 0 && size <= 4 * UNITS_PER_WORD
+	  && TREE_CODE (type) != BITINT_TYPE)
 	return false;
 
       /* The rest go in memory.  */
@@ -6735,6 +6751,14 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 	case 16:
 	  mode = V4SImode;
 	  break;
+	case 32:
+	case 64:
+	  /* Clang passes a vector of up to 4 quad registers in VFP registers
+	     on armv7k, as the homogeneous aggregate of its 16-byte parts.  */
+	  if (!TARGET_AAPCS16)
+	    return -1;
+	  mode = V4SImode;
+	  break;
 	default:
 	  return -1;
 	}
@@ -6746,7 +6770,7 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 	 equivalent for the purposes of being homogeneous aggregates
 	 if they are the same size.  */
       if (*modep == mode)
-	return 1;
+	return size > 16 ? size / 16 : 1;
 
       break;
 
@@ -6878,6 +6902,13 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 	    if (TREE_CODE (field) != FIELD_DECL)
 	      continue;
 
+	    /* Clang ignores a zero-width bit-field of a union on armv7k,
+	       as it does that of a structure.  */
+	    if (TARGET_AAPCS16
+		&& DECL_BIT_FIELD (field)
+		&& integer_zerop (DECL_SIZE (field)))
+	      continue;
+
 	    sub_count = aapcs_vfp_sub_candidate (TREE_TYPE (field), modep,
 						 warn_psabi_flags);
 	    if (sub_count < 0)
@@ -6944,7 +6975,13 @@ aapcs_vfp_is_call_or_return_candidate (enum arm_pcs pcs_variant,
       unsigned int warn_psabi_flags = 0;
       int ag_count = aapcs_vfp_sub_candidate (type, &new_mode,
 					      &warn_psabi_flags);
-      if (ag_count > 0 && ag_count <= 4)
+      if (ag_count > 0 && ag_count <= 4
+	  /* Clang for armv7k does not make homogeneous aggregates of
+	     half-precision members.  */
+	  && !(TARGET_MACHO
+	       && TARGET_AAPCS16
+	       && AGGREGATE_TYPE_P (type)
+	       && (new_mode == HFmode || new_mode == BFmode)))
 	{
 	  static unsigned last_reported_type_uid;
 	  unsigned uid = TYPE_UID (TYPE_MAIN_VARIANT (type));
@@ -7296,12 +7333,14 @@ aapcs_allocate_return_reg (machine_mode mode, const_tree type,
     }
 
   /* Apple's armv7k returns an aggregate of up to 16 bytes, which is not a
-     candidate for VFP registers, in r0 to r3.  */
+     candidate for VFP registers, in r0 to r3.  arm_function_ok_for_sibcall
+     also asks for the location of larger ones, which are in memory.  */
   if (TARGET_AAPCS16
       && type
       && (AGGREGATE_TYPE_P (type) || TREE_CODE (type) == COMPLEX_TYPE)
       && !TYPE_EMPTY_P (type)
-      && int_size_in_bytes (type) > UNITS_PER_WORD)
+      && int_size_in_bytes (type) > UNITS_PER_WORD
+      && int_size_in_bytes (type) <= 4 * UNITS_PER_WORD)
     {
       int n = (int_size_in_bytes (type) + UNITS_PER_WORD - 1) / UNITS_PER_WORD;
       rtx parts[4];
@@ -7354,6 +7393,11 @@ aapcs_layout_arg (CUMULATIVE_ARGS *pcum, machine_mode mode,
 
   pcum->aapcs_arg_processed = true;
 
+  /* An empty class is not passed on armv7k: it takes no register, and the
+     next argument is where it would be without it.  */
+  if (TARGET_AAPCS16 && type && TYPE_EMPTY_P (type))
+    return;
+
   /* Special case: if named is false then we are handling an incoming
      anonymous argument which is on the stack.  */
   if (!named)
@@ -7402,6 +7446,9 @@ aapcs_layout_arg (CUMULATIVE_ARGS *pcum, machine_mode mode,
   if (ncrn & 1)
     {
       int res = arm_needs_doubleword_align (mode, type);
+      unsigned int ha_align = arm_aapcs16_ha_alignment (mode, type);
+      if (ha_align)
+	res = ha_align > PARM_BOUNDARY;
       /* Only warn during RTL expansion of call stmts, otherwise we would
 	 warn e.g. during gimplification even on functions that will be
 	 always inlined, and we'd warn multiple times.  Don't warn when
@@ -7527,7 +7574,9 @@ arm_needs_doubleword_align (machine_mode mode, const_tree type)
   /* Apple's armv7k, like Clang, uses the alignment of the type, also for
      aggregates.  */
   if (TARGET_AAPCS16)
-    return TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) > PARM_BOUNDARY;
+    /* An empty class is not passed, whatever its alignment.  */
+    return (!TYPE_EMPTY_P (type)
+	    && TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) > PARM_BOUNDARY);
 
   /* Scalar and vector types: Use natural alignment, i.e. of base type.  */
   if (!AGGREGATE_TYPE_P (type))
@@ -7646,7 +7695,22 @@ arm_function_arg_boundary (const function_arg_info &arg)
   if (!ARM_DOUBLEWORD_ALIGN)
     return PARM_BOUNDARY;
 
-  int res = arm_needs_doubleword_align (arg.mode, arg.type);
+  machine_mode mode = arg.mode;
+  const_tree type = arg.type;
+
+  if (TARGET_AAPCS16 && type)
+    {
+      unsigned int align = arm_aapcs16_ha_alignment (mode, type);
+      if (align)
+	return MAX (align, PARM_BOUNDARY);
+
+      /* A 128-bit vector keeps its alignment on the stack.  */
+      if (VECTOR_TYPE_P (type)
+	  && TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) >= 128)
+	return 128;
+    }
+
+  int res = arm_needs_doubleword_align (mode, type);
   if (res < 0 && warn_psabi)
     inform (input_location, "parameter passing for argument of type %qT "
 	    "changed in GCC 7.1", arg.type);
@@ -7655,6 +7719,31 @@ arm_function_arg_boundary (const function_arg_info &arg)
 	    "%qT changed in GCC 9.1", arg.type);
 
   return res > 0 ? DOUBLEWORD_ALIGNMENT : PARM_BOUNDARY;
+}
+
+/* Clang for armv7k passes a homogeneous aggregate as an array of its
+   elements, so only the element type aligns it, not packed or aligned on the
+   aggregate, also for va_arg.  Return that alignment, or 0 if TYPE is not
+   such an aggregate.  */
+
+static unsigned int
+arm_aapcs16_ha_alignment (machine_mode mode ATTRIBUTE_UNUSED,
+			  const_tree type ATTRIBUTE_UNUSED)
+{
+#if TARGET_MACHO
+  machine_mode elt_mode;
+  int count;
+
+  if (TARGET_AAPCS16
+      && type
+      && AGGREGATE_TYPE_P (type)
+      && !TYPE_EMPTY_P (type)
+      && aapcs_vfp_is_call_or_return_candidate (ARM_PCS_AAPCS_VFP, mode, type,
+						&elt_mode, &count))
+    /* Not GET_MODE_ALIGNMENT, which is at most 64 for vectors.  */
+    return GET_MODE_BITSIZE (elt_mode);
+#endif
+  return 0;
 }
 
 static int
