@@ -34429,6 +34429,16 @@ aarch64_darwin_ordinary_bit_field_p (const_tree)
   return !TARGET_ILP32;
 }
 
+/* Implement TARGET_EH_RETURN_FILTER_MODE.  The unwinder of the system sets a
+   register from a uintptr_t, so on arm64_32 the upper half of a negative
+   filter value is not valid.  */
+
+static scalar_int_mode
+aarch64_darwin_eh_return_filter_mode ()
+{
+  return TARGET_ILP32 ? SImode : DImode;
+}
+
 /* This handles the promotion of function return values.
    It also handles function args under two specific curcumstances:
      - called from combine with a register argument
@@ -34975,6 +34985,11 @@ aarch64_cxx_guard_type (void)
 
 #undef  TARGET_FUNCTION_ARG_ROUND_BOUNDARY_CA
 #define TARGET_FUNCTION_ARG_ROUND_BOUNDARY_CA aarch64_function_arg_round_boundary_ca
+
+#if TARGET_MACHO
+#undef TARGET_EH_RETURN_FILTER_MODE
+#define TARGET_EH_RETURN_FILTER_MODE aarch64_darwin_eh_return_filter_mode
+#endif
 
 #undef TARGET_FUNCTION_ARG_PADDING
 #define TARGET_FUNCTION_ARG_PADDING aarch64_function_arg_padding
