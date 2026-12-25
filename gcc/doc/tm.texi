@@ -10556,6 +10556,13 @@ following it should not be run.  Usually true only for virtual assembler
 targets.
 @end deftypevr
 
+@defmac ASM_OUTPUT_EH_CIE_EXTRA (@var{stream}, @var{column})
+A statement to output more call frame instructions at the end of the CIE
+of the exception handling frame information.  @var{column} is the number
+of the return address column.  They must not change the rules of the CIE.
+This macro need not be defined.
+@end defmac
+
 @defmac ASM_OUTPUT_DWARF_DELTA (@var{stream}, @var{size}, @var{label1}, @var{label2})
 A C statement to issue assembly directives that create a difference
 @var{lab1} minus @var{lab2}, using an integer of the given @var{size}.

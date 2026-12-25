@@ -947,6 +947,11 @@ output_call_frame_info (int for_eh)
   FOR_EACH_VEC_ELT (*cie_cfi_vec, i, cfi)
     output_cfi (cfi, NULL, for_eh);
 
+#ifdef ASM_OUTPUT_EH_CIE_EXTRA
+  if (for_eh)
+    ASM_OUTPUT_EH_CIE_EXTRA (asm_out_file, return_reg);
+#endif
+
   /* Pad the CIE out to an address sized boundary.  */
   ASM_OUTPUT_ALIGN (asm_out_file,
 		    floor_log2 (for_eh ? PTR_SIZE : DWARF2_ADDR_SIZE));

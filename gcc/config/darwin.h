@@ -1367,6 +1367,10 @@ enum machopic_addr_class {
 #define ASM_OUTPUT_DWARF_OFFSET(FILE,SIZE,LABEL,OFFSET,BASE)  \
   darwin_asm_output_dwarf_offset (FILE, SIZE, LABEL, OFFSET, BASE)
 
+/* Mark the CIE so that ld64 leaves the unwind information of GCC alone.  */
+#define ASM_OUTPUT_EH_CIE_EXTRA(FILE, COLUMN) \
+  darwin_output_eh_cie_extra (FILE, COLUMN)
+
 #define ASM_MAYBE_OUTPUT_ENCODED_ADDR_RTX(ASM_OUT_FILE, ENCODING, SIZE, ADDR, DONE)	\
       if (ENCODING == ASM_PREFERRED_EH_DATA_FORMAT (2, 1)) {				\
 	darwin_non_lazy_pcrel (ASM_OUT_FILE, ADDR);					\
