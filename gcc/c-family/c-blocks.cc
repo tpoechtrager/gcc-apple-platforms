@@ -18,10 +18,10 @@ along with GCC; see the file COPYING3.  If not see
 <http://www.gnu.org/licenses/>.  */
 
 #include "config.h"
+#define INCLUDE_STRING
+#define INCLUDE_MAP
+#define INCLUDE_VECTOR
 #include "system.h"
-#include <string>
-#include <map>
-#include <vector>
 #include "coretypes.h"
 #include "backend.h"
 #include "tm.h"
