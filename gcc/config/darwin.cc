@@ -31,6 +31,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "memmodel.h"
 #include "c-family/c-common.h"  /* enum rid.  */
 #include "tm_p.h"
+#include "dwarf2.h"
 #include "stringpool.h"
 #include "attribs.h"
 #include "insn-config.h"
@@ -2955,6 +2956,35 @@ darwin_emit_except_table_label (FILE *file)
   ASM_GENERATE_INTERNAL_LABEL (section_start_label, "GCC_except_table",
 			       except_table_label_num++);
   ASM_OUTPUT_LABEL (file, section_start_label);
+}
+
+/* Output the end of the CIE in __eh_frame.  ld64 makes compact unwind
+   information from the FDEs, but it takes the state at the end of the
+   function for the whole function.  The FDEs of GCC describe the epilogue,
+   so for most functions the result is a frame without any stack, and an
+   exception that passes them crashes.  A CIE that saves the return address
+   (COLUMN) twice at the same place tells ld64 to use the FDEs as they are.
+   The unwinders just see the same rule again.  */
+
+void
+darwin_output_eh_cie_extra (FILE *file, unsigned int column)
+{
+#if DARWIN_X86
+  /* The call has put the return address at CFA - 1 word, and the CIE says
+     so already.  */
+  fprintf (file, "\t.byte\t%#x,0x1\n", DW_CFA_offset | column);
+#elif DARWIN_AARCH64
+  /* The return address is in the link register here: take back the two
+     saves.  */
+  fprintf (file, "\t.byte\t%#x,0x1,%#x,0x1,%#x,%#x\n",
+	   DW_CFA_offset | column, DW_CFA_offset | column,
+	   DW_CFA_same_value, column);
+#else
+  /* ld64 has no compact unwind information for PowerPC and does not convert
+     the FDEs for 32-bit ARM.  */
+  (void) file;
+  (void) column;
+#endif
 }
 
 rtx
