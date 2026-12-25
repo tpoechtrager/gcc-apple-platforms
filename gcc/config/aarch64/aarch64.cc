@@ -7364,6 +7364,18 @@ aarch64_darwin_ilp32_variadic_result_p (const_tree type, const_tree fn)
 	  && stdarg_p (TREE_CODE (fn) == FUNCTION_DECL ? TREE_TYPE (fn) : fn));
 }
 
+/* __mfp8 is an integer type, but it is passed and returned in a SIMD
+   register.  Darwin extends narrow integers to 32 bits, which Clang does
+   not do for __mfp8, so the other bits of the register are undefined.  On
+   the stack Clang gives it a slot of 8 bytes, as for a vector.  */
+#if TARGET_MACHO
+static bool
+aarch64_darwin_mfp8_type_p (const_tree type)
+{
+  return type && TYPE_MAIN_VARIANT (type) == aarch64_mfp8_type_node;
+}
+#endif
+
 /* Return true if TYPE is a vector of at most 32 bits for Darwin.  Clang passes
    such an argument like a 32-bit integer: in a general register, or in a slot
    of four bytes on the stack.  */
@@ -8399,7 +8411,8 @@ on_stack:
       if (arg.named && aarch64_darwin_small_vector_p (type))
 	pcum->darwinpcs_arg_padding = PARM_BOUNDARY / 2;
       if (!pcum->named_p
-	  || aarch64_darwin_full_slot_p (type, is_ha, pcum->aapcs_vfp_rmode))
+	  || aarch64_darwin_full_slot_p (type, is_ha, pcum->aapcs_vfp_rmode)
+	  || aarch64_darwin_mfp8_type_p (type))
 	{
 	  pcum->aapcs_stack_words = size / UNITS_PER_WORD;
 	  pcum->darwinpcs_sub_word_offset = 0;
@@ -8771,7 +8784,8 @@ gcc_checking_assert (named_p == pcum->named_p);
   bool is_ha;
   aarch64_vfp_is_call_or_return_candidate (mode, type, &comp_mode, &nregs,
 					   &is_ha, /*silent*/true);
-  bool no_pack = aarch64_darwin_full_slot_p (type, is_ha, comp_mode);
+  bool no_pack = (aarch64_darwin_full_slot_p (type, is_ha, comp_mode)
+		  || aarch64_darwin_mfp8_type_p (type));
 
   bool in_reg = pcum->aapcs_reg != NULL_RTX;
 //		 || pcum->aapcs_nextncrn < num_pcs_arg_regs (pcum->pcs_variant);
@@ -8831,7 +8845,8 @@ gcc_checking_assert (named_p == pcum->named_p);
      on the stack is a multiple of 8 bytes.  */
   bool no_pack = (type
 		  && int_size_in_bytes (type) != 0
-		  && aarch64_darwin_full_slot_p (type, is_ha, comp_mode));
+		  && (aarch64_darwin_full_slot_p (type, is_ha, comp_mode)
+		      || aarch64_darwin_mfp8_type_p (type)));
 
   unsigned boundary = BITS_PER_UNIT;
   if (no_pack && pcum->aapcs_reg == NULL_RTX)
@@ -34341,14 +34356,17 @@ machine_mode
 aarch64_darwin_promote_fn_mode (const_tree type, machine_mode mode,
 			       int *punsignedp,
 			       const_tree funtype ATTRIBUTE_UNUSED,
-			       int for_return ATTRIBUTE_UNUSED)
+			       int for_return)
 {
   /* With the amended use of promote using cargs, the only cases that arrive
      here with for_return == 0 are from combine (where the value is definitely
      in a register) and for libcalls, where type == NULL.  We want to promote
      function return values in the callee, so this becomes pretty much
      unconditional now.  */
-  if (type != NULL_TREE)
+  /* FOR_RETURN is 2 for the pseudo that receives the result of a call,
+     which has the mode of promote_mode.  */
+  if (type != NULL_TREE
+      && (for_return == 2 || !aarch64_darwin_mfp8_type_p (type)))
     return promote_mode (type, mode, punsignedp);
   return mode;
 }
@@ -34365,6 +34383,8 @@ aarch64_darwin_promote_function_mode_ca (cumulative_args_t ca,
 {
   tree type = arg.type;
   machine_mode mode = arg.mode;
+  if (aarch64_darwin_mfp8_type_p (type))
+    return mode;
   machine_mode new_mode = promote_mode (type, mode, punsignedp);
   if (TARGET_ILP32 && type && POINTER_TYPE_P (type))
     {
