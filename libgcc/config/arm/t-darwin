@@ -25,6 +25,10 @@ LIB2ADD += $(srcdir)/config/arm/darwin-div.c
 # __sync_*_8 that GCC does not expand inline.
 ifeq ($(filter armv7k%,$(host_noncanonical)),)
 LIB2ADD += $(srcdir)/config/arm/darwin-atomic-8.c
+# Thumb-1 has no MCR, which the barrier uses before Armv7.
+LIB2ADD += $(srcdir)/config/arm/darwin-speculation-barrier.c
+darwin-speculation-barrier.o darwin-speculation-barrier_s.o: \
+	HOST_LIBGCC2_CFLAGS += -marm
 # Only the static libgcc has the NAND: libgcc_s.dylib is linked for iOS 6.0,
 # before the libSystem functions that it calls are visible.
 LIB2ADD_ST += $(srcdir)/config/arm/darwin-atomic-8-nand.c

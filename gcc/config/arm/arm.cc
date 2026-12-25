@@ -2643,6 +2643,10 @@ arm_init_libfuncs (void)
   if (arm_abi == ARM_ABI_AAPCS_LINUX)
     init_sync_libfuncs (MAX_SYNC_LIBFUNC_SIZE);
 
+  /* Also without the BPABI, as on Darwin, a speculation barrier calls
+     libgcc before Armv7.  */
+  speculation_barrier_libfunc = init_one_libfunc ("__speculation_barrier");
+
   /* There are no special library functions unless we are using the
      ARM BPABI.  */
   if (!TARGET_BPABI)
@@ -2918,7 +2922,6 @@ arm_init_libfuncs (void)
   if (TARGET_AAPCS_BASED)
     synchronize_libfunc = init_one_libfunc ("__sync_synchronize");
 
-  speculation_barrier_libfunc = init_one_libfunc ("__speculation_barrier");
 }
 
 /* Implement TARGET_FOLD_BUILTIN.  Only the subtargets add builtins to fold
