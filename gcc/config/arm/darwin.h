@@ -33,9 +33,12 @@ along with GCC; see the file COPYING3.  If not see
 #define TARGET_OS_CPP_BUILTINS()		\
   do {						\
     builtin_define ("__LITTLE_ENDIAN__");	\
-    /* Clang says 4 as well, whatever the alignment of the vectors.  */ \
-    cpp_undef (pfile, "__BIGGEST_ALIGNMENT__");	\
-    builtin_define ("__BIGGEST_ALIGNMENT__=4");	\
+    /* Clang says 4 as well, whatever the alignment of the vectors, and 8 on \
+       armv7k.  */						\
+    cpp_undef (pfile, "__BIGGEST_ALIGNMENT__");		\
+    builtin_define (TARGET_AAPCS16			\
+		    ? "__BIGGEST_ALIGNMENT__=8"		\
+		    : "__BIGGEST_ALIGNMENT__=4");	\
     darwin_cpp_builtins (pfile);		\
   } while (0)
 
@@ -53,7 +56,9 @@ along with GCC; see the file COPYING3.  If not see
    exceptions is hidden in libSystem for iOS before 5.0, and the linker wants a
    crt1.o that the SDK of iOS 11 does not have for iOS before 6.0.  For armv6,
    config.gcc sets the last version that runs on it.  */
+#ifndef DARWIN_DEFAULT_PLATFORM_OS
 #define DARWIN_DEFAULT_PLATFORM_OS "ios"
+#endif
 #ifndef DARWIN_DEFAULT_PLATFORM_VERSION
 #define DARWIN_DEFAULT_PLATFORM_VERSION "6.0"
 #endif
@@ -138,12 +143,15 @@ along with GCC; see the file COPYING3.  If not see
    and "armv6" for all variants of ARMv6.  ARCH_CANONICAL_SPECS makes -march=
    for -mcpu= too.  The CPU swift has the architecture armv7s.  */
 #define DARWIN_ARCH_SPEC \
-  "%{march=armv7s*:armv7s;march=armv6*:armv6;:armv7}"
+  "%{mabi=aapcs16:armv7k;march=armv7s*|mcpu=swift:armv7s;" \
+  "march=armv6*:armv6;:armv7}"
 
-/* ARMv6 has only 16-bit Thumb, which is not supported.  */
+/* ARMv6 has only 16-bit Thumb, which is not supported.  The code for armv7k
+   is Thumb-2 by default, as Clang's.  */
 #define DARWIN_MODE_SPECS						\
   "%{!marm:%{!mthumb:							\
-     %{march=armv6*|mcpu=arm11*|mcpu=mpcore*:-marm}}}"
+     %{march=armv6*|mcpu=arm11*|mcpu=mpcore*:-marm;			\
+       mabi=aapcs16:-mthumb}}}"
 
 #undef SUBTARGET_EXTRA_SPECS
 #define SUBTARGET_EXTRA_SPECS					\
@@ -161,11 +169,13 @@ along with GCC; see the file COPYING3.  If not see
 #undef ENDFILE_SPEC
 #define ENDFILE_SPEC " " TM_DESTRUCTOR
 
-/* The start files of iOS.  From iOS 6 on, programs need none.  */
+/* The start files of iOS.  From iOS 6 on, programs need none, and neither do
+   those of watchOS, which has no version of iOS.  */
 #undef DARWIN_CRT1_SPEC
 #define DARWIN_CRT1_SPEC						\
-  "%:version-compare(< 3.1 mios-version-min= -lcrt1.o)			\
-   %:version-compare(>< 3.1 6.0 mios-version-min= -lcrt1.3.1.o)		\
+  "%{!mabi=aapcs16:							\
+     %:version-compare(< 3.1 mios-version-min= -lcrt1.o)		\
+     %:version-compare(>< 3.1 6.0 mios-version-min= -lcrt1.3.1.o)}	\
    %{fgnu-tm: -lcrttms.o}"
 
 #undef DARWIN_CRT3_SPEC
@@ -173,12 +183,22 @@ along with GCC; see the file COPYING3.  If not see
 
 #undef DARWIN_DYLIB1_SPEC
 #define DARWIN_DYLIB1_SPEC						\
-  "%:version-compare(< 3.1 mios-version-min= -ldylib1.o)"
+  "%{!mabi=aapcs16:%:version-compare(< 3.1 mios-version-min= -ldylib1.o)}"
 
 #undef DARWIN_BUNDLE1_SPEC
 #define DARWIN_BUNDLE1_SPEC						\
-  "%{!static:%:version-compare(< 3.1 mios-version-min= -lbundle1.o)	\
+  "%{!static:%{!mabi=aapcs16:						\
+	       %:version-compare(< 3.1 mios-version-min= -lbundle1.o)}	\
 	     %{fgnu-tm: -lcrttms.o}}"
+
+/* The compact unwind information of Clang's objects is needed to unwind
+   through their frames, so armv7k does not pass -no_compact_unwind, which
+   darwin.h does for the targets that have GCC's unwind tables only.  ld64
+   makes the compact unwind information of the DWARF tables of GCC.  */
+#undef DARWIN_NOCOMPACT_UNWIND
+#define DARWIN_NOCOMPACT_UNWIND						\
+  "%{!mcompact-unwind:%{!mabi=aapcs16:%{!fuse-ld=lld:			\
+     %:version-compare(>= 10.6 mmacosx-version-min= -no_compact_unwind)}}}"
 
 /* Before iOS 5, the unwinder for SJLJ exceptions is in libgcc_s.1.dylib of the
    system.  Before iOS 7.0, libSystem has no __atomic_*_8 functions, and
@@ -187,7 +207,10 @@ along with GCC; see the file COPYING3.  If not see
    linker takes them from libSystem.  */
 #undef LIB_SPEC
 #define LIB_SPEC							\
-  "%{!static:-lSystem %:version-compare(< 5.0 mios-version-min= -lgcc_s.1)}"
+  "%{!static:-lSystem %{!mabi=aapcs16:					\
+     %:version-compare(< 5.0 mios-version-min= -lgcc_s.1)}}		\
+   %{!mabi=aapcs16:							\
+     %:version-compare(< 7.0 mios-version-min= -latomic8_pre7)}"
 
 /* Darwin binds locally for PIC code (the default).  */
 #undef TARGET_BINDS_LOCAL_P
@@ -221,7 +244,8 @@ along with GCC; see the file COPYING3.  If not see
 #define FUNCTION_PROFILER(FILE, LABELNO) \
   sorry ("profiling is not supported on this target")
 
-/* iOS on ARM uses SJLJ exceptions, not DWARF unwind tables.  */
+/* iOS on ARM uses SJLJ exceptions, not DWARF unwind tables, but armv7k
+   does (arm_except_unwind_info).  */
 #undef DWARF2_UNWIND_INFO
 #define DWARF2_UNWIND_INFO 0
 
@@ -232,8 +256,9 @@ along with GCC; see the file COPYING3.  If not see
 #undef DEFAULT_SIGNED_CHAR
 #define DEFAULT_SIGNED_CHAR 1
 
+/* Clang's ptrdiff_t is long on armv7k.  */
 #undef PTRDIFF_TYPE
-#define PTRDIFF_TYPE "int"
+#define PTRDIFF_TYPE (TARGET_AAPCS16 ? "long int" : "int")
 
 /* Heap trampolines are a table of finished trampolines in libheapt_w.a.  */
 #undef DARWIN_HEAP_T_LIB

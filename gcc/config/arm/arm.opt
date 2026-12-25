@@ -60,6 +60,9 @@ Enum(arm_abi_type) String(aapcs) Value(ARM_ABI_AAPCS)
 EnumValue
 Enum(arm_abi_type) String(aapcs-linux) Value(ARM_ABI_AAPCS_LINUX)
 
+EnumValue
+Enum(arm_abi_type) String(aapcs16) Value(ARM_ABI_AAPCS16)
+
 mabort-on-noreturn
 Target Mask(ABORT_NORETURN)
 Generate a call to abort if a noreturn function returns.

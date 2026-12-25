@@ -236,6 +236,8 @@ static tree arm_get_cookie_size (tree);
 static bool arm_cookie_has_size (void);
 static bool arm_cxx_cdtor_returns_this (void);
 static bool arm_cxx_key_method_may_be_inline (void);
+static bool arm_cxx_layout_pod_is_cxx11 (void);
+static bool arm_is_empty_record (const_tree);
 static void arm_cxx_determine_class_data_visibility (tree);
 static bool arm_cxx_class_data_always_comdat (void);
 static bool arm_cxx_use_aeabi_atexit (void);
@@ -636,6 +638,12 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 
 #undef TARGET_CXX_KEY_METHOD_MAY_BE_INLINE
 #define TARGET_CXX_KEY_METHOD_MAY_BE_INLINE arm_cxx_key_method_may_be_inline
+
+#undef TARGET_CXX_LAYOUT_POD_IS_CXX11
+#define TARGET_CXX_LAYOUT_POD_IS_CXX11 arm_cxx_layout_pod_is_cxx11
+
+#undef TARGET_EMPTY_RECORD_P
+#define TARGET_EMPTY_RECORD_P arm_is_empty_record
 
 #undef TARGET_CXX_USE_AEABI_ATEXIT
 #define TARGET_CXX_USE_AEABI_ATEXIT arm_cxx_use_aeabi_atexit
@@ -2949,6 +2957,11 @@ arm_build_builtin_va_list (void)
   tree va_list_name;
   tree ap_field;
 
+  /* Apple's armv7k has the va_list of the APCS, a "char *", which is what
+     Clang uses.  */
+  if (TARGET_AAPCS16)
+    return build_pointer_type (char_type_node);
+
   if (!TARGET_AAPCS_BASED)
     return std_build_builtin_va_list ();
 
@@ -4007,6 +4020,11 @@ arm_option_reconfigure_globals (void)
       arm_fp16_format = ARM_FP16_FORMAT_IEEE;
     }
 
+  /* Clang has __fp16 and _Float16 in the IEEE format on armv7k, which has the
+     conversion instructions.  */
+  if (arm_fp16_format == ARM_FP16_FORMAT_DEFAULT && TARGET_AAPCS16)
+    arm_fp16_format = ARM_FP16_FORMAT_IEEE;
+
   if (arm_fp16_format == ARM_FP16_FORMAT_DEFAULT)
     arm_fp16_format = ARM_FP16_FORMAT_NONE;
 
@@ -4098,7 +4116,12 @@ arm_options_perform_arch_sanity_checks (void)
     error ("ARMv8-M Security Extensions incompatible with selected FPU");
 
 
-  if (TARGET_AAPCS_BASED)
+  if (TARGET_AAPCS16 && !TARGET_MACHO)
+    error ("%<-mabi=aapcs16%> is only supported on Darwin");
+  else if (TARGET_AAPCS16 && !TARGET_HARD_FLOAT_ABI)
+    error ("%<-mabi=aapcs16%> requires %<-mfloat-abi=hard%>");
+
+  if (TARGET_AAPCS_PCS)
     {
       if (TARGET_HARD_FLOAT_ABI)
 	{
@@ -6028,7 +6051,15 @@ arm_function_value(const_tree type, const_tree func,
 
   mode = TYPE_MODE (type);
 
-  if (TARGET_AAPCS_BASED)
+  /* Clang returns the elements of a small vector in wider lanes, which are
+     in r0 to r3, or in d0 for armv7k.  */
+  if (VECTOR_TYPE_P (type)
+      && arm_return_widened_vector_mode (type) != VOIDmode)
+    return gen_rtx_REG (arm_return_widened_vector_mode (type),
+			(TARGET_AAPCS16 && TARGET_HARD_FLOAT
+			 ? FIRST_VFP_REGNUM : R0_REGNUM));
+
+  if (TARGET_AAPCS_PCS)
     return aapcs_allocate_return_reg (mode, type, func);
 
   /* Promote integer types.  */
@@ -6082,6 +6113,11 @@ add_libcall (libcall_table_type *htab, rtx libcall)
 static bool
 arm_libcall_uses_aapcs_base (const_rtx libcall)
 {
+  /* Clang calls the helpers of compiler-rt with the VFP registers on
+     armv7k.  */
+  if (TARGET_AAPCS16)
+    return false;
+
   static bool init_done = false;
   static libcall_table_type *libcall_htab = NULL;
 
@@ -6176,7 +6212,7 @@ arm_libcall_uses_aapcs_base (const_rtx libcall)
 static rtx
 arm_libcall_value_1 (machine_mode mode)
 {
-  if (TARGET_AAPCS_BASED)
+  if (TARGET_AAPCS_PCS)
     return aapcs_libcall_value (mode);
   else
     return gen_rtx_REG (mode, ARG_REGISTER (1));
@@ -6188,7 +6224,16 @@ arm_libcall_value_1 (machine_mode mode)
 static rtx
 arm_libcall_value (machine_mode mode, const_rtx libcall)
 {
-  if (TARGET_AAPCS_BASED && arm_pcs_default != ARM_PCS_AAPCS
+  /* The helper that truncates a double to half precision returns the result
+     as an integer in r0 on armv7k, as that of compiler-rt does, although the
+     other floating point results of helpers are in VFP registers.
+     __floatbitinthf of libgcc is an ordinary function, which returns its
+     _Float16 in s0.  */
+  if (TARGET_AAPCS16 && mode == HFmode
+      && !(libcall && !strcmp (XSTR (libcall, 0), "__floatbitinthf")))
+    return gen_rtx_REG (mode, ARG_REGISTER (1));
+
+  if (TARGET_AAPCS_PCS && arm_pcs_default != ARM_PCS_AAPCS
       && GET_MODE_CLASS (mode) == MODE_FLOAT)
     {
       /* The following libcalls return their result in integer registers,
@@ -6208,7 +6253,7 @@ arm_function_value_regno_p (const unsigned int regno)
 {
   if (regno == ARG_REGISTER (1)
       || (TARGET_32BIT
-	  && TARGET_AAPCS_BASED
+	  && TARGET_AAPCS_PCS
 	  && TARGET_HARD_FLOAT
 	  && regno == FIRST_VFP_REGNUM))
     return true;
@@ -6342,7 +6387,7 @@ arm_return_in_memory (const_tree type, const_tree fntype)
 
   size = int_size_in_bytes (type);  /* Negative if not fixed size.  */
 
-  if (TARGET_AAPCS_BASED)
+  if (TARGET_AAPCS_PCS)
     {
       /* Simple, non-aggregate types (ie not including vectors and
 	 complex) are always returned in a register (or registers).
@@ -6372,6 +6417,11 @@ arm_return_in_memory (const_tree type, const_tree fntype)
 	 we only have four call-clobbered registers to play with).  */
       if (TREE_CODE (type) == VECTOR_TYPE)
 	return (size < 0 || size > (4 * UNITS_PER_WORD));
+
+      /* The aggregates of up to 16 bytes that are no candidates for VFP
+	 registers are returned in r0 to r3.  */
+      if (TARGET_AAPCS16 && size >= 0 && size <= 4 * UNITS_PER_WORD)
+	return false;
 
       /* The rest go in memory.  */
       return true;
@@ -6544,7 +6594,7 @@ arm_get_pcs_model (const_tree type, const_tree decl ATTRIBUTE_UNUSED)
       user_convention = true;
     }
 
-  if (TARGET_AAPCS_BASED)
+  if (TARGET_AAPCS_PCS)
     {
       /* Detect varargs functions.  These always use the base rules
 	 (no argument is ever a candidate for a co-processor
@@ -7245,6 +7295,25 @@ aapcs_allocate_return_reg (machine_mode mode, const_tree type,
 							     mode, type);
     }
 
+  /* Apple's armv7k returns an aggregate of up to 16 bytes, which is not a
+     candidate for VFP registers, in r0 to r3.  */
+  if (TARGET_AAPCS16
+      && type
+      && (AGGREGATE_TYPE_P (type) || TREE_CODE (type) == COMPLEX_TYPE)
+      && !TYPE_EMPTY_P (type)
+      && int_size_in_bytes (type) > UNITS_PER_WORD)
+    {
+      int n = (int_size_in_bytes (type) + UNITS_PER_WORD - 1) / UNITS_PER_WORD;
+      rtx parts[4];
+
+      gcc_assert (n <= 4);
+      for (int i = 0; i < n; i++)
+	parts[i] = gen_rtx_EXPR_LIST (VOIDmode,
+				      gen_rtx_REG (SImode, R0_REGNUM + i),
+				      GEN_INT (i * UNITS_PER_WORD));
+      return gen_rtx_PARALLEL (mode, gen_rtvec_v (n, parts));
+    }
+
   /* Promotes small structs returned in a register to full-word size
      for big-endian AAPCS.  */
   if (type && arm_return_in_msb (type))
@@ -7455,6 +7524,11 @@ arm_needs_doubleword_align (machine_mode mode, const_tree type)
       return 0;
     }
 
+  /* Apple's armv7k, like Clang, uses the alignment of the type, also for
+     aggregates.  */
+  if (TARGET_AAPCS16)
+    return TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) > PARM_BOUNDARY;
+
   /* Scalar and vector types: Use natural alignment, i.e. of base type.  */
   if (!AGGREGATE_TYPE_P (type))
     return TYPE_ALIGN (TYPE_MAIN_VARIANT (type)) > PARM_BOUNDARY;
@@ -7643,7 +7717,28 @@ arm_function_arg_advance (cumulative_args_t pcum_v,
 static bool
 arm_pass_by_reference (cumulative_args_t, const function_arg_info &arg)
 {
-  return arg.type && TREE_CODE (TYPE_SIZE (arg.type)) != INTEGER_CST;
+  if (!arg.type)
+    return false;
+  if (TREE_CODE (TYPE_SIZE (arg.type)) != INTEGER_CST)
+    return true;
+  if (TARGET_MACHO && TYPE_EMPTY_P (arg.type))
+    return false;
+
+  /* On armv7k, an aggregate of more than 16 bytes that is no homogeneous
+     aggregate is passed by reference, also to a function with a variable
+     number of arguments.  */
+  if (TARGET_AAPCS16
+      && (AGGREGATE_TYPE_P (arg.type) || TREE_CODE (arg.type) == COMPLEX_TYPE)
+      && int_size_in_bytes (arg.type) > 16)
+    {
+      machine_mode base_mode;
+      int count;
+      return !aapcs_vfp_is_call_or_return_candidate (ARM_PCS_AAPCS_VFP,
+						     TYPE_MODE (arg.type),
+						     arg.type, &base_mode,
+						     &count);
+    }
+  return false;
 }
 
 /* Encode the current state of the #pragma [no_]long_calls.  */
@@ -19494,6 +19589,27 @@ arm_emit_movpair (rtx dest, rtx src)
    set_unique_reg_note (insn, REG_EQUAL, copy_rtx (src));
  }
 
+/* Output an LDRD or STRD instruction whose template ends the mnemonic with
+   "%?\t%N, ".  Clang's assembler, unlike the GNU one, wants the second
+   register of the pair as well.  */
+static void
+arm_output_ldrd_strd (const char *tmpl, rtx *operands)
+{
+  if (!TARGET_MACHO)
+    {
+      output_asm_insn (tmpl, operands);
+      return;
+    }
+
+  /* TMPL is "ldrd%?\t%N, ...": insert ", %HN" after "%N".  */
+  char buf[64];
+  const char *p = strstr (tmpl, "\t%");
+  gcc_assert (p && ISDIGIT (p[2]) && strlen (tmpl) + 4 < sizeof buf);
+  snprintf (buf, sizeof buf, "%.*s, %%H%c%s", (int) (p + 3 - tmpl), tmpl,
+	    p[2], p + 3);
+  output_asm_insn (buf, operands);
+}
+
 /* Output a move between double words.  It must be REG<-MEM
    or MEM<-REG.  */
 const char *
@@ -19532,7 +19648,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	    {
 	      if (can_ldrd
 		  && !(fix_cm3_ldrd && reg0 == REGNO(XEXP (operands[1], 0))))
-		output_asm_insn ("ldrd%?\t%0, [%m1]", operands);
+		arm_output_ldrd_strd ("ldrd%?\t%0, [%m1]", operands);
 	      else
 		output_asm_insn ("ldmia%?\t%m1, %M0", operands);
 	    }
@@ -19541,14 +19657,14 @@ output_move_double (rtx *operands, bool emit, int *count)
 	case PRE_INC:
 	  gcc_assert (can_ldrd);
 	  if (emit)
-	    output_asm_insn ("ldrd%?\t%0, [%m1, #8]!", operands);
+	    arm_output_ldrd_strd ("ldrd%?\t%0, [%m1, #8]!", operands);
 	  break;
 
 	case PRE_DEC:
 	  if (emit)
 	    {
 	      if (can_ldrd)
-		output_asm_insn ("ldrd%?\t%0, [%m1, #-8]!", operands);
+		arm_output_ldrd_strd ("ldrd%?\t%0, [%m1, #-8]!", operands);
 	      else
 		output_asm_insn ("ldmdb%?\t%m1!, %M0", operands);
 	    }
@@ -19558,7 +19674,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	  if (emit)
 	    {
 	      if (can_ldrd)
-		output_asm_insn ("ldrd%?\t%0, [%m1], #8", operands);
+		arm_output_ldrd_strd ("ldrd%?\t%0, [%m1], #8", operands);
 	      else
 		output_asm_insn ("ldmia%?\t%m1!, %M0", operands);
 	    }
@@ -19567,7 +19683,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	case POST_DEC:
 	  gcc_assert (can_ldrd);
 	  if (emit)
-	    output_asm_insn ("ldrd%?\t%0, [%m1], #-8", operands);
+	    arm_output_ldrd_strd ("ldrd%?\t%0, [%m1], #-8", operands);
 	  break;
 
 	case PRE_MODIFY:
@@ -19589,7 +19705,8 @@ output_move_double (rtx *operands, bool emit, int *count)
 		    {
 		      gcc_assert (can_ldrd);
 		      output_asm_insn ("add%?\t%1, %1, %2", otherops);
-		      output_asm_insn ("ldrd%?\t%0, [%1] @split", otherops);
+		      arm_output_ldrd_strd ("ldrd%?\t%0, [%1] @split",
+					    otherops);
 		    }
 		  if (count)
 		    *count = 2;
@@ -19604,7 +19721,8 @@ output_move_double (rtx *operands, bool emit, int *count)
 			  && INTVAL (otherops[2]) < 256)))
 		    {
 		      if (emit)
-			output_asm_insn ("ldrd%?\t%0, [%1, %2]!", otherops);
+			arm_output_ldrd_strd ("ldrd%?\t%0, [%1, %2]!",
+					      otherops);
 		    }
 		  else
 		    {
@@ -19629,7 +19747,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 		      && INTVAL (otherops[2]) < 256)))
 		{
 		  if (emit)
-		    output_asm_insn ("ldrd%?\t%0, [%1], %2", otherops);
+		    arm_output_ldrd_strd ("ldrd%?\t%0, [%1], %2", otherops);
 		}
 	      else
 		{
@@ -19658,7 +19776,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	  if (emit)
 	    {
 	      if (can_ldrd)
-		output_asm_insn ("ldrd%?\t%0, [%1]", operands);
+		arm_output_ldrd_strd ("ldrd%?\t%0, [%1]", operands);
 	      else
 		output_asm_insn ("ldmia%?\t%1, %M0", operands);
 	    }
@@ -19724,7 +19842,8 @@ output_move_double (rtx *operands, bool emit, int *count)
 			  if (emit)
 			    {
 			      output_asm_insn ("add%?\t%0, %1, %2", otherops);
-			      output_asm_insn ("ldrd%?\t%0, [%1]", operands);
+			      arm_output_ldrd_strd ("ldrd%?\t%0, [%1]",
+						    operands);
 			    }
 			  if (count)
 			    *count = 2;
@@ -19733,7 +19852,8 @@ output_move_double (rtx *operands, bool emit, int *count)
 			{
 			  otherops[0] = operands[0];
 			  if (emit)
-			    output_asm_insn ("ldrd%?\t%0, [%1, %2]", otherops);
+			    arm_output_ldrd_strd ("ldrd%?\t%0, [%1, %2]",
+						  otherops);
 			}
 		      return "";
 		    }
@@ -19764,7 +19884,8 @@ output_move_double (rtx *operands, bool emit, int *count)
 		*count = 2;
 
 	      if (can_ldrd)
-		return "ldrd%?\t%0, [%1]";
+		return (TARGET_MACHO ? "ldrd%?\t%0, %H0, [%1]"
+			: "ldrd%?\t%0, [%1]");
 
 	      return "ldmia%?\t%1, %M0";
 	    }
@@ -19815,7 +19936,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	  if (emit)
 	    {
 	      if (allow_strd)
-		output_asm_insn ("strd%?\t%1, [%m0]", operands);
+		arm_output_ldrd_strd ("strd%?\t%1, [%m0]", operands);
 	      else
 		output_asm_insn ("stm%?\t%m0, %M1", operands);
 	    }
@@ -19824,14 +19945,14 @@ output_move_double (rtx *operands, bool emit, int *count)
         case PRE_INC:
 	  gcc_assert (allow_strd);
 	  if (emit)
-	    output_asm_insn ("strd%?\t%1, [%m0, #8]!", operands);
+	    arm_output_ldrd_strd ("strd%?\t%1, [%m0, #8]!", operands);
 	  break;
 
         case PRE_DEC:
 	  if (emit)
 	    {
 	      if (allow_strd)
-		output_asm_insn ("strd%?\t%1, [%m0, #-8]!", operands);
+		arm_output_ldrd_strd ("strd%?\t%1, [%m0, #-8]!", operands);
 	      else
 		output_asm_insn ("stmdb%?\t%m0!, %M1", operands);
 	    }
@@ -19841,7 +19962,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	  if (emit)
 	    {
 	      if (allow_strd)
-		output_asm_insn ("strd%?\t%1, [%m0], #8", operands);
+		arm_output_ldrd_strd ("strd%?\t%1, [%m0], #8", operands);
 	      else
 		output_asm_insn ("stm%?\t%m0!, %M1", operands);
 	    }
@@ -19850,7 +19971,7 @@ output_move_double (rtx *operands, bool emit, int *count)
         case POST_DEC:
 	  gcc_assert (allow_strd);
 	  if (emit)
-	    output_asm_insn ("strd%?\t%1, [%m0], #-8", operands);
+	    arm_output_ldrd_strd ("strd%?\t%1, [%m0], #-8", operands);
 	  break;
 
 	case PRE_MODIFY:
@@ -19888,12 +20009,12 @@ output_move_double (rtx *operands, bool emit, int *count)
 	  else if (GET_CODE (XEXP (operands[0], 0)) == PRE_MODIFY)
 	    {
 	      if (emit)
-		output_asm_insn ("strd%?\t%0, [%1, %2]!", otherops);
+		arm_output_ldrd_strd ("strd%?\t%0, [%1, %2]!", otherops);
 	    }
 	  else
 	    {
 	      if (emit)
-		output_asm_insn ("strd%?\t%0, [%1], %2", otherops);
+		arm_output_ldrd_strd ("strd%?\t%0, [%1], %2", otherops);
 	    }
 	  break;
 
@@ -19933,7 +20054,7 @@ output_move_double (rtx *operands, bool emit, int *count)
 	      otherops[0] = operands[1];
 	      otherops[1] = XEXP (XEXP (operands[0], 0), 0);
 	      if (emit)
-		output_asm_insn ("strd%?\t%0, [%1, %2]", otherops);
+		arm_output_ldrd_strd ("strd%?\t%0, [%1, %2]", otherops);
 	      return "";
 	    }
 	  /* Fall through */
@@ -22581,15 +22702,18 @@ arm_compute_frame_layout (void)
       return;
     }
 
-  /* Ensure SFP has the correct alignment.  */
+  /* Ensure SFP has the correct alignment.  The stack of armv7k is 16 byte
+     aligned.  */
+  int stack_align = STACK_BOUNDARY / BITS_PER_UNIT;
   if (ARM_DOUBLEWORD_ALIGN
-      && (offsets->soft_frame & 7))
+      && (offsets->soft_frame & (stack_align - 1)))
     {
-      offsets->soft_frame += 4;
+      int pad = stack_align - (offsets->soft_frame & (stack_align - 1));
+      offsets->soft_frame += pad;
       /* Try to align stack by pushing an extra reg.  Don't bother doing this
          when there is a stack frame as the alignment will be rolled into
 	 the normal stack adjustment.  */
-      if (frame_size + crtl->outgoing_args_size == 0)
+      if (pad == 4 && frame_size + crtl->outgoing_args_size == 0)
 	{
 	  int reg = -1;
 
@@ -22649,10 +22773,11 @@ arm_compute_frame_layout (void)
 
   if (ARM_DOUBLEWORD_ALIGN)
     {
-      /* Ensure SP remains doubleword aligned.  */
-      if (offsets->outgoing_args & 7)
-	offsets->outgoing_args += 4;
-      gcc_assert (!(offsets->outgoing_args & 7));
+      /* Ensure SP remains doubleword aligned (16 byte aligned on armv7k).  */
+      if (offsets->outgoing_args & (stack_align - 1))
+	offsets->outgoing_args
+	  += stack_align - (offsets->outgoing_args & (stack_align - 1));
+      gcc_assert (!(offsets->outgoing_args & (stack_align - 1)));
     }
 }
 
@@ -26877,7 +27002,7 @@ thumb1_expand_prologue (void)
     {
       unsigned pushable_regs;
       unsigned next_hi_reg;
-      unsigned arg_regs_num = TARGET_AAPCS_BASED ? crtl->args.info.aapcs_ncrn
+      unsigned arg_regs_num = TARGET_AAPCS_PCS ? crtl->args.info.aapcs_ncrn
 						 : crtl->args.info.nregs;
       unsigned arg_regs_mask = (1 << arg_regs_num) - 1;
 
@@ -29081,7 +29206,33 @@ arm_cxx_cdtor_returns_this (void)
 static bool
 arm_cxx_key_method_may_be_inline (void)
 {
-  return !TARGET_AAPCS_BASED;
+  return !TARGET_AAPCS_BASED && !TARGET_AAPCS16;
+}
+
+/* Implement TARGET_CXX_LAYOUT_POD_IS_CXX11.  Apple's armv7k follows Clang,
+   whose ABI for watchOS uses the C++11 rules of POD.  */
+
+static bool
+arm_cxx_layout_pod_is_cxx11 (void)
+{
+  return TARGET_AAPCS16;
+}
+
+/* Implement TARGET_EMPTY_RECORD_P.  Clang for Darwin does not pass empty
+   structures, see darwin_empty_record_p.  On armv7k this includes empty
+   classes; with APCS, a C++ class is passed like any other, so only C
+   structures can be empty there.  */
+
+static bool
+arm_is_empty_record (const_tree type ATTRIBUTE_UNUSED)
+{
+#if TARGET_MACHO
+  if (TARGET_AAPCS16)
+    return darwin_empty_record_p (type, darwin_cxx_p ());
+  return !darwin_cxx_p () && darwin_empty_record_p (type, false);
+#else
+  return false;
+#endif
 }
 
 static void
@@ -29404,6 +29555,11 @@ arm_debugger_regno (unsigned int regno)
 
   if (IS_VFP_REGNUM (regno))
     {
+      /* Apple's unwinder and Clang know the D registers only, and the S
+	 registers as the halves of them.  */
+      if (TARGET_AAPCS16 && !(regno & 1))
+	return 256 + (regno - FIRST_VFP_REGNUM) / 2;
+
       /* See comment in arm_dwarf_register_span.  */
       if (VFP_REGNO_OK_FOR_SINGLE (regno))
 	return 64 + regno - FIRST_VFP_REGNUM;
@@ -29441,7 +29597,7 @@ arm_dwarf_register_span (rtx rtl)
      legacy encodings.  We also use these encodings for D0-D15 for
      compatibility with older debuggers.  */
   mode = GET_MODE (rtl);
-  if (GET_MODE_SIZE (mode) < 8)
+  if (GET_MODE_SIZE (mode) < 8 || TARGET_AAPCS16)
     return NULL_RTX;
 
   if (VFP_REGNO_OK_FOR_SINGLE (regno))
@@ -35513,7 +35669,7 @@ arm_bitint_type_info (int n, struct bitint_info *info)
   /* Apple's APCS targets, armv6 and armv7, round a _BitInt of more than 64
      bits to 4 bytes and align it to 4, as Clang does.  armv7k does not.  */
   if (n > 64)
-    info->abi_limb_mode = TARGET_MACHO ? SImode : DImode;
+    info->abi_limb_mode = TARGET_MACHO && !TARGET_AAPCS16 ? SImode : DImode;
   else
     info->abi_limb_mode = info->limb_mode;
   info->big_endian = TARGET_BIG_END;

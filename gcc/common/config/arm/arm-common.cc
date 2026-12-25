@@ -66,6 +66,10 @@ arm_except_unwind_info (struct gcc_options *opts)
 	return UI_TARGET;
     }
 
+  /* ... Apple's armv7k always uses DWARF2 EH...  */
+  if (opts->x_arm_abi == ARM_ABI_AAPCS16)
+    return UI_DWARF2;
+
   /* ... honor target configurations requesting DWARF2 EH...  */
 #ifdef DWARF2_UNWIND_INFO
   if (DWARF2_UNWIND_INFO)
