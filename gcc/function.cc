@@ -2711,7 +2711,8 @@ assign_parm_is_stack_parm (struct assign_parm_data_all *all,
    stack space by the ABI, find it.  */
 
 static void
-assign_parm_find_stack_rtl (tree parm, struct assign_parm_data_one *data)
+assign_parm_find_stack_rtl (tree parm, struct assign_parm_data_one *data,
+			    HOST_WIDE_INT pretend_args_size)
 {
   rtx offset_rtx, stack_parm;
   unsigned int align, boundary;
@@ -2778,6 +2779,18 @@ assign_parm_find_stack_rtl (tree parm, struct assign_parm_data_one *data)
       unsigned int offset_align = known_alignment (offset) * BITS_PER_UNIT;
       if (offset_align != 0)
 	align = MIN (align, offset_align);
+    }
+  /* The internal arg pointer points to the start of the pretend args, so
+     an argument that starts there, split between registers and the stack
+     or the last named one of a variadic function, is as aligned as its
+     distance to the stack arguments and not necessarily as BOUNDARY.  */
+  if (!ARGS_GROW_DOWNWARD
+      && poly_int_rtx_p (offset_rtx, &offset)
+      && known_lt (offset, pretend_args_size))
+    {
+      unsigned int real_align
+	= known_alignment (pretend_args_size - offset) * BITS_PER_UNIT;
+      align = MIN (align, MIN (real_align, STACK_BOUNDARY));
     }
   set_mem_align (stack_parm, align);
 
@@ -3747,13 +3760,33 @@ assign_parms (tree fndecl)
 	    }
 	}
 
+      /* A target without strict argument naming sees the last named argument
+	 of a variadic function as unnamed, although part of it can arrive in
+	 registers and then starts in the pretend args.  Ask on a copy of the
+	 argument position, before it is laid out as unnamed.  */
+      int last_named_partial = 0;
+      if (cfun->stdarg && !DECL_CHAIN (parm) && !data.arg.named
+	  && (targetm.calls.function_arg_boundary (data.arg.mode, data.arg.type)
+	      > PARM_BOUNDARY))
+	{
+	  CUMULATIVE_ARGS args = all.args_so_far_v;
+	  function_arg_info named_arg = data.arg;
+	  named_arg.named = true;
+	  last_named_partial
+	    = targetm.calls.arg_partial_bytes (pack_cumulative_args (&args),
+					       named_arg);
+	}
+
       /* Find out where the parameter arrives in this function.  */
       assign_parm_find_entry_rtl (&all, &data);
 
       /* Find out where stack space for this parameter might be.  */
       if (assign_parm_is_stack_parm (&all, &data))
 	{
-	  assign_parm_find_stack_rtl (parm, &data);
+	  assign_parm_find_stack_rtl (parm, &data,
+				      (last_named_partial != 0
+				       ? last_named_partial
+				       : all.pretend_args_size));
 	  assign_parm_adjust_entry_rtl (&data);
 	  /* For arguments that occupy no space in the parameter
 	     passing area, have non-zero size and have address taken,
