@@ -40065,25 +40065,35 @@ cp_parser_objc_method_type (cp_parser* parser)
     return false;
 }
 
-/* Parse an Objective-C protocol qualifier.  */
+/* Parse an Objective-C protocol qualifier.  The nullability qualifiers of
+   Clang without the leading underscores, which the SDK headers use in method
+   types, are skipped and returned in *NULLABILITY.  They are only keywords
+   here.  */
 
 static tree
-cp_parser_objc_protocol_qualifiers (cp_parser* parser)
+cp_parser_objc_protocol_qualifiers (cp_parser* parser, tree *nullability)
 {
   tree quals = NULL_TREE, node;
   cp_token *token = cp_lexer_peek_token (parser->lexer);
 
   node = token->u.value;
 
-  while (node && identifier_p (node)
-	 && (node == ridpointers [(int) RID_IN]
-	     || node == ridpointers [(int) RID_OUT]
-	     || node == ridpointers [(int) RID_INOUT]
-	     || node == ridpointers [(int) RID_BYCOPY]
-	     || node == ridpointers [(int) RID_BYREF]
-	     || node == ridpointers [(int) RID_ONEWAY]))
+  while (node && identifier_p (node))
     {
-      quals = tree_cons (NULL_TREE, node, quals);
+      if (node == ridpointers [(int) RID_IN]
+	  || node == ridpointers [(int) RID_OUT]
+	  || node == ridpointers [(int) RID_INOUT]
+	  || node == ridpointers [(int) RID_BYCOPY]
+	  || node == ridpointers [(int) RID_BYREF]
+	  || node == ridpointers [(int) RID_ONEWAY])
+	quals = tree_cons (NULL_TREE, node, quals);
+      /* "null_resettable" is only a property attribute.  */
+      else if (id_equal (node, "nullable")
+	       || id_equal (node, "nonnull")
+	       || id_equal (node, "null_unspecified"))
+	*nullability = node;
+      else
+	break;
       cp_lexer_consume_token (parser->lexer);
       token = cp_lexer_peek_token (parser->lexer);
       node = token->u.value;
@@ -40101,11 +40111,12 @@ cp_parser_objc_typename (cp_parser* parser)
 
   if (cp_lexer_next_token_is (parser->lexer, CPP_OPEN_PAREN))
     {
-      tree proto_quals, cp_type = NULL_TREE;
+      tree proto_quals, cp_type = NULL_TREE, nullability = NULL_TREE;
 
       matching_parens parens;
       parens.consume_open (parser); /* Eat '('.  */
-      proto_quals = cp_parser_objc_protocol_qualifiers (parser);
+      proto_quals = cp_parser_objc_protocol_qualifiers (parser, &nullability);
+      location_t type_loc = cp_lexer_peek_token (parser->lexer)->location;
 
       /* An ObjC type name may consist of just protocol qualifiers, in which
 	 case the type shall default to 'id'.  */
@@ -40128,6 +40139,18 @@ cp_parser_objc_typename (cp_parser* parser)
 						     /*or_comma=*/false,
 						     /*consume_paren=*/false);
 	    }
+	}
+
+      /* As Clang, only accept them for a pointer that is not a pointer to a
+	 pointer.  */
+      if (nullability && cp_type)
+	{
+	  if (!POINTER_TYPE_P (cp_type))
+	    error_at (type_loc, "nullability specifier %qE cannot be applied "
+		      "to non-pointer type %qT", nullability, cp_type);
+	  else if (POINTER_TYPE_P (TREE_TYPE (cp_type)))
+	    error_at (type_loc, "nullability specifier %qE cannot be applied "
+		      "to multi-level pointer type %qT", nullability, cp_type);
 	}
 
       parens.require_close (parser);
