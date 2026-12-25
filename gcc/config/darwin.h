@@ -1055,7 +1055,11 @@ extern GTY(()) section * darwin_sections[NUM_DARWIN_SECTIONS];
   { "weak_import", 0, 0, true, false, false, false,			     \
     darwin_handle_weak_import_attribute, NULL },			     \
   { "availability", 0, -1, true, false, false, false,			     \
-    darwin_handle_availability_attribute, NULL }
+    darwin_handle_availability_attribute, NULL },			     \
+  { "swift_wrapper", 1, 1, false, false, false, false,			     \
+    darwin_handle_swift_wrapper_attribute, NULL },			     \
+  { "swift_newtype", 1, 1, false, false, false, false,			     \
+    darwin_handle_swift_wrapper_attribute, NULL }
 
 #undef TARGET_ATTRIBUTE_TAKES_IDENTIFIER_P
 #define TARGET_ATTRIBUTE_TAKES_IDENTIFIER_P darwin_attribute_takes_identifier_p

@@ -5707,7 +5707,7 @@ c_parser_gnu_attribute_any_word (c_parser *parser)
    the parsing rules to relate to a specific attribute.  */
 
 static tree
-c_parser_clang_attribute_arguments (c_parser *parser, tree /*attr_id*/)
+c_parser_clang_attribute_arguments (c_parser *parser, tree attr_id)
 {
   /* We can, if required, alter the parsing on the basis of the attribute.
      At present, we handle the availability attr, where ach entry can be :
@@ -5722,8 +5722,12 @@ c_parser_clang_attribute_arguments (c_parser *parser, tree /*attr_id*/)
       tree name = NULL_TREE;
       tree value = NULL_TREE;
 
-      if (c_parser_next_token_is (parser, CPP_NAME)
-	  && c_parser_peek_token (parser)->id_kind == C_ID_ID)
+      /* swift_wrapper takes 'struct' or 'enum'.  */
+      if ((c_parser_next_token_is (parser, CPP_NAME)
+	   && c_parser_peek_token (parser)->id_kind == C_ID_ID)
+	  || (c_parser_next_token_is (parser, CPP_KEYWORD)
+	      && (is_attribute_p ("swift_wrapper", attr_id)
+		  || is_attribute_p ("swift_newtype", attr_id))))
 	{
 	  name = c_parser_peek_token (parser)->value;
 	  c_parser_consume_token (parser);

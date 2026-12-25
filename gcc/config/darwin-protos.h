@@ -88,6 +88,8 @@ extern void darwin_mark_decl_preserved (const char *);
 extern tree darwin_handle_kext_attribute (tree *, tree, tree, int, bool *);
 extern tree darwin_handle_weak_import_attribute (tree *, tree, tree, int,
 						 bool *);
+extern tree darwin_handle_swift_wrapper_attribute (tree *, tree, tree, int,
+						   bool *);
 extern tree darwin_handle_availability_attribute (tree *, tree, tree,
 						  int, bool *);
 extern bool darwin_attribute_takes_identifier_p (const_tree);
