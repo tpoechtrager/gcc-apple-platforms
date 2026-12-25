@@ -50,6 +50,9 @@ along with GCC; see the file COPYING3.  If not see
 #endif  /* OBJCPLUS */
 
 #include "target.h"
+#if TARGET_MACHO
+#include "config/darwin-protos.h"
+#endif
 #include "tree-iterator.h"
 #include "opts.h"
 
@@ -678,10 +681,10 @@ build_v2_class_templates (void)
   /* uint32_t const instanceSize; */
   add_field_decl (integer_type_node, "instanceSize", &chain);
 
-  /* This ABI is currently only used on m64 NeXT.  We always
-     explicitly declare the alignment padding.  */
-  /* uint32_t const reserved; */
-  add_field_decl (integer_type_node, "reserved", &chain);
+  /* uint32_t const reserved; only on LP64, where it pads the alignment
+     of the pointers that follow.  TARGET_64BIT is also set for arm64_32.  */
+  if (POINTER_SIZE == 64)
+    add_field_decl (integer_type_node, "reserved", &chain);
 
   /* const uint8_t * const ivarLayout; */
   cnst_strg_type = build_pointer_type (unsigned_char_type_node);
@@ -2864,7 +2867,13 @@ generate_v2_protocols (void)
       all_meths.truncate (0);
     }
 
+#if TARGET_MACHO
+  /* Only macOS needs the reference to the Protocol class.  Clang does not
+     reference it on iOS, and dyld cannot resolve it there.  */
+  if (some && darwin_platform == DARWIN_PLATFORM_MACOS)
+#else
   if (some)
+#endif
     {
       /* Make sure we get the Protocol class linked in - reference
 	 it...  */
@@ -3280,11 +3289,12 @@ build_v2_class_ro_t_initializer (tree type, tree name,
   CONSTRUCTOR_APPEND_ELT (initlist, fields,
 			  build_int_cst (integer_type_node, instanceSize));
 
-  /* This ABI is currently only used on m64 NeXT.  We always
-     explicitly declare the alignment padding.  */
-  /* reserved, pads alignment.  */
-  fields = next_type_field (fields);
-  CONSTRUCTOR_APPEND_ELT (initlist, fields, integer_zero_node);
+  /* reserved, pads alignment on LP64 only.  */
+  if (POINTER_SIZE == 64)
+    {
+      fields = next_type_field (fields);
+      CONSTRUCTOR_APPEND_ELT (initlist, fields, integer_zero_node);
+    }
 
   /* ivarLayout */
   tree unsigned_char_star = build_pointer_type (unsigned_char_type_node);
@@ -3915,7 +3925,22 @@ static tree
 objc_eh_personality (void)
 {
   if (!objc_eh_personality_decl)
-    objc_eh_personality_decl = build_personality_function  ("objc");
+    {
+      /* Clang uses __objc_personality_v0 on SjLj targets, too.  The _sj0
+	 personality of build_personality_function is not exported by
+	 libobjc.  */
+      tree type
+	= build_function_type_list (unsigned_type_node, integer_type_node,
+				    integer_type_node,
+				    long_long_unsigned_type_node,
+				    ptr_type_node, ptr_type_node, NULL_TREE);
+      objc_eh_personality_decl
+	= build_decl (UNKNOWN_LOCATION, FUNCTION_DECL,
+		      get_identifier ("__objc_personality_v0"), type);
+      DECL_ARTIFICIAL (objc_eh_personality_decl) = 1;
+      DECL_EXTERNAL (objc_eh_personality_decl) = 1;
+      TREE_PUBLIC (objc_eh_personality_decl) = 1;
+    }
   return objc_eh_personality_decl;
 }
 
