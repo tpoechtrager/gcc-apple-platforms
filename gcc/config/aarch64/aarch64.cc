@@ -7368,13 +7368,13 @@ aarch64_darwin_ilp32_variadic_result_p (const_tree type, const_tree fn)
    register.  Darwin extends narrow integers to 32 bits, which Clang does
    not do for __mfp8, so the other bits of the register are undefined.  On
    the stack Clang gives it a slot of 8 bytes, as for a vector.  */
-#if TARGET_MACHO
 static bool
 aarch64_darwin_mfp8_type_p (const_tree type)
 {
-  return type && TYPE_MAIN_VARIANT (type) == aarch64_mfp8_type_node;
+  return (TARGET_MACHO
+	  && type
+	  && TYPE_MAIN_VARIANT (type) == aarch64_mfp8_type_node);
 }
-#endif
 
 /* Return true if TYPE is a vector of at most 32 bits for Darwin.  Clang passes
    such an argument like a 32-bit integer: in a general register, or in a slot
