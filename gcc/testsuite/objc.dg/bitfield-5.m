@@ -2,7 +2,9 @@
    set in the past.  ObjC structs must be laid out as if
    all ivars, including those inherited from superclasses,
    were defined at once (i.e., any padding introduced for
-   superclasses should be removed).  */
+   superclasses should be removed).  With the Objective-C 2 ABI, as in
+   Clang, the bit-fields of a subclass start in a new byte, so the
+   structures compared against say so with an unnamed bit-field.  */
 /* Contributed by Ziemowit Laski <zlaski@apple.com>.  */
 /* { dg-options "-Wpadded" } */
 /* { dg-do run } */
@@ -14,6 +16,12 @@
 #define CHECK_IF(expr) if(!(expr)) abort()
 
 enum Enum { zero, one, two, three, four };
+
+#if defined __NEXT_RUNTIME__ && __OBJC2__
+#define SUBCLASS_BOUNDARY char : 0;
+#else
+#define SUBCLASS_BOUNDARY
+#endif
 
 @interface Base: TestsuiteObject {
 @public
@@ -46,6 +54,7 @@ struct Derived_0 {
   int b: 3;
   enum Enum c: 4;
   unsigned d: 5;
+  SUBCLASS_BOUNDARY
   signed e: 5;
   int f: 4;
   enum Enum g: 3;
@@ -63,9 +72,11 @@ struct Leaf_0 {
   int b: 3;
   enum Enum c: 4;
   unsigned d: 5;
+  SUBCLASS_BOUNDARY
   signed e: 5;
   unsigned f: 4;
   enum Enum g: 3;
+  SUBCLASS_BOUNDARY
   signed h: 2;
 }; /* { dg-warning "padding struct size to alignment boundary" } */
   
