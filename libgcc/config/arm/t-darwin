@@ -41,6 +41,16 @@ libatomic8_pre7.a: atomic8_pre7.o
 	$(RANLIB_FOR_TARGET) $@
 endif
 
+# The conversions between _BitInt and floating point, which the compiler
+# calls for more than 128 bits or so.  Other Arm targets get them from
+# t-softfp, which would replace the float operations of t-hardfp too.
+darwin_bitint_funcs = fixsfbitint fixdfbitint floatbitintsf floatbitintdf \
+	floatbitinthf
+LIB2ADD += $(addprefix $(srcdir)/soft-fp/,$(addsuffix .c,$(darwin_bitint_funcs)))
+LIB2ADD += $(srcdir)/config/arm/sfp-exceptions.c
+$(addsuffix .o,$(darwin_bitint_funcs)) $(addsuffix _s.o,$(darwin_bitint_funcs)): \
+	HOST_LIBGCC2_CFLAGS += -I$(srcdir)/config/arm -mfp16-format=ieee
+
 # __fp16 is IEEE.  Clang calls __extendhfsf2 and __truncsfhf2 for it, and the
 # compiler uses the same names.
 LIB2ADD += $(srcdir)/config/arm/fp16.c $(srcdir)/config/arm/darwin-fp16.c
