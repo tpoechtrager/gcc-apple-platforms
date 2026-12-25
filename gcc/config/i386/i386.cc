@@ -2549,6 +2549,15 @@ classify_argument (machine_mode mode, const_tree type,
 
 	      /* The first one should never be X86_64_X87UP_CLASS.  */
 	      gcc_assert (i != 0);
+
+	      /* Clang keeps the class X86_64_SSE_CLASS on Darwin, for example
+		 for a union of long double and int.  */
+	      if (TARGET_MACHO)
+		{
+		  classes[i] = X86_64_SSE_CLASS;
+		  continue;
+		}
+
 	      if (!warned && warn_psabi)
 		{
 		  warned = true;

@@ -107,10 +107,16 @@ union un6
 void
 check_union_passing6(union un6 u ATTRIBUTE_UNUSED)
 {
+#ifdef __APPLE__
+  /* Clang passes it in registers on Darwin, see
+     gcc.target/i386/darwin-long-double-union-1.c.  */
+  assert (u.i == 2);
+#else
   /* Check the passing on the stack by comparing the address of the
      stack elements to the expected place on the stack.  */
   assert ((unsigned long)&u.ld == rsp+8);
   assert ((unsigned long)&u.i == rsp+8);
+#endif
 }
 
 #define check_union_passing6 WRAP_CALL(check_union_passing6)
