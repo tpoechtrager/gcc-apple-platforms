@@ -2713,8 +2713,8 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
   else if (args == error_mark_node)
     return NULL_TREE;
 
-  /* The first argument must name a supported OS - although we could choose
-     to ignore any OS we don't recognise.  */
+  /* The first argument names the OS.  As Clang, ignore an OS that we do not
+     know with a warning; newer SDK headers may name new ones.  */
   gcc_checking_assert (TREE_CODE (args) == TREE_LIST);
   tree platform = TREE_VALUE (args);
   if (platform == error_mark_node)
@@ -2730,25 +2730,25 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
 	break;
       }
   if (!platform_ok)
-    {
-      error_at (input_location,
+    warning_at (input_location, OPT_Wattributes,
 		"platform %qE is not recognised for the %<availability%> "
 		"attribute", platform);
-      return NULL_TREE;
-    }
 
   /* Only the attributes for the platform that we compile for have an effect.
      "macos" and "macosx" are the same platform, "ios" is the iOS device and
      the iOS Simulator.  */
   bool any_apple_os = darwin_any_apple_os_p (IDENTIFIER_POINTER (platform));
   bool for_target;
-  if (any_apple_os)
+  if (!platform_ok)
+    for_target = false;
+  else if (any_apple_os)
     for_target = true;
   else if (plat_num < 2)
     for_target = darwin_platform == DARWIN_PLATFORM_MACOS;
   else
     for_target = darwin_availability_for_platform (availability_os[plat_num]);
-  if (!for_target)
+  /* The clauses of an unknown OS are still checked below.  */
+  if (!for_target && platform_ok)
     return NULL_TREE;
 
   /* We might be dealing with an object or type.  */
@@ -2865,6 +2865,9 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
 	  break;
 	}
     }
+  if (!platform_ok)
+    return NULL_TREE;
+
   /* Now figure out what to do.  */
   tree maybe_text = NULL_TREE;
   if (replacement)
