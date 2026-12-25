@@ -226,9 +226,14 @@ skip_rest_of_line (cpp_reader *pfile)
     _cpp_pop_context (pfile);
 
   /* Sweep up all tokens remaining on the line.  */
+  bool pragma_p = pfile->directive && pfile->directive->handler == do_pragma;
+  if (pragma_p)
+    pfile->state.in_ignored_pragma++;
   if (! SEEN_EOL ())
     while (_cpp_lex_token (pfile)->type != CPP_EOF)
       ;
+  if (pragma_p)
+    pfile->state.in_ignored_pragma--;
 }
 
 /* Helper function for check_oel.  */
@@ -2130,7 +2135,10 @@ do_pragma (cpp_reader *pfile)
 	  /* Arrange to free this buffer when no longer needed.  */
 	  pfile->context->buff = tok_buff;
 	}
+      /* -E lexes the whole line of an unknown pragma to print it.  */
+      pfile->state.in_ignored_pragma++;
       pfile->cb.def_pragma (pfile, pfile->directive_line);
+      pfile->state.in_ignored_pragma--;
     }
 
   pfile->state.prevent_expansion--;
