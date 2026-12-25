@@ -2487,10 +2487,11 @@ darwin_handle_weak_import_attribute (tree *node, tree name,
   return NULL_TREE;
 }
 
-#define NUM_AV_OSES 13
+#define NUM_AV_OSES 15
 const char *availability_os[NUM_AV_OSES]
   = { "macos", "macosx", "ios", "tvos", "watchos", "driverkit", "swift",
-      "maccatalyst", "macCatalyst", "xros", "visionos", "android", "zos" };
+      "maccatalyst", "macCatalyst", "xros", "visionos", "android", "zos",
+      "anyAppleOS", "anyappleos" };
 
 #define NUM_AV_CLAUSES 6
 const char *availability_clause[NUM_AV_CLAUSES]
@@ -2518,6 +2519,62 @@ darwin_availability_for_platform (const char *name)
     return strcmp (darwin_platform_info->environment, "macabi") == 0;
 
   return false;
+}
+
+/* "anyAppleOS" stands for every Apple platform, from version 26.0 on.  */
+
+static bool
+darwin_any_apple_os_p (const char *name)
+{
+  return strcmp (name, "anyAppleOS") == 0 || strcmp (name, "anyappleos") == 0;
+}
+
+/* Return the platform of the 'availability' attribute ATTR, or NULL if ATTR
+   is another attribute or malformed.  */
+
+static const char *
+darwin_availability_attribute_platform (const_tree attr)
+{
+  if (!is_attribute_p ("availability", get_attribute_name (attr))
+      || !TREE_VALUE (attr)
+      || !TREE_VALUE (TREE_VALUE (attr))
+      || TREE_CODE (TREE_VALUE (TREE_VALUE (attr))) != IDENTIFIER_NODE)
+    return NULL;
+  return IDENTIFIER_POINTER (TREE_VALUE (TREE_VALUE (attr)));
+}
+
+/* As in Clang, an availability attribute for the platform that we compile for
+   overrides the anyAppleOS attributes of the same declaration.  Remove the
+   latter from the list *ATTRIBUTES then, which may be shared with other
+   declarations.  */
+
+static void
+darwin_filter_any_apple_os (tree *attributes)
+{
+  bool any = false, specific = false;
+  for (tree attr = *attributes; attr; attr = TREE_CHAIN (attr))
+    if (const char *name = darwin_availability_attribute_platform (attr))
+      {
+	if (darwin_any_apple_os_p (name))
+	  any = true;
+	else if (darwin_platform == DARWIN_PLATFORM_MACOS
+		 ? (strcmp (name, "macos") == 0
+		    || strcmp (name, "macosx") == 0)
+		 : darwin_availability_for_platform (name))
+	  specific = true;
+      }
+  if (!any || !specific)
+    return;
+
+  tree kept = NULL_TREE;
+  for (tree attr = *attributes; attr; attr = TREE_CHAIN (attr))
+    {
+      const char *name = darwin_availability_attribute_platform (attr);
+      if (!name || !darwin_any_apple_os_p (name))
+	kept = chainon (kept, tree_cons (TREE_PURPOSE (attr),
+					 TREE_VALUE (attr), NULL_TREE));
+    }
+  *attributes = kept;
 }
 
 /* Validate and act upon the arguments to an 'availability' attribute.  */
@@ -2574,8 +2631,11 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
   /* Only the attributes for the platform that we compile for have an effect.
      "macos" and "macosx" are the same platform, "ios" is the iOS device and
      the iOS Simulator.  */
+  bool any_apple_os = darwin_any_apple_os_p (IDENTIFIER_POINTER (platform));
   bool for_target;
-  if (plat_num < 2)
+  if (any_apple_os)
+    for_target = true;
+  else if (plat_num < 2)
     for_target = darwin_platform == DARWIN_PLATFORM_MACOS;
   else
     for_target = darwin_availability_for_platform (availability_os[plat_num]);
@@ -2670,6 +2730,9 @@ darwin_handle_availability_attribute (tree *node, tree name, tree args,
 	      if (version == 0)
 		error_at (input_location, "the value %qE provided to %qE is "
 			"not a valid OS version", clause_value, clause_name);
+	      else if (any_apple_os && version < 260000)
+		error_at (input_location, "invalid %<anyAppleOS%> version %qE "
+			  "in %<availability%> attribute", clause_value);
 	      else if (clause_num == 1)
 		introduced = version;
 	      else if (clause_num == 2)
@@ -4141,13 +4204,16 @@ darwin_globalize_decl_name (FILE *stream, tree decl)
   default_globalize_decl_name (stream, decl);
 }
 
-/* Implement TARGET_INSERT_ATTRIBUTES.  Diagnose the first thread-local
-   variable of a deployment target that has no thread-local variables.  */
+/* Implement TARGET_INSERT_ATTRIBUTES.  Apply the precedence of availability
+   attributes and diagnose the first thread-local variable of a deployment
+   target that has no thread-local variables.  */
 
 void
-darwin_insert_attributes (tree node, tree *)
+darwin_insert_attributes (tree node, tree *attributes)
 {
   static bool warned;
+
+  darwin_filter_any_apple_os (attributes);
 
   if (!VAR_P (node) || !DECL_THREAD_LOCAL_P (node))
     return;
