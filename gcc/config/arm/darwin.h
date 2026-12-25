@@ -33,6 +33,9 @@ along with GCC; see the file COPYING3.  If not see
 #define TARGET_OS_CPP_BUILTINS()		\
   do {						\
     builtin_define ("__LITTLE_ENDIAN__");	\
+    /* Clang says 4 as well, whatever the alignment of the vectors.  */ \
+    cpp_undef (pfile, "__BIGGEST_ALIGNMENT__");	\
+    builtin_define ("__BIGGEST_ALIGNMENT__=4");	\
     darwin_cpp_builtins (pfile);		\
   } while (0)
 
@@ -57,6 +60,36 @@ along with GCC; see the file COPYING3.  If not see
 /* r9 is a scratch register since iOS 3: a function does not save it.  */
 #undef SUBTARGET_CONDITIONAL_REGISTER_USAGE
 #define SUBTARGET_CONDITIONAL_REGISTER_USAGE call_used_regs[9] = 1;
+
+/* The aligned attribute without a value is 16 bytes, as in Clang.  */
+#undef ATTRIBUTE_ALIGNED_VALUE
+#define ATTRIBUTE_ALIGNED_VALUE 128
+
+/* A bit-field is not an ordinary field, whatever its width.  */
+#undef ARM_ORDINARY_BIT_FIELDS
+#define ARM_ORDINARY_BIT_FIELDS 0
+
+/* The vectors of the ABI have their natural alignment, up to 16 bytes, but
+   the scalar types of 8 bytes only the alignment of a word (see
+   ARM_ALIGN_8BYTE_MODES).  The stack stays aligned to a word, and a
+   vector in memory is not assumed to be aligned to more than that of its
+   location.  */
+#undef BIGGEST_ALIGNMENT
+#define BIGGEST_ALIGNMENT 128
+
+/* Clang also prefers the alignment 8 for these types in __alignof__ (not
+   alignof or _Alignof), and libstdc++ builds layouts with it
+   (__aligned_buffer).  */
+#define ALIGNOF_PREFERRED_ALIGNMENT(TYPE, ALIGN) \
+  arm_darwin_preferred_alignment ((TYPE), (ALIGN))
+
+/* Apple documents 16 bytes for malloc, 8 are safe on every iOS.  */
+#undef MALLOC_ABI_ALIGNMENT
+#define MALLOC_ABI_ALIGNMENT 64
+
+/* The size in bits up to which Clang pads an _Atomic type to a power of
+   two.  */
+#define DARWIN_ATOMIC_PROMOTE_WIDTH 64
 
 /* Little-endian only.  */
 #undef TARGET_ENDIAN_DEFAULT
@@ -120,6 +153,10 @@ along with GCC; see the file COPYING3.  If not see
 /* iOS on ARM uses SJLJ exceptions, not DWARF unwind tables.  */
 #undef DWARF2_UNWIND_INFO
 #define DWARF2_UNWIND_INFO 0
+
+/* Structures are not padded to a multiple of 4 bytes.  */
+#undef DEFAULT_STRUCTURE_SIZE_BOUNDARY
+#define DEFAULT_STRUCTURE_SIZE_BOUNDARY 8
 
 #undef DEFAULT_SIGNED_CHAR
 #define DEFAULT_SIGNED_CHAR 1

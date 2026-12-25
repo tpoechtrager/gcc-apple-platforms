@@ -207,6 +207,7 @@ static void arm_darwin_file_start (void);
 static void arm_file_start (void);
 #endif
 static void arm_insert_attributes (tree, tree *);
+static bool arm_ordinary_bit_field_p (const_tree);
 
 static void arm_setup_incoming_varargs (cumulative_args_t,
 					const function_arg_info &, int *, int);
@@ -336,6 +337,10 @@ static const attribute_spec arm_gnu_attributes[] =
 #ifdef SUBTARGET_ATTRIBUTE_TABLE
   SUBTARGET_ATTRIBUTE_TABLE,
 #endif
+#if TARGET_MACHO
+  { "ms_struct", 0, 0, false, true, false, false,
+    darwin_handle_ms_struct_attribute, NULL },
+#endif
   /* Function calls made to this symbol must be done indirectly, because
      it may lie outside of the 26 bit addressing range of a normal function
      call.  */
@@ -403,6 +408,9 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
 #else
 #define TARGET_ASM_FILE_START arm_file_start
 #endif
+#undef TARGET_ORDINARY_BIT_FIELD_P
+#define TARGET_ORDINARY_BIT_FIELD_P arm_ordinary_bit_field_p
+
 #undef TARGET_ASM_FILE_END
 #if TARGET_MACHO
 #define TARGET_ASM_FILE_END darwin_file_end
@@ -7864,6 +7872,11 @@ arm_comp_type_attributes (const_tree type1, const_tree type2)
 static void
 arm_set_default_type_attributes (tree type)
 {
+#if TARGET_MACHO
+  /* This hook replaces the one of darwin.h.  */
+  darwin_set_default_type_attributes (type);
+#endif
+
   /* Add __attribute__ ((long_call)) to all functions, when
      inside #pragma long_calls or __attribute__ ((short_call)),
      when inside #pragma no_long_calls.  */
@@ -21014,6 +21027,33 @@ output_return_instruction (rtx operand, bool really_return, bool reverse,
 }
 
 #if TARGET_MACHO
+/* Implement ALIGNOF_PREFERRED_ALIGNMENT for Darwin, after Clang's preferred
+   alignment (ASTContext::getPreferredTypeAlign): __alignof__ of long long,
+   unsigned long long and double, also as the element of an array, of a
+   complex type or as the type of an enumeration, is 8 although the ABI
+   aligns them to 4.  long double and types with an alignment of their own
+   keep ALIGN.  */
+
+unsigned int
+arm_darwin_preferred_alignment (tree type, unsigned int align)
+{
+  if (TYPE_USER_ALIGN (type))
+    return align;
+  type = strip_array_types (type);
+  if (TYPE_USER_ALIGN (type))
+    return align;
+  if (TREE_CODE (type) == COMPLEX_TYPE)
+    type = TREE_TYPE (type);
+
+  tree mv = TYPE_MAIN_VARIANT (type);
+  if (mv == long_long_integer_type_node
+      || mv == long_long_unsigned_type_node
+      || mv == double_type_node
+      || (TREE_CODE (type) == ENUMERAL_TYPE && TYPE_PRECISION (type) == 64))
+    return MAX (align, 64U);
+  return align;
+}
+
 /* Implement ASM_DECLARE_FUNCTION_NAME for Darwin.  Select the instruction set
    of the function and output its label.  */
 
@@ -28145,6 +28185,14 @@ arm_encode_section_info (tree decl, rtx rtl, int first)
   SUBTARGET_ENCODE_SECTION_INFO (decl, rtl, first);
 }
 
+/* Implement TARGET_ORDINARY_BIT_FIELD_P.  */
+
+static bool
+arm_ordinary_bit_field_p (const_tree)
+{
+  return ARM_ORDINARY_BIT_FIELDS;
+}
+
 static void
 arm_internal_label (FILE *stream, const char *prefix, unsigned long labelno)
 {
@@ -35232,6 +35280,11 @@ arm_mode_base_reg_class (machine_mode mode)
 #undef TARGET_DOCUMENTATION_NAME
 #define TARGET_DOCUMENTATION_NAME "ARM"
 
+#if TARGET_MACHO
+#undef TARGET_MS_BITFIELD_LAYOUT_P
+#define TARGET_MS_BITFIELD_LAYOUT_P darwin_ms_bitfield_layout_p
+#endif
+
 struct gcc_target targetm = TARGET_INITIALIZER;
 
 /* Implement TARGET_VECTORIZE_GET_MASK_MODE.  */
@@ -35272,8 +35325,10 @@ arm_bitint_type_info (int n, struct bitint_info *info)
        be DImode to ensure we are ABI compliant.  */
     info->limb_mode = SImode;
 
+  /* Apple's APCS targets, armv6 and armv7, round a _BitInt of more than 64
+     bits to 4 bytes and align it to 4, as Clang does.  armv7k does not.  */
   if (n > 64)
-    info->abi_limb_mode = DImode;
+    info->abi_limb_mode = TARGET_MACHO ? SImode : DImode;
   else
     info->abi_limb_mode = info->limb_mode;
   info->big_endian = TARGET_BIG_END;
