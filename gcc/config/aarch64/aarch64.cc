@@ -24081,8 +24081,8 @@ static bool
 aarch64_darwin_empty_member_p (const_tree field)
 {
   tree type = strip_array_types (TREE_TYPE (field));
-  return (TYPE_SIZE (TREE_TYPE (field))
-	  && RECORD_OR_UNION_TYPE_P (type)
+  return (RECORD_OR_UNION_TYPE_P (type)
+	  && TYPE_SIZE (TREE_TYPE (field))
 	  && TYPE_SIZE (type)
 	  && integer_zerop (TYPE_SIZE (type)));
 }
