@@ -7838,12 +7838,6 @@ arm_pass_by_reference (cumulative_args_t, const function_arg_info &arg)
   if (TARGET_MACHO && TYPE_EMPTY_P (arg.type))
     return false;
 
-  /* Clang passes a _BitInt of more than 64 bits by reference on armv7k.  */
-  if (TARGET_AAPCS16
-      && TREE_CODE (arg.type) == BITINT_TYPE
-      && int_size_in_bytes (arg.type) > 8)
-    return true;
-
   /* On armv7k, an aggregate of more than 16 bytes that is no homogeneous
      aggregate is passed by reference, also to a function with a variable
      number of arguments.  */
