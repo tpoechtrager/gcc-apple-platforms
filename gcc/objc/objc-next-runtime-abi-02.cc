@@ -3086,6 +3086,29 @@ ivar_offset_ref (tree class_name, tree field_decl)
   return decl;
 }
 
+/* Return the alignment in bytes that Clang records for an ivar of TYPE.  It
+   is the preferred one: a double or a long long, or an array or complex of
+   them, is aligned to its size unless an attribute aligns it, also where the
+   ABI asks for less, as on 32-bit ARM.  */
+
+static unsigned HOST_WIDE_INT
+ivar_type_alignment (tree type)
+{
+  unsigned HOST_WIDE_INT align = TYPE_ALIGN_UNIT (type);
+  tree elem = strip_array_types (type);
+
+  if (TYPE_USER_ALIGN (type) || TYPE_USER_ALIGN (elem))
+    return align;
+  if (TREE_CODE (elem) == COMPLEX_TYPE)
+    elem = TREE_TYPE (elem);
+  if (TYPE_MAIN_VARIANT (elem) == double_type_node
+      || ((TREE_CODE (elem) == INTEGER_TYPE
+	   || TREE_CODE (elem) == ENUMERAL_TYPE)
+	  && TYPE_PRECISION (elem) == 64))
+    align = MAX (align, (unsigned HOST_WIDE_INT) int_size_in_bytes (elem));
+  return align;
+}
+
 /* This routine builds initializer-list needed to initialize 'struct
    ivar_t list[count] of 'struct ivar_list_t' meta data. TYPE is
    'struct ivar_t' and FIELD_DECL is list of ivars for the target
@@ -3096,14 +3119,13 @@ build_v2_ivar_list_initializer (tree class_name, tree type, tree field_decl)
 {
   vec<constructor_elt, va_gc> *inits = NULL;
   unsigned n = 0;
-  do
+
+  for (; field_decl; field_decl = DECL_CHAIN (field_decl))
     {
-      /* Unnamed bitfields are ignored.  */
-      if (!DECL_NAME (field_decl))
-	{
-	  field_decl = DECL_CHAIN (field_decl);
-	  continue;
-	}
+      /* Unnamed bitfields are ignored.  An ObjC++ chain also holds
+	 declarations that are not fields.  */
+      if (TREE_CODE (field_decl) != FIELD_DECL || !DECL_NAME (field_decl))
+	continue;
 
       vec<constructor_elt, va_gc> *ivar = NULL;
       /* Set offset.  */
@@ -3126,27 +3148,27 @@ build_v2_ivar_list_initializer (tree class_name, tree type, tree field_decl)
       fields = next_type_field (fields);
       CONSTRUCTOR_APPEND_ELT (ivar, fields, id);
 
+      /* As in Clang, the alignment is that of the declared type, whatever
+	 the declaration says, and a bit-field has the size of that type.  */
+      tree ftype = DECL_BIT_FIELD_TYPE (field_decl);
+
       /* Set alignment.  */
-      int val = DECL_ALIGN_UNIT (field_decl);
+      int val = ivar_type_alignment (ftype ? ftype : TREE_TYPE (field_decl));
       val = exact_log2 (val);
       fields = next_type_field (fields);
       CONSTRUCTOR_APPEND_ELT (ivar, fields,
 			      build_int_cst (integer_type_node, val));
 
       /* Set size.  */
-      val = TREE_INT_CST_LOW (DECL_SIZE_UNIT (field_decl));
+      val = (ftype ? int_size_in_bytes (ftype)
+	     : (HOST_WIDE_INT) tree_to_uhwi (DECL_SIZE_UNIT (field_decl)));
       fields = next_type_field (fields);
       CONSTRUCTOR_APPEND_ELT (ivar, fields,
 			      build_int_cst (integer_type_node, val));
 
       tree idx = size_int (n++);
       CONSTRUCTOR_APPEND_ELT (inits, idx, objc_build_constructor (type, ivar));
-
-      do
-	field_decl = DECL_CHAIN (field_decl);
-      while (field_decl && TREE_CODE (field_decl) != FIELD_DECL);
     }
-  while (field_decl);
 
   tree idx_type = build_index_type (size_int (n));
   return objc_build_constructor (build_array_type (type, idx_type), inits);
@@ -3193,7 +3215,13 @@ static tree
 generate_v2_ivars_list (tree chain, const char *name, tree attr, tree templ)
 {
   int size = 0;
-  if (!chain || !name || !(size = ivar_list_length (chain)))
+
+  /* The list and its count leave out unnamed bit-fields.  */
+  for (tree field = chain; field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL && DECL_NAME (field))
+      ++size;
+
+  if (!name || !size)
     return NULL_TREE;
 
   generating_instance_variables = 1;
@@ -3571,26 +3599,29 @@ generate_v2_class_structs (struct imp_entry *impent)
     firstIvar = TREE_CHAIN (firstIvar);
 
   gcc_assert (inst_ivars? (firstIvar != NULL_TREE): true);
+  /* Unnamed bit-fields are not listed, but are ivars of the class.  */
+  bool own_ivars = chain && ivar_list_length (chain);
 
-  /* Compute instanceSize.  */
-  while (field && TREE_CHAIN (field)
-         && TREE_CODE (TREE_CHAIN (field)) == FIELD_DECL)
+  /* Compute instanceSize.  An Objective-C++ class template also holds
+     declarations that are not fields, so look at all of it.  */
+  field = TYPE_FIELDS (CLASS_STATIC_TEMPLATE (impent->imp_template));
+  while (field && TREE_CODE (field) != FIELD_DECL)
     field = TREE_CHAIN (field);
 
-  if (field && TREE_CODE (field) == FIELD_DECL)
-    instanceSize = int_byte_position (field) * BITS_PER_UNIT
-		   + tree_to_shwi (DECL_SIZE (field));
+  if (field)
+    instanceSize
+      = tree_to_uhwi (objc_ivar_data_size
+			(CLASS_STATIC_TEMPLATE (impent->imp_template)))
+	/ BITS_PER_UNIT;
   else
     instanceSize = 0;
-  instanceSize /= BITS_PER_UNIT;
 
   props = generate_v2_property_table (NULL_TREE, impent->imp_context);
 
   /* If the class has no ivars, instanceStart should be set to the
      superclass's instanceSize.  */
   instanceStart =
-	(inst_ivars != NULL_TREE) ? (unsigned) int_byte_position (firstIvar)
-				  : instanceSize;
+	own_ivars ? (unsigned) int_byte_position (firstIvar) : instanceSize;
 
   /* static struct class_ro_t  _OBJC_CLASS_Foo = { ... }; */
   decl = start_meta_decl (objc_v2_class_ro_template,

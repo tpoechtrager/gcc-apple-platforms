@@ -455,6 +455,11 @@ encode_aggregate_fields (tree type, bool pointed_to, int curtype, int format)
 	continue;
 #endif
 
+      /* Skip the padding that @defs puts between the ivars of classes.  */
+      if (DECL_ARTIFICIAL (field) && !DECL_NAME (field)
+	  && DECL_BIT_FIELD_TYPE (field) && integer_zerop (DECL_SIZE (field)))
+	continue;
+
       /* Recursively encode fields of embedded base classes.  */
       if (DECL_ARTIFICIAL (field) && !DECL_NAME (field)
 	  && TREE_CODE (TREE_TYPE (field)) == RECORD_TYPE)

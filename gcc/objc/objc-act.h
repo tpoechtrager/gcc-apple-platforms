@@ -739,6 +739,7 @@ struct objc_try_context
    generators.  Put here as inlines for efficiency in non-lto builds rather
    than making them externs.  */
 
+extern tree objc_ivar_data_size (tree);
 extern tree objc_create_temporary_var (tree, const char *);
 extern tree objc_self_reference (void);
 
