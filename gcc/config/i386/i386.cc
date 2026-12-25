@@ -2586,6 +2586,18 @@ classify_argument (machine_mode mode, const_tree type,
 	    if (elt_bytes < 0)
 	      return 0;
 
+#if TARGET_MACHO
+	    /* Clang gives an array of zero elements no class.  It only passes
+	       the object in memory if the array is not aligned for its
+	       elements.  */
+	    if (TYPE_SIZE (type) && integer_zerop (TYPE_SIZE (type)))
+	      {
+		if (bit_offset % TYPE_ALIGN (elt_type))
+		  return 0;
+		break;
+	      }
+#endif
+
 	    /* An array larger than two eightbytes is passed in registers
 	       only if the first eightbyte is SSE and all the others are
 	       SSEUP, which is possible only for a single element.  */
