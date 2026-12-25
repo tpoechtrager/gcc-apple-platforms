@@ -772,7 +772,9 @@ bool
 attribute_clang_form_p (const_tree attr_id)
 {
   const struct attribute_spec *spec = lookup_attribute_spec (attr_id);
-  if (spec && !strcmp ("availability", spec->name))
+  if (spec && (!strcmp ("availability", spec->name)
+	       || !strcmp ("swift_wrapper", spec->name)
+	       || !strcmp ("swift_newtype", spec->name)))
     return true;
   return false;
 }

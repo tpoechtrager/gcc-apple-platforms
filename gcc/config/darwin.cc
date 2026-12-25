@@ -2489,6 +2489,26 @@ darwin_handle_weak_import_attribute (tree *node, tree name,
   return NULL_TREE;
 }
 
+/* Handle the "swift_wrapper" and "swift_newtype" attributes of the SDK
+   headers.  They only matter to Swift, so only check them and drop them;
+   arguments as in struct attribute_spec.handler.  */
+
+tree
+darwin_handle_swift_wrapper_attribute (tree *node, tree name, tree args,
+				       int ARG_UNUSED (flags),
+				       bool *no_add_attrs)
+{
+  *no_add_attrs = true;
+  tree kind = TREE_VALUE (args);
+  if (TREE_CODE (*node) != TYPE_DECL)
+    warning (OPT_Wattributes, "%qE attribute only applies to typedefs", name);
+  else if (!kind || TREE_CODE (kind) != IDENTIFIER_NODE
+	   || (!id_equal (kind, "struct") && !id_equal (kind, "enum")))
+    warning (OPT_Wattributes, "%qE attribute argument is not supported",
+	     name);
+  return NULL_TREE;
+}
+
 #define NUM_AV_OSES 15
 const char *availability_os[NUM_AV_OSES]
   = { "macos", "macosx", "ios", "tvos", "watchos", "driverkit", "swift",
