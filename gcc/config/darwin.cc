@@ -2160,6 +2160,10 @@ darwin_label_is_anonymous_local_objc_name (const char *name)
     return false;
   else if (startswith ((const char *)p, "ClassProtocols"))
     return false;
+  /* ld reads the property list of a class when it merges a category into
+     the class, so the list has to be an atom of its own, as in Clang.  */
+  else if (startswith ((const char *)p, "ClassPropList"))
+    return false;
   else if (startswith ((const char *)p, "Instance"))
     {
       if (p[8] == 'I' || p[8] == 'M')
