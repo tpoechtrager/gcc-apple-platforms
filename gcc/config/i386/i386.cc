@@ -2781,7 +2781,10 @@ classify_argument (machine_mode mode, const_tree type,
 	      /* The first one should never be X86_64_X87UP_CLASS.  */
 	      gcc_assert (i != 0);
 
-	      if (psabi_new_behavior_p (state, PSABI_LONG_DOUBLE_UNION))
+	      /* Clang keeps the class X86_64_SSE_CLASS on Darwin, for example
+		 for a union of long double and int.  */
+	      if (!TARGET_MACHO
+		  && psabi_new_behavior_p (state, PSABI_LONG_DOUBLE_UNION))
 		return 0;
 
 	      /* GCC before 4.4 changed the class to X86_64_SSE_CLASS.  */
