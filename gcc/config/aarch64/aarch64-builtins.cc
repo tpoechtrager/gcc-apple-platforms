@@ -665,7 +665,7 @@ static tree
 aarch64_simd_mangled_name (const aarch64_simd_type_info &info)
 {
   /* darwinpcs D.18a.  INFO.name is "__<Element>x<lanes>_t".  */
-  if (TARGET_MACHO && info.q != qualifier_modal_float)
+  if (TARGET_MACHO)
     {
       const char *elt = info.name + 2;
       int len = strchr (elt, 'x') - elt;
