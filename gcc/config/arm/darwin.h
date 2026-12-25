@@ -95,6 +95,17 @@ along with GCC; see the file COPYING3.  If not see
 #define ALIGNOF_PREFERRED_ALIGNMENT(TYPE, ALIGN) \
   arm_darwin_preferred_alignment ((TYPE), (ALIGN))
 
+/* Clang aligns the variables of the types of 8 bytes, long long and double,
+   to 8 although the ABI aligns them to 4.  The 8-byte atomic operations rely
+   on it: they are expanded inline only for an object that is known to be
+   aligned to 8.  This does not change the layout of types.  */
+#undef DATA_ALIGNMENT
+#define DATA_ALIGNMENT(EXP, ALIGN)					\
+  (((TREE_CODE (EXP) == INTEGER_TYPE || TREE_CODE (EXP) == REAL_TYPE)	\
+    && TYPE_PRECISION (EXP) == 64 && (ALIGN) < DOUBLEWORD_ALIGNMENT)	\
+   ? DOUBLEWORD_ALIGNMENT						\
+   : ARM_EXPAND_ALIGNMENT (!optimize_size, EXP, ALIGN))
+
 /* Apple documents 16 bytes for malloc, 8 are safe on every iOS.  */
 #undef MALLOC_ABI_ALIGNMENT
 #define MALLOC_ABI_ALIGNMENT 64
@@ -170,7 +181,10 @@ along with GCC; see the file COPYING3.  If not see
 	     %{fgnu-tm: -lcrttms.o}}"
 
 /* Before iOS 5, the unwinder for SJLJ exceptions is in libgcc_s.1.dylib of the
-   system.  */
+   system.  Before iOS 7.0, libSystem has no __atomic_*_8 functions, and
+   libatomic8_pre7.a of libgcc provides them (armv7k has none, and its
+   libSystem has them for every deployment target).  From iOS 7.0 on, the
+   linker takes them from libSystem.  */
 #undef LIB_SPEC
 #define LIB_SPEC							\
   "%{!static:-lSystem %:version-compare(< 5.0 mios-version-min= -lgcc_s.1)}"

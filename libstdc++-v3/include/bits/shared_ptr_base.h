@@ -401,8 +401,10 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
       constexpr bool __double_word
 	= sizeof(long long) == 2 * sizeof(_Atomic_word);
       // The ref-count members follow the vptr, so are aligned to
-      // alignof(void*).
-      constexpr bool __aligned = __alignof(long long) <= alignof(void*);
+      // alignof(void*).  A lock-free load of both needs them aligned to
+      // sizeof(long long), not only to __alignof(long long), which is 4 on
+      // 32-bit Darwin ARM.
+      constexpr bool __aligned = sizeof(long long) <= alignof(void*);
       if constexpr (__lock_free && __double_word && __aligned)
 	{
 	  constexpr int __wordbits = __CHAR_BIT__ * sizeof(_Atomic_word);
