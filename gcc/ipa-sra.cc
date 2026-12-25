@@ -125,6 +125,8 @@ struct GTY(()) param_access
   unsigned certain : 1;
   /* Set if the access has reverse scalar storage order.  */
   unsigned reverse : 1;
+  /* Set if TYPE is an integral type that does not use all bits of its mode.  */
+  unsigned partial_precision : 1;
 };
 
 /* This structure has the same purpose as the one above and additionally it
@@ -479,6 +481,7 @@ ipa_sra_function_summaries::duplicate (cgraph_node *, cgraph_node *,
 	  to->unit_offset = from->unit_offset;
 	  to->unit_size = from->unit_size;
 	  to->certain = from->certain;
+	  to->partial_precision = from->partial_precision;
 	  to->reverse = from->reverse;
 	  d->accesses->quick_push (to);
 	}
@@ -1788,6 +1791,45 @@ mark_maybe_modified (ao_ref *, tree, void *data)
   return true;
 }
 
+/* Statements of the scanned function which every invocation executes.  */
+
+static hash_set<gimple *> *entry_stmts;
+
+/* Fill entry_stmts with the statements of FUN which lie between its entry and
+   the first branch or statement that might not return.  */
+
+static void
+collect_entry_stmts (struct function *fun)
+{
+  basic_block bb = single_succ (ENTRY_BLOCK_PTR_FOR_FN (fun));
+  while (true)
+    {
+      for (gimple_stmt_iterator gsi = gsi_start_bb (bb); !gsi_end_p (gsi);
+	   gsi_next (&gsi))
+	{
+	  gimple *stmt = gsi_stmt (gsi);
+	  entry_stmts->add (stmt);
+	  if (is_gimple_call (stmt)
+	      || gimple_code (stmt) == GIMPLE_ASM
+	      || stmt_could_throw_p (fun, stmt))
+	    return;
+	}
+      if (!single_succ_p (bb) || !single_pred_p (single_succ (bb)))
+	return;
+      bb = single_succ (bb);
+    }
+}
+
+/* Return true if T is an integral type that does not use all bits of its mode,
+   such as bool.  Memory of such a type which the program does not read can
+   hold a value outside of the type.  */
+
+static bool
+partial_precision_type_p (tree t)
+{
+  return INTEGRAL_TYPE_P (t) && !type_has_mode_precision_p (t);
+}
+
 /* Analyze expression EXPR from GIMPLE for accesses to parameters. CTX
    specifies whether EXPR is used in a load, store or as an argument call. BB
    must be the basic block in which expr resides.  If CTX specifies call
@@ -1891,6 +1933,17 @@ scan_expr_access (tree expr, gimple *stmt, isra_scan_context ctx,
 
   tree type = TREE_TYPE (expr);
   unsigned int exp_align = get_object_alignment (expr);
+
+  /* The callers would load the value even on paths where the function does
+     not, and optimizations of the function rely on it being in range.  */
+  if (ctx != ISRA_CTX_STORE
+      && partial_precision_type_p (type)
+      && !entry_stmts->contains (stmt))
+    {
+      disqualify_split_candidate (desc, "Conditional load of a value which "
+				  "does not use all bits of its mode.");
+      return;
+    }
 
   if (exp_align < TYPE_ALIGN (type))
     {
@@ -2471,6 +2524,7 @@ copy_accesses_to_ipa_desc (gensum_param_access *from, isra_param_desc *desc)
   to->type = from->type;
   to->alias_ptr_type = from->alias_ptr_type;
   to->certain = from->nonarg;
+  to->partial_precision = partial_precision_type_p (from->type);
   to->reverse = from->reverse;
   vec_safe_push (desc->accesses, to);
 
@@ -2844,6 +2898,7 @@ isra_write_node_summary (output_block *ob, cgraph_node *node)
 	  bitpack_d bp = bitpack_create (ob->main_stream);
 	  bp_pack_value (&bp, acc->certain, 1);
 	  bp_pack_value (&bp, acc->reverse, 1);
+	  bp_pack_value (&bp, acc->partial_precision, 1);
 	  streamer_write_bitpack (&bp);
 	}
       streamer_write_uhwi (ob, desc->param_size_limit);
@@ -2970,6 +3025,7 @@ isra_read_node_info (struct lto_input_block *ib, cgraph_node *node,
 	  bitpack_d bp = streamer_read_bitpack (ib);
 	  acc->certain = bp_unpack_value (&bp, 1);
 	  acc->reverse = bp_unpack_value (&bp, 1);
+	  acc->partial_precision = bp_unpack_value (&bp, 1);
 	  vec_safe_push (desc->accesses, acc);
 	}
       desc->param_size_limit = streamer_read_uhwi (ib);
@@ -3685,6 +3741,11 @@ pull_accesses_from_callee (cgraph_node *caller,
 
       if (!argacc->certain)
 	continue;
+
+      /* The callee loads it on every invocation, but the call may be
+	 conditional in the caller.  */
+      if (argacc->partial_precision)
+	return "propagated access does not use all bits of its mode";
 
       unsigned offset = argacc->unit_offset + delta_offset;
 
@@ -4653,6 +4714,7 @@ ipa_sra_summarize_function (cgraph_node *node)
 	     node->get_uid ());
   gcc_obstack_init (&gensum_obstack);
   loaded_decls = new hash_set<tree>;
+  entry_stmts = new hash_set<gimple *>;
 
   isra_func_summary *ifs = NULL;
   unsigned count = 0;
@@ -4691,6 +4753,7 @@ ipa_sra_summarize_function (cgraph_node *node)
   /* Scan function is run even when there are no removal or splitting
      candidates so that we can calculate hints on call edges which can be
      useful in callees. */
+  collect_entry_stmts (fun);
   scan_function (node, fun);
 
   if (count > 0)
@@ -4718,6 +4781,8 @@ ipa_sra_summarize_function (cgraph_node *node)
 
   delete loaded_decls;
   loaded_decls = NULL;
+  delete entry_stmts;
+  entry_stmts = NULL;
   if (decl2desc)
     {
       delete decl2desc;
