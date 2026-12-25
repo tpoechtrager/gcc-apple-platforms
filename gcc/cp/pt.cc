@@ -12571,6 +12571,12 @@ tsubst_attribute (tree t, tree *decl_p, tree args,
       else
 	val = tree_cons (varid, ctx, chain);
     }
+  /* The arguments of Darwin's availability attribute are a platform and
+     clauses such as introduced=10.15; none of them depends on a template
+     parameter, and their names are not expressions.  */
+  else if (get_attribute_namespace (t) == gnu_identifier
+	   && is_attribute_p ("availability", get_attribute_name (t)))
+    ;
   /* If the first attribute argument is an identifier, don't
      pass it through tsubst.  Attributes like mode, format,
      cleanup and several target specific attributes expect it

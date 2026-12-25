@@ -2595,8 +2595,10 @@ darwin_availability_weak_import (tree decl)
 {
   if (!VAR_OR_FUNCTION_DECL_P (decl)
       || !TREE_PUBLIC (decl)
-      /* Somebody else decides about these.  */
-      || DECL_WEAK (decl)
+      /* Somebody else decides about these.  DECL_WEAK alone does not mean
+	 that: an explicit specialization takes it over from the implicit
+	 instantiation that it replaces, without the attributes.  */
+      || lookup_attribute ("weak", DECL_ATTRIBUTES (decl))
       || darwin_applying_weak_attribute
       /* Clang has no weak import of an inline function.  */
       || (TREE_CODE (decl) == FUNCTION_DECL && DECL_DECLARED_INLINE_P (decl)))
