@@ -285,6 +285,10 @@ struct lexer_state
   /* Nonzero if CPP_COMMA is valid in expression in C++.  */
   unsigned int comma_ok;
 
+  /* Nonzero while the lexer reads the part of a #pragma line that nothing
+     evaluates, such as the text of "#pragma mark".  */
+  unsigned char in_ignored_pragma;
+
   /* Nonzero when tokenizing a deferred pragma.  */
   unsigned char in_deferred_pragma;
 

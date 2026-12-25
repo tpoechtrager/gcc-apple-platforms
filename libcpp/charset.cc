@@ -1989,7 +1989,8 @@ _cpp_valid_utf8 (cpp_reader *pfile,
 	     way).  In C, this byte rather becomes grammatically a separate
 	     token.  */
 
-	  if (CPP_OPTION (pfile, cplusplus))
+	  if (CPP_OPTION (pfile, cplusplus)
+	      && !pfile->state.in_ignored_pragma)
 	    cpp_error (pfile, CPP_DL_ERROR,
 		       "extended character %.*s is not valid in an identifier",
 		       (int) (*pstr - base), base);
