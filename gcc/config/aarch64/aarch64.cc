@@ -7390,6 +7390,33 @@ aarch64_darwin_small_vector_p (const_tree type)
 	  && IN_RANGE (int_size_in_bytes (type), 1, 4));
 }
 
+/* Return true if TYPE is a _BitInt of fewer than 32 bits for Darwin that does
+   not have the width of _Bool, char or short.  Clang passes a named argument
+   of such a type on the stack like an int: extended to 32 bits, in a slot of
+   four bytes.  */
+
+static bool
+aarch64_darwin_narrow_bitint_p (const_tree type)
+{
+  return (TARGET_MACHO
+	  && type
+	  && TREE_CODE (type) == BITINT_TYPE
+	  && TYPE_PRECISION (type) < 32
+	  && TYPE_PRECISION (type) != 1
+	  && TYPE_PRECISION (type) != 8
+	  && TYPE_PRECISION (type) != 16);
+}
+
+/* Return true if a named argument of TYPE takes a slot of four bytes on the
+   stack for Darwin although TYPE is narrower or packed otherwise.  */
+
+static bool
+aarch64_darwin_int_slot_p (const_tree type)
+{
+  return (aarch64_darwin_small_vector_p (type)
+	  || aarch64_darwin_narrow_bitint_p (type));
+}
+
 /* Implement TARGET_RETURN_WIDENED_VECTOR_MODE.  Clang for Darwin returns a
    vector of integers of less than 8 bytes like a vector of 8 bytes.  */
 
@@ -8344,7 +8371,7 @@ on_stack:
 	  pcum->darwinpcs_arg_boundary = alignment;
 	}
 
-      if (arg.named && aarch64_darwin_small_vector_p (type))
+      if (arg.named && aarch64_darwin_int_slot_p (type))
 	{
 	  alignment = PARM_BOUNDARY / 2;
 	  pcum->darwinpcs_stack_bytes = 4;
@@ -8408,7 +8435,7 @@ on_stack:
 
       gcc_checking_assert (arg.named == pcum->named_p);
       pcum->darwinpcs_arg_padding = BITS_PER_UNIT;
-      if (arg.named && aarch64_darwin_small_vector_p (type))
+      if (arg.named && aarch64_darwin_int_slot_p (type))
 	pcum->darwinpcs_arg_padding = PARM_BOUNDARY / 2;
       if (!pcum->named_p
 	  || aarch64_darwin_full_slot_p (type, is_ha, pcum->aapcs_vfp_rmode)
@@ -8798,7 +8825,7 @@ gcc_checking_assert (named_p == pcum->named_p);
   if (named_p && is_ha && !in_reg && type && AGGREGATE_TYPE_P (type))
     alignment = GET_MODE_ALIGNMENT (comp_mode);
 
-  if (named_p && !in_reg && aarch64_darwin_small_vector_p (type))
+  if (named_p && !in_reg && aarch64_darwin_int_slot_p (type))
     alignment = PARM_BOUNDARY / 2;
 
   if ((named_p && (!no_pack || size == 0)) || in_reg)
@@ -8852,7 +8879,7 @@ gcc_checking_assert (named_p == pcum->named_p);
   if (no_pack && pcum->aapcs_reg == NULL_RTX)
     boundary = PARM_BOUNDARY;
   else if (named_p && pcum->aapcs_reg == NULL_RTX
-	   && aarch64_darwin_small_vector_p (type))
+	   && aarch64_darwin_int_slot_p (type))
     boundary = PARM_BOUNDARY / 2;
   else if (named_p)
     /* Named args are naturally aligned, but with no rounding.  */
@@ -34395,7 +34422,9 @@ aarch64_darwin_promote_function_mode_ca (cumulative_args_t ca,
 
   if (new_mode == mode || arg.named == false
       || GET_MODE_CLASS (new_mode) != MODE_INT
-      || known_gt (GET_MODE_SIZE (new_mode), 4))
+      || known_gt (GET_MODE_SIZE (new_mode), 4)
+      /* Extended on the stack too.  */
+      || aarch64_darwin_narrow_bitint_p (type))
     return new_mode;
 
   CUMULATIVE_ARGS *pcum = get_cumulative_args (ca);
