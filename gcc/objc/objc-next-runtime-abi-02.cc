@@ -1017,7 +1017,7 @@ next_runtime_abi_02_category_decl (tree klass)
 {
   tree decl;
   char buf[BUFSIZE];
-  snprintf (buf, BUFSIZE, "_OBJC_Category_%s_%s",
+  snprintf (buf, BUFSIZE, "_OBJC_Category_%s.%s",
 	    IDENTIFIER_POINTER (CLASS_NAME (klass)),
 	    IDENTIFIER_POINTER (CLASS_SUPER_NAME (klass)));
   decl = start_meta_decl (objc_v2_category_template, buf);
@@ -2396,7 +2396,7 @@ generate_v2_protocol_list (tree i_or_p, tree klass_ctxt)
 		IDENTIFIER_POINTER (CLASS_NAME (i_or_p)));
       break;
     case CATEGORY_INTERFACE_TYPE:
-      snprintf (buf, BUFSIZE, "_OBJC_CategoryProtocols_%s_%s",
+      snprintf (buf, BUFSIZE, "_OBJC_CategoryProtocols_%s.%s",
 		IDENTIFIER_POINTER (CLASS_NAME (klass_ctxt)),
 		IDENTIFIER_POINTER (CLASS_SUPER_NAME (klass_ctxt)));
       break;
@@ -2664,6 +2664,11 @@ generate_v2_property_table (tree context, tree klass_ctxt)
   if (is_proto)
     snprintf (buf, BUFSIZE, "_OBJC_ProtocolPropList_%s",
 	      IDENTIFIER_POINTER (PROTOCOL_NAME (context)));
+  else if (TREE_CODE (klass_ctxt) == CATEGORY_IMPLEMENTATION_TYPE)
+    /* The separator cannot be part of an identifier.  */
+    snprintf (buf, BUFSIZE, "_OBJC_CategoryPropList_%s.%s",
+	      IDENTIFIER_POINTER (CLASS_NAME (klass_ctxt)),
+	      IDENTIFIER_POINTER (CLASS_SUPER_NAME (klass_ctxt)));
   else
     snprintf (buf, BUFSIZE, "_OBJC_ClassPropList_%s",
 	      IDENTIFIER_POINTER (CLASS_NAME (klass_ctxt)));
@@ -3006,7 +3011,7 @@ generate_v2_category (struct imp_entry *impent)
 
   if (CLASS_NST_METHODS (cat))
     {
-      snprintf (buf, BUFSIZE, "_OBJC_CategoryInstanceMethods_%s_%s",
+      snprintf (buf, BUFSIZE, "_OBJC_CategoryInstanceMethods_%s.%s",
 		IDENTIFIER_POINTER (CLASS_NAME (cat)),
 		IDENTIFIER_POINTER (CLASS_SUPER_NAME (cat)));
       inst_methods = generate_v2_dispatch_table (CLASS_NST_METHODS (cat), buf,
@@ -3015,7 +3020,7 @@ generate_v2_category (struct imp_entry *impent)
 
   if (CLASS_CLS_METHODS (cat))
     {
-      snprintf (buf, BUFSIZE, "_OBJC_CategoryClassMethods_%s_%s",
+      snprintf (buf, BUFSIZE, "_OBJC_CategoryClassMethods_%s.%s",
 		IDENTIFIER_POINTER (CLASS_NAME (cat)),
 		IDENTIFIER_POINTER (CLASS_SUPER_NAME (cat)));
       class_methods = generate_v2_dispatch_table (CLASS_CLS_METHODS (cat), buf,
