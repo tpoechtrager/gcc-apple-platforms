@@ -157,4 +157,6 @@ extern void maybe_complain_about_tail_call (tree, const char *);
 extern rtx rtx_for_static_chain (const_tree, bool);
 extern bool cxx17_empty_base_field_p (const_tree);
 
+extern tree call_return_decl_or_type (const_tree, tree);
+
 #endif // GCC_CALLS_H
