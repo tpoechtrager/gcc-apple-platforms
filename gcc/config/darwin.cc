@@ -3087,6 +3087,23 @@ darwin_non_lazy_pcrel (FILE *file, rtx addr)
    we also need to make these participate in provisions for dealing with
    such items in section anchors.  */
 
+/* Return the label of the initial value of the thread-local variable NAME.
+   The name of a variable in an Objective-C++ method is in quotes, which
+   have to enclose the suffix too.  */
+
+static const char *
+darwin_tlv_init_name (const char *name)
+{
+  size_t len = strlen (name);
+  bool quoted = len > 1 && name[len - 1] == '"';
+  char *init = concat (name, "$tlv$init", quoted ? "\"" : "", NULL);
+  if (quoted)
+    memmove (init + len - 1, init + len, strlen (init + len) + 1);
+  const char *result = IDENTIFIER_POINTER (get_identifier (init));
+  free (init);
+  return result;
+}
+
 /* The implementation of ASM_DECLARE_OBJECT_NAME.  */
 /* The RTTI data (e.g., __ti4name) is common and public (and static),
    but it does need to be referenced via indirect PIC data pointers.
@@ -3119,7 +3136,7 @@ darwin_asm_declare_object_name (FILE *file,
   if (darwin_native_tls_decl_p (decl))
     {
       darwin_tlv_name = nam;
-      xname = ACONCAT ((nam, "$tlv$init", NULL));
+      xname = darwin_tlv_init_name (nam);
     }
 
   if (local_def)
@@ -3188,8 +3205,8 @@ darwin_output_tlv_descriptor (FILE *file, const char *name)
   ASM_OUTPUT_ALIGN (file, floor_log2 (POINTER_SIZE_UNITS));
   ASM_OUTPUT_LABEL (file, name);
   fprintf (file, "%s__tlv_bootstrap\n%s0\n%s", op, op, op);
-  assemble_name (file, name);
-  fputs ("$tlv$init\n", file);
+  assemble_name (file, darwin_tlv_init_name (name));
+  fputc ('\n', file);
 }
 
 /* Implement TARGET_ASM_DECL_END.  */
@@ -3215,8 +3232,8 @@ darwin_emit_tbss (FILE *fp, tree decl, const char *name,
 		  unsigned HOST_WIDE_INT size, unsigned int align)
 {
   fputs ("\t.tbss\t", fp);
-  assemble_name (fp, name);
-  fprintf (fp, "$tlv$init, " HOST_WIDE_INT_PRINT_UNSIGNED ", %d\n",
+  assemble_name (fp, darwin_tlv_init_name (name));
+  fprintf (fp, ", " HOST_WIDE_INT_PRINT_UNSIGNED ", %d\n",
 	   size ? size : 1, floor_log2 (align / BITS_PER_UNIT));
   /* .tbss does not change the section of the assembler.  Force the section
      directive of the descriptor.  */
