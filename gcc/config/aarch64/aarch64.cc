@@ -7965,18 +7965,18 @@ aarch64_darwin_ilp32_ha_alignment (const_tree type, machine_mode element_mode)
 }
 
 /* Return true if an argument of TYPE takes whole 8-byte slots on the stack of
-   darwinpcs: complex types, and structures and unions that are not
-   homogeneous aggregates.  IS_HA and COMP_MODE are what
+   darwinpcs: complex integer types, and structures and unions that are not
+   homogeneous aggregates.  A complex floating-point type is a homogeneous
+   aggregate and is packed (rule D.15b).  IS_HA and COMP_MODE are what
    aarch64_vfp_is_call_or_return_candidate gave for TYPE.  */
 
 static bool
 aarch64_darwin_full_slot_p (const_tree type, bool is_ha, machine_mode comp_mode)
 {
-  if (TREE_CODE (type) == COMPLEX_TYPE)
-    return true;
   if (is_ha)
     return false;
-  return (TREE_CODE (type) == UNION_TYPE
+  return (TREE_CODE (type) == COMPLEX_TYPE
+	  || TREE_CODE (type) == UNION_TYPE
 	  || (TREE_CODE (type) == RECORD_TYPE
 	      && !SCALAR_FLOAT_MODE_P (comp_mode)));
 }
@@ -8422,7 +8422,7 @@ on_stack:
 
 	 but we don't do this for:
 	  * unnamed parms in variadic functions
-	  * complex types
+	  * complex integer types
 	  * unions
 	  * aggregates (except for homogeneous ones which are handles as the
 	    enclosed type).
@@ -8445,7 +8445,7 @@ on_stack:
 	  pcum->darwinpcs_sub_word_offset = 0;
 	  pcum->darwinpcs_sub_word_pos = 0;
 	  pcum->darwinpcs_arg_boundary = MAX (alignment, PARM_BOUNDARY);
-	  /* Clang rounds the slot of a structure, union or complex type to a
+	  /* Clang rounds the slot of a structure, union or complex integer to a
 	     multiple of 8 bytes, as AAPCS64 does.  Only scalars and homogeneous
 	     aggregates are packed.  */
 	  pcum->darwinpcs_arg_padding = PARM_BOUNDARY;
@@ -8868,8 +8868,8 @@ gcc_checking_assert (named_p == pcum->named_p);
   if (type)
     aarch64_vfp_is_call_or_return_candidate (mode, type, &comp_mode, &nregs,
 					     &is_ha, /*silent*/true);
-  /* See aarch64_layout_arg: the slot of a structure, union or complex type
-     on the stack is a multiple of 8 bytes.  */
+  /* See aarch64_layout_arg: the slot of a structure, union or complex
+     integer on the stack is a multiple of 8 bytes.  */
   bool no_pack = (type
 		  && int_size_in_bytes (type) != 0
 		  && (aarch64_darwin_full_slot_p (type, is_ha, comp_mode)
