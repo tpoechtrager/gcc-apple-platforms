@@ -36772,8 +36772,10 @@ arm_bitint_type_info (int n, struct bitint_info *info)
        be DImode to ensure we are ABI compliant.  */
     info->limb_mode = SImode;
 
+  /* Apple's APCS targets, armv6 and armv7, round a _BitInt of more than 64
+     bits to 4 bytes and align it to 4, as Clang does.  armv7k does not.  */
   if (n > 64)
-    info->abi_limb_mode = DImode;
+    info->abi_limb_mode = TARGET_MACHO && !TARGET_AAPCS16 ? SImode : DImode;
   else
     info->abi_limb_mode = info->limb_mode;
   info->big_endian = TARGET_BIG_END;
