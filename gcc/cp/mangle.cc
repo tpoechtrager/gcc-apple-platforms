@@ -51,6 +51,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "vtable-verify.h"
 #include "cp-tree.h"
 #include "stringpool.h"
+#include "c-family/c-blocks.h"
 #include "cgraph.h"
 #include "stor-layout.h"
 #include "flags.h"
@@ -2556,7 +2557,10 @@ write_type (tree type)
        candidates.  */
     {
       tree t = TYPE_MAIN_VARIANT (type);
+      /* The "block pointer" attribute must stay, as the type is otherwise
+	 the pointer to function.  */
       if (TYPE_ATTRIBUTES (t) && !OVERLOAD_TYPE_P (t)
+	  && !c_block_pointer_type_p (t)
 	  && !targetm.cxx.mangle_keep_type_attributes (t))
 	{
 	  tree attrs = NULL_TREE;
@@ -2676,7 +2680,14 @@ write_type (tree type)
 	    case POINTER_TYPE:
 	    case REFERENCE_TYPE:
 	      if (TYPE_PTR_P (type))
-		write_char ('P');
+		{
+		  /* Clang mangles a block pointer as a vendor extended
+		     qualifier on the function type.  */
+		  if (c_block_pointer_type_p (type))
+		    write_string ("U13block_pointer");
+		  else
+		    write_char ('P');
+		}
 	      else if (TYPE_REF_IS_RVALUE (type))
 		write_char ('O');
               else
@@ -2881,6 +2892,10 @@ mangle_type_attribute_p (tree name)
 {
   const attribute_spec *as = lookup_attribute_spec (name);
   if (!as || !as->affects_type_identity)
+    return false;
+
+  /* The block pointer attribute is mangled by write_type.  */
+  if (!strcmp (IDENTIFIER_POINTER (name), "block pointer"))
     return false;
 
   /* Skip internal-only attributes, which are distinguished from others

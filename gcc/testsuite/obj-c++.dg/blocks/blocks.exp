@@ -1,0 +1,20 @@
+# Tests of the blocks extension (-fblocks) in Objective-C++.
+
+load_lib obj-c++-dg.exp
+
+global DEFAULT_OBJCXXFLAGS
+if ![info exists DEFAULT_OBJCXXFLAGS] then {
+    set DEFAULT_OBJCXXFLAGS ""
+}
+
+dg-init
+set lib_flags ""
+if { ![istarget *-*-darwin*] } {
+    set lib_flags "-lBlocksRuntime"
+}
+set tests [lsort [glob -nocomplain $srcdir/$subdir/*.mm]]
+dg-runtest $tests "-fblocks -fgnu-runtime -Wno-objc-root-class $lib_flags" $DEFAULT_OBJCXXFLAGS
+if [istarget "*-*-darwin*"] {
+    dg-runtest $tests "-fblocks -fnext-runtime -Wno-objc-root-class" $DEFAULT_OBJCXXFLAGS
+}
+dg-finish

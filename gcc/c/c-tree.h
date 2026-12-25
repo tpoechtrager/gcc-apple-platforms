@@ -466,6 +466,8 @@ struct c_declspecs {
   bool noreturn_p : 1;
   /* Whether "__thread" or "_Thread_local" was specified.  */
   bool thread_p : 1;
+  /* Whether "__block" was specified.  */
+  bool block_p : 1;
   /* Whether "__thread" rather than "_Thread_local" was specified.  */
   bool thread_gnu_p : 1;
   /* Whether "const" was specified.  */
@@ -552,6 +554,8 @@ struct c_declarator {
   /* The kind of declarator.  */
   enum c_declarator_kind kind;
   location_t id_loc; /* Currently only set for cdk_id, cdk_array. */
+  /* For cdk_pointer: a block pointer, written with "^".  */
+  bool block_p;
   /* Except for cdk_id, the contained declarator.  For cdk_id, NULL.  */
   struct c_declarator *declarator;
   union {
@@ -924,6 +928,7 @@ extern tree build_asm_expr (location_t, tree, tree, tree, tree, tree, bool,
 			    bool);
 extern tree build_asm_stmt (bool, tree);
 extern int c_types_compatible_p (tree, tree);
+extern tree c_get_debug_type (const_tree);
 extern tree c_begin_compound_stmt (bool);
 extern tree c_end_compound_stmt (location_t, tree, bool);
 extern void c_finish_if_stmt (location_t, tree, tree, tree);

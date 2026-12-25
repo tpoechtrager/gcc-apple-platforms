@@ -1,0 +1,12 @@
+# Tests of the blocks extension (-fblocks) in C.
+
+load_lib gcc-dg.exp
+
+dg-init
+set lib_flags ""
+if { ![istarget *-*-darwin*] } {
+    set lib_flags "-lBlocksRuntime"
+}
+gcc-dg-runtest [lsort [glob -nocomplain $srcdir/$subdir/*.c]] \
+	"-fblocks $lib_flags" ""
+dg-finish

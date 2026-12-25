@@ -728,6 +728,7 @@ decl_attributes (tree *node, tree attributes, int flags,
 	= lookup_scoped_attribute_spec (ns, name);
       qualifier_set fn_ptr_quals {};
       tree fn_ptr_tmp = NULL_TREE;
+      tree fn_ptr_attrs = NULL_TREE;
       const bool cxx11_attr_p = cxx11_attribute_p (attr);
 
       if (spec == NULL)
@@ -821,6 +822,7 @@ decl_attributes (tree *node, tree attributes, int flags,
 		 declarator, grumble grumble.  */
 	      fn_ptr_tmp = TREE_TYPE (*anode);
 	      fn_ptr_quals = TYPE_QUALS (*anode);
+	      fn_ptr_attrs = TYPE_ATTRIBUTES (*anode);
 	      anode = &fn_ptr_tmp;
 	      flags &= ~(int) ATTR_FLAG_TYPE_IN_PLACE;
 	    }
@@ -933,6 +935,7 @@ decl_attributes (tree *node, tree attributes, int flags,
 		{
 		  fn_ptr_tmp = TREE_TYPE (*anode);
 		  fn_ptr_quals = TYPE_QUALS (*anode);
+		  fn_ptr_attrs = TYPE_ATTRIBUTES (*anode);
 		  anode = &fn_ptr_tmp;
 		}
 	      *anode = cur_and_last_decl[0];
@@ -1012,6 +1015,10 @@ decl_attributes (tree *node, tree attributes, int flags,
 	  /* Rebuild the function pointer type and put it in the
 	     appropriate place.  */
 	  fn_ptr_tmp = build_pointer_type (fn_ptr_tmp);
+	  /* A block pointer is a pointer type with an attribute that
+	     identifies it.  Keep it, and its own canonical type.  */
+	  if (lookup_attribute ("block pointer", fn_ptr_attrs))
+	    fn_ptr_tmp = build_block_pointer_variant (TREE_TYPE (fn_ptr_tmp));
 	  if (fn_ptr_quals)
 	    fn_ptr_tmp = build_qualified_type (fn_ptr_tmp, fn_ptr_quals);
 	  if (DECL_P (*node))
@@ -1653,6 +1660,26 @@ build_type_attribute_variant (tree ttype, tree attribute)
 {
   return build_type_attribute_qual_variant (ttype, attribute,
 					    TYPE_QUALS (ttype));
+}
+
+/* Return the block pointer type to the function type FNTYPE.  It is a
+   variant of the pointer type with an attribute that affects the type
+   identity, so that it is not compatible with a pointer to function.  */
+
+tree
+build_block_pointer_variant (tree fntype)
+{
+  tree attr = tree_cons (get_identifier ("block pointer"), NULL_TREE,
+			 NULL_TREE);
+  tree t = build_type_attribute_variant (build_pointer_type (fntype), attr);
+  /* Types are compared by their canonical type.  That of an attribute
+     variant would be the plain pointer, and a typedef of a function type
+     must give the same one as the function type.  */
+  if (!TYPE_STRUCTURAL_EQUALITY_P (t))
+    TYPE_CANONICAL (t)
+      = (TYPE_CANONICAL (fntype) == fntype
+	 ? t : build_block_pointer_variant (TYPE_CANONICAL (fntype)));
+  return t;
 }
 
 /* A variant of lookup_attribute() that can be used with an identifier

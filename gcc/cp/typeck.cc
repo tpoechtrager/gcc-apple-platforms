@@ -29,6 +29,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "coretypes.h"
 #include "target.h"
 #include "cp-tree.h"
+#include "c-family/c-blocks.h"
 #include "stor-layout.h"
 #include "varasm.h"
 #include "intl.h"
@@ -693,6 +694,23 @@ composite_pointer_error (const op_location_t &location,
     }
 }
 
+/* Return the attributes of RESULT, the composite type of the pointer types
+   T1 and T2.  Block pointers of different types, or a block pointer and
+   another pointer, are an error.  RESULT then does not point to a
+   function and is not a block pointer.  A pointer to member function is a
+   RECORD_TYPE.  */
+
+static tree
+merge_composite_pointer_attributes (tree t1, tree t2, tree result)
+{
+  tree attributes = (*targetm.merge_type_attributes) (t1, t2);
+  if (POINTER_TYPE_P (result)
+      && TREE_CODE (TREE_TYPE (result)) != FUNCTION_TYPE
+      && lookup_attribute ("block pointer", attributes))
+    attributes = remove_attribute ("block pointer", copy_list (attributes));
+  return attributes;
+}
+
 /* Subroutine of composite_pointer_type to implement the recursive
    case.  See that function for documentation of the parameters.  And ADD_CONST
    is used to track adding "const" where needed.  */
@@ -775,7 +793,7 @@ composite_pointer_type_r (const op_location_t &location,
     result_type = build_pointer_type (result_type);
 
   /* Merge the attributes.  */
-  attributes = (*targetm.merge_type_attributes) (t1, t2);
+  attributes = merge_composite_pointer_attributes (t1, t2, result_type);
   return build_type_attribute_variant (result_type, attributes);
 }
 
@@ -859,7 +877,7 @@ composite_pointer_type (const op_location_t &location,
 				    | cp_type_quals (TREE_TYPE (t2))));
       result_type = build_pointer_type (result_type);
       /* Merge the attributes.  */
-      attributes = (*targetm.merge_type_attributes) (t1, t2);
+      attributes = merge_composite_pointer_attributes (t1, t2, result_type);
       return build_type_attribute_variant (result_type, attributes);
     }
 
@@ -1604,7 +1622,11 @@ structural_comptypes (tree t1, tree t2, int strict)
       gcc_fallthrough ();
 
     case POINTER_TYPE:
+      /* A block pointer is not a pointer to function, although the
+	 attribute that tells them apart does not make
+	 comp_type_attributes return zero.  */
       if (TYPE_MODE (t1) != TYPE_MODE (t2)
+	  || c_block_pointer_type_p (t1) != c_block_pointer_type_p (t2)
 	  || !same_type_p (TREE_TYPE (t1), TREE_TYPE (t2)))
 	return false;
       break;
@@ -4057,6 +4079,14 @@ cp_build_indirect_ref_1 (location_t loc, tree ptr, ref_operator errorstring,
 	      (TREE_TYPE (ptr), TREE_TYPE (current_class_ptr)))))
     return current_class_ref;
 
+  if (c_block_pointer_type_p (TYPE_REF_P (TREE_TYPE (ptr))
+			      ? TREE_TYPE (TREE_TYPE (ptr)) : TREE_TYPE (ptr)))
+    {
+      if (complain & tf_error)
+	error_at (loc, "indirection requires pointer operand (%qT invalid)",
+		  TREE_TYPE (ptr));
+      return error_mark_node;
+    }
   pointer = (TYPE_REF_P (TREE_TYPE (ptr))
 	     ? ptr : decay_conversion (ptr, complain));
   if (pointer == error_mark_node)
@@ -5646,6 +5676,9 @@ cp_build_binary_op (const op_location_t &location,
 
   orig_type0 = type0 = TREE_TYPE (op0);
   orig_type1 = type1 = TREE_TYPE (op1);
+  if (c_block_invalid_binop (location, code, op0, op1,
+			     (complain & tf_error) != 0))
+    return error_mark_node;
   tree non_ep_op0 = op0;
   tree non_ep_op1 = op1;
 
@@ -8207,6 +8240,13 @@ cp_build_unary_op (enum tree_code code, tree xarg, bool noconvert,
     case POSTINCREMENT_EXPR:
     case PREDECREMENT_EXPR:
     case POSTDECREMENT_EXPR:
+      if (c_block_pointer_type_p (TREE_TYPE (arg)))
+	{
+	  if (complain & tf_error)
+	    error_at (location, "cannot increment or decrement a block "
+		      "pointer (%qT)", TREE_TYPE (arg));
+	  return error_mark_node;
+	}
       /* Handle complex lvalues (when permitted)
 	 by reduction to simpler cases.  */
 

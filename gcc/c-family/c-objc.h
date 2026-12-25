@@ -108,6 +108,8 @@ extern void objc_check_global_decl (tree);
 extern tree objc_common_type (tree, tree);
 extern bool objc_compare_types (tree, tree, int, tree);
 extern bool objc_have_common_type (tree, tree, int, tree);
+extern bool objc_block_conversion_p (tree, tree, bool);
+extern char *objc_block_encode_type (tree, bool);
 extern bool objc_diagnose_private_ivar (tree);
 extern void objc_volatilize_decl (tree);
 extern tree objc_rewrite_function_call (tree, tree);
