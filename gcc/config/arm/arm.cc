@@ -6717,6 +6717,38 @@ const unsigned int WARN_PSABI_EMPTY_CXX17_BASE = 1U << 0;
 const unsigned int WARN_PSABI_NO_UNIQUE_ADDRESS = 1U << 1;
 const unsigned int WARN_PSABI_ZERO_WIDTH_BITFIELD = 1U << 2;
 
+/* Return true if TYPE is an array with a dimension of zero elements.  A
+   flexible array member has no size and is not one.  */
+
+static bool
+arm_darwin_zero_length_array_p (const_tree type)
+{
+  for (; TREE_CODE (type) == ARRAY_TYPE; type = TREE_TYPE (type))
+    {
+      tree domain = TYPE_DOMAIN (type);
+      if (TYPE_SIZE (type)
+	  && domain
+	  && (!TYPE_MAX_VALUE (domain)
+	      || integer_all_onesp (TYPE_MAX_VALUE (domain))))
+	return true;
+    }
+  return false;
+}
+
+/* Return true if the member FIELD holds no data, such as a structure whose
+   only member is a zero-length array.  A flexible array member is not one.  */
+
+static bool
+arm_darwin_empty_member_p (const_tree field)
+{
+  tree type = strip_array_types (TREE_TYPE (field));
+  return (!error_operand_p (type)
+	  && TYPE_SIZE (TREE_TYPE (field))
+	  && RECORD_OR_UNION_TYPE_P (type)
+	  && TYPE_SIZE (type)
+	  && integer_zerop (TYPE_SIZE (type)));
+}
+
 /* Walk down the type tree of TYPE counting consecutive base elements.
    If *MODEP is VOIDmode, then set it to the first valid floating point
    type.  If a non-floating point type is found, or if a floating point
@@ -6855,6 +6887,17 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 	    if (TREE_CODE (field) != FIELD_DECL)
 	      continue;
 
+	    /* Clang for armv7k takes no structure or union with a zero-length
+	       array as a homogeneous aggregate, and ignores a member without
+	       data.  */
+	    if (TARGET_MACHO && TARGET_AAPCS16)
+	      {
+		if (arm_darwin_zero_length_array_p (TREE_TYPE (field)))
+		  return -1;
+		if (arm_darwin_empty_member_p (field))
+		  continue;
+	      }
+
 	    if (DECL_FIELD_ABI_IGNORED (field))
 	      {
 		/* See whether this is something that earlier versions of
@@ -6932,6 +6975,17 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 	  {
 	    if (TREE_CODE (field) != FIELD_DECL)
 	      continue;
+
+	    /* Clang for armv7k takes no structure or union with a zero-length
+	       array as a homogeneous aggregate, and ignores a member without
+	       data.  */
+	    if (TARGET_MACHO && TARGET_AAPCS16)
+	      {
+		if (arm_darwin_zero_length_array_p (TREE_TYPE (field)))
+		  return -1;
+		if (arm_darwin_empty_member_p (field))
+		  continue;
+	      }
 
 	    /* Clang ignores a zero-width bit-field of a union on armv7k,
 	       as it does that of a structure.  */
