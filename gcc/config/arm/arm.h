@@ -1586,6 +1586,10 @@ extern const char *fp_sysreg_names[NB_FP_SYSREGS];
 #define ARM_FT_NESTED		(1 << 5) /* Embedded inside another func.  */
 #define ARM_FT_STACKALIGN	(1 << 6) /* Called with misaligned stack.  */
 #define ARM_FT_CMSE_ENTRY	(1 << 7) /* ARMv8-M non-secure entry function.  */
+#define ARM_FT_DARWIN_CXX_TLS	(1 << 8) /* The wrapper and init functions of
+					    C++ thread_local variables on
+					    Darwin: they keep r1 to r12 and
+					    the VFP registers.  */
 
 /* Some macros to test these flags.  */
 #define ARM_FUNC_TYPE(t)	(t & ARM_FT_TYPE_MASK)
@@ -1595,6 +1599,7 @@ extern const char *fp_sysreg_names[NB_FP_SYSREGS];
 #define IS_NESTED(t)       	(t & ARM_FT_NESTED)
 #define IS_STACKALIGN(t)       	(t & ARM_FT_STACKALIGN)
 #define IS_CMSE_ENTRY(t)	(t & ARM_FT_CMSE_ENTRY)
+#define IS_DARWIN_CXX_TLS(t)	(t & ARM_FT_DARWIN_CXX_TLS)
 
 
 /* Structure used to hold the function stack frame layout.  Offsets are

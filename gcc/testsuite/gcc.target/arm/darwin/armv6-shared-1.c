@@ -3,7 +3,7 @@
    unwinder for SJLJ exceptions before iOS 5.  The directory of the first one
    must not shadow the second.  */
 /* { dg-do link } */
-/* { dg-options "-O2 -marm -mios-version-min=4.2 -Wl,-map,armv6-shared-1.map -nodefaultlibs -lgcc_s.1.1 -lgcc_s.1 -lSystem" } */
+/* { dg-options "-O2 -marm -mios-version-min=4.2 -Wno-emulated-tls -Wl,-map,armv6-shared-1.map -nodefaultlibs -lgcc_s.1.1 -lgcc_s.1 -lSystem" } */
 /* The dylib has the minimum version of the build, which may be above the
    default of the test.  */
 /* { dg-prune-output "was built for newer iOS version" } */
