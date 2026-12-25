@@ -163,7 +163,7 @@
 	(unspec_volatile:DI
 	  [(match_operand:DI 1 "arm_ldrd_memory_operand" "Uo")]
 	    VUNSPEC_LDRD_ATOMIC))]
-  "ARM_DOUBLEWORD_ALIGN && TARGET_HAVE_LPAE"
+  "ARM_DOUBLEWORD_ATOMIC && TARGET_HAVE_LPAE"
   "ldrd\t%0, %H0, %1"
 )
 
