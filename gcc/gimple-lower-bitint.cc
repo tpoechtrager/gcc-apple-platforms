@@ -56,6 +56,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "ubsan.h"
 #include "stor-layout.h"
 #include "gimple-lower-bitint.h"
+#include "builtins.h"
 #include "attribs.h"
 #include "asan.h"
 
@@ -624,6 +625,23 @@ bitint_large_huge::limb_access_type (tree type, tree idx)
 					   TYPE_UNSIGNED (type));
 }
 
+/* Return LTYPE, with a smaller alignment if VAR + OFF bytes is less
+   aligned than LTYPE, as it can be for a _BitInt bit-field.  */
+
+static tree
+limb_type_for_mem_ref (tree ltype, tree var, unsigned HOST_WIDE_INT off)
+{
+  unsigned int align;
+  unsigned HOST_WIDE_INT bitpos;
+  get_object_alignment_1 (var, &align, &bitpos);
+  bitpos = (bitpos + off * BITS_PER_UNIT) & (align - 1);
+  if (bitpos)
+    align = least_bit_hwi (bitpos);
+  if (align < TYPE_ALIGN (ltype))
+    return build_aligned_type (ltype, align);
+  return ltype;
+}
+
 /* Return a tree how to access limb IDX of VAR corresponding to BITINT_TYPE
    TYPE.  If WRITE_P is true, it will be a store, otherwise a read.  */
 
@@ -647,6 +665,7 @@ bitint_large_huge::limb_access (tree type, tree var, tree idx, bool write_p,
       unsigned HOST_WIDE_INT off = tree_to_uhwi (idx) * m_limb_size;
       if (bitint_big_endian)
 	off += m_limb_size - tree_to_uhwi (TYPE_SIZE_UNIT (ltype));
+      ltype = limb_type_for_mem_ref (ltype, var, off);
       ret = build2 (MEM_REF, ltype,
 		    build_fold_addr_expr (var),
 		    build_int_cst (ptype, off));
@@ -661,6 +680,7 @@ bitint_large_huge::limb_access (tree type, tree var, tree idx, bool write_p,
       unsigned HOST_WIDE_INT off = tree_to_uhwi (idx) * m_limb_size;
       if (bitint_big_endian)
 	off += m_limb_size - tree_to_uhwi (TYPE_SIZE_UNIT (ltype));
+      ltype = limb_type_for_mem_ref (ltype, var, off);
       ret
 	= build2 (MEM_REF, ltype, unshare_expr (TREE_OPERAND (var, 0)),
 		  size_binop (PLUS_EXPR, TREE_OPERAND (var, 1),
@@ -683,6 +703,7 @@ bitint_large_huge::limb_access (tree type, tree var, tree idx, bool write_p,
 	{
 	  unsigned HOST_WIDE_INT nelts
 	    = CEIL (tree_to_uhwi (TYPE_SIZE (TREE_TYPE (var))), limb_prec);
+	  ltype = limb_type_for_mem_ref (ltype, var, 0);
 	  tree atype = build_array_type_nelts (ltype, nelts);
 	  var = build1 (VIEW_CONVERT_EXPR, atype, var);
 	}
