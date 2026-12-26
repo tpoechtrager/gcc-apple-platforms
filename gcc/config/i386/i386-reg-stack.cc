@@ -718,6 +718,12 @@ stack_result (tree decl)
     result = targetm.calls.function_value (TREE_TYPE (DECL_RESULT (decl)),
 					   decl, true);
 
+  /* A union of one floating-point value on Darwin.  */
+  if (result != 0
+      && GET_CODE (result) == PARALLEL
+      && XVECLEN (result, 0) == 1)
+    result = XEXP (XVECEXP (result, 0, 0), 0);
+
   return result != 0 && STACK_REG_P (result) ? result : 0;
 }
 
@@ -1641,6 +1647,9 @@ subst_stack_regs_pat (rtx_insn *insn, stack_ptr regstack, rtx pat)
 	  case CALL:
 	    {
 	      int count;
+	      /* A union of one floating-point value on Darwin.  */
+	      if (GET_CODE (*dest) == PARALLEL)
+		dest = &XEXP (XVECEXP (*dest, 0, 0), 0);
 	      for (count = REG_NREGS (*dest); --count >= 0;)
 		{
 		  regstack->reg[++regstack->top] = REGNO (*dest) + count;
