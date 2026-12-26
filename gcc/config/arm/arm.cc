@@ -7621,6 +7621,16 @@ aapcs_layout_arg (CUMULATIVE_ARGS *pcum, machine_mode mode,
 	ncrn++;
     }
 
+  /* On armv7k, va_arg rounds up to 16 bytes for a vector, which keeps that
+     alignment on the stack.  r0 to r3 are saved right below the stack
+     arguments, so r2 is not so aligned: put such an anonymous argument on the
+     stack.  Clang passes it in r2 and r3, but its va_arg reads it from the
+     stack.  */
+  if (pcum->aapcs16_named_left == 0
+      && IN_RANGE (ncrn, 1, NUM_ARG_REGS - 1)
+      && arm_function_arg_boundary (mode, type) > DOUBLEWORD_ALIGNMENT)
+    ncrn = NUM_ARG_REGS;
+
   nregs = ARM_NUM_REGS2(mode, type);
 
   /* Sigh, this test should really assert that nregs > 0, but a GCC
@@ -7684,6 +7694,11 @@ arm_init_cumulative_args (CUMULATIVE_ARGS *pcum, tree fntype,
       pcum->aapcs_arg_processed = false;
       pcum->aapcs_cprc_slot = -1;
       pcum->can_split = true;
+      pcum->aapcs16_named_left = -1;
+      if (TARGET_MACHO && TARGET_AAPCS16 && fntype && stdarg_p (fntype))
+	pcum->aapcs16_named_left
+	  = (list_length (TYPE_ARG_TYPES (fntype))
+	     + (aggregate_value_p (TREE_TYPE (fntype), fntype) ? 1 : 0));
 
       if (pcum->pcs_variant != ARM_PCS_AAPCS)
 	{
@@ -7942,6 +7957,9 @@ arm_function_arg_advance (cumulative_args_t pcum_v,
 							      arg.type);
 	  pcum->aapcs_cprc_slot = -1;
 	}
+
+      if (pcum->aapcs16_named_left > 0)
+	pcum->aapcs16_named_left--;
 
       /* Generic stuff.  */
       pcum->aapcs_arg_processed = false;
