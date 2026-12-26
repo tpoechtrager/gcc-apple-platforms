@@ -30476,16 +30476,45 @@ arm_cxx_layout_pod_is_cxx11 (void)
   return TARGET_AAPCS16;
 }
 
+#if TARGET_MACHO
+/* Return true if the structure or union TYPE has an array member, also in a
+   member of structure or union type.  */
+
+static bool
+arm_darwin_has_array_member_p (const_tree type)
+{
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    if (TREE_CODE (field) == FIELD_DECL
+	&& (TREE_CODE (TREE_TYPE (field)) == ARRAY_TYPE
+	    || (RECORD_OR_UNION_TYPE_P (TREE_TYPE (field))
+		&& arm_darwin_has_array_member_p (TREE_TYPE (field)))))
+      return true;
+  return false;
+}
+#endif
+
 /* Implement TARGET_EMPTY_RECORD_P.  Clang for Darwin does not pass empty
    structures, see darwin_empty_record_p.  On armv7k this includes empty
    classes; with APCS, a C++ class is passed like any other, so only C
    structures can be empty there.  Clang 19 and older do not pass empty classes
-   with APCS either.  */
+   with APCS either.
+
+   With APCS, Clang returns a C structure of size zero that has an array
+   member, such as struct { int z[0]; }, in memory.  It must not be empty
+   here, or the middle end returns nothing.  As an argument it still takes no
+   space.  */
 
 static bool
 arm_is_empty_record (const_tree type ATTRIBUTE_UNUSED)
 {
 #if TARGET_MACHO
+  if (!TARGET_AAPCS16
+      && !darwin_cxx_p ()
+      && RECORD_OR_UNION_TYPE_P (type)
+      && TYPE_SIZE (type)
+      && integer_zerop (TYPE_SIZE (type))
+      && arm_darwin_has_array_member_p (type))
+    return false;
   if (TARGET_AAPCS16
       || (darwin_clang_abi_compat != 0 && darwin_clang_abi_compat <= 19))
     return darwin_empty_record_p (type, darwin_cxx_p ());
