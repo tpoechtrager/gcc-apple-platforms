@@ -3419,6 +3419,17 @@ assign_parm_setup_reg (struct assign_parm_data_all *all, tree parm,
 	  parmreg = gen_reg_rtx (TYPE_MODE (TREE_TYPE (parm)));
 	  mark_user_reg (parmreg);
 	}
+      else if (targetm.overalign_stack_temps
+	       && TYPE_ALIGN (TREE_TYPE (parm)) > MAX_SUPPORTED_STACK_ALIGNMENT)
+	{
+	  machine_mode mode = TYPE_MODE (TREE_TYPE (parm));
+	  parmreg
+	    = assign_overaligned_stack_slot (mode,
+					     GET_MODE_SIZE (mode).to_constant (),
+					     TYPE_ALIGN (TREE_TYPE (parm)),
+					     NULL_TREE);
+	  set_mem_attributes (parmreg, parm, 1);
+	}
       else
 	{
 	  int align = STACK_SLOT_ALIGNMENT (TREE_TYPE (parm),
