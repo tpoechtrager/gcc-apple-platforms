@@ -163,15 +163,27 @@ T (O, o); int caller_o (O &o) { return callee_o (o); } /* { dg-bogus {argument o
 T (P, p); int caller_p (P &p) { return callee_p (p); } /* { dg-message {parameter passing for argument of type 'P' when C\+\+17 is enabled changed to match C\+\+14 in GCC 10.1} } */
 
 /*
-** _Z8caller_qR1Q:
+** _Z8caller_qR1Q: { target { ! armv7k-*-* } }
 **	ldr	r0, \[r0\]
+**	b	.*
+*/
+/* Clang for armv7k ignores the empty member.  */
+/*
+** _Z8caller_qR1Q: { target armv7k-*-* }
+**	vldr.32	s0, \[r0\].*
 **	b	.*
 */
 T (Q, q); int caller_q (Q &q) { return callee_q (q); } /* { dg-bogus {argument of type 'Q'} } */
 
 /*
-** _Z8caller_rR1R:
+** _Z8caller_rR1R: { target { ! armv7k-*-* } }
 **	ldr	r0, \[r0\]
+**	b	.*
+*/
+/* Clang for armv7k ignores the empty member.  */
+/*
+** _Z8caller_rR1R: { target armv7k-*-* }
+**	vldr.32	s0, \[r0\].*
 **	b	.*
 */
 T (R, r); int caller_r (R &r) { return callee_r (r); } /* { dg-bogus {argument of type 'R'} } */
