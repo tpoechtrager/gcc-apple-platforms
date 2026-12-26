@@ -34801,6 +34801,18 @@ aarch64_cxx_layout_pod_is_cxx11 (void)
 #undef TARGET_CXX_LAYOUT_POD_IS_CXX11
 #define TARGET_CXX_LAYOUT_POD_IS_CXX11 aarch64_cxx_layout_pod_is_cxx11
 
+/* Implement TARGET_CXX_NONUNIQUE_RTTI_BIT.  Clang does so for Apple's arm64,
+   but not for arm64_32, whose pointers have no spare bit.  */
+
+static bool
+aarch64_cxx_nonunique_rtti_bit (void)
+{
+  return TARGET_MACHO && !TARGET_ILP32;
+}
+
+#undef TARGET_CXX_NONUNIQUE_RTTI_BIT
+#define TARGET_CXX_NONUNIQUE_RTTI_BIT aarch64_cxx_nonunique_rtti_bit
+
 /* Implement TARGET_ALIGN_ANON_BITFIELD.  AAPCS64 says that an unnamed
    bit-field gives the structure the alignment of its type.  Clang does not
    do this on Darwin: struct { char a; long : 0; char b; } has size 9 and

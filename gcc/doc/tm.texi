@@ -11363,6 +11363,15 @@ the address of the object created/destroyed.  The default is to return
 @code{false}.
 @end deftypefn
 
+@deftypefn {Target Hook} bool TARGET_CXX_NONUNIQUE_RTTI_BIT (void)
+This hook should return @code{true} if the typeinfo of a type with vague
+linkage is not merged between linked images.  The compiler then gives it
+hidden visibility, unless an explicit instantiation has to export it, and
+sets the most significant bit of the pointer to the type name, so that the
+runtime library compares the names as strings.  The default is to return
+@code{false}.
+@end deftypefn
+
 @deftypefn {Target Hook} bool TARGET_CXX_KEY_METHOD_MAY_BE_INLINE (void)
 This hook returns true if the key method for a class (i.e., the method
 which, if defined in the current translation unit, causes the virtual

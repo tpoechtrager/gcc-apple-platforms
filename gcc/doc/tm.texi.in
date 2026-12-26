@@ -7298,6 +7298,8 @@ floating-point support; they are not included in this mechanism.
 
 @hook TARGET_CXX_CDTOR_RETURNS_THIS
 
+@hook TARGET_CXX_NONUNIQUE_RTTI_BIT
+
 @hook TARGET_CXX_KEY_METHOD_MAY_BE_INLINE
 
 @hook TARGET_CXX_LAYOUT_POD_IS_CXX11

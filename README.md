@@ -580,6 +580,8 @@ The port follows Clang instead of AAPCS64 where the two differ, so that objects 
 
 This breaks the ABI towards iains' branch and older GCC for such arguments and structures. Do not mix objects of both that pass them.
 
+The type information (RTTI) of most classes, enumerations and pointers is hidden and marked as not unique, as Clang does (not on arm64_32). With libc++, `typeid`, `dynamic_cast` and `catch` then work between the dylibs and programs of both compilers. A dylib that an older GCC built against libc++ must be compiled again: its type information does not match that of a new program. With libstdc++, old and new objects work together.
+
 ### Class and structure layouts and calls (all Apple platforms)
 
 Class layouts, structure layouts, the passing of some arguments and return values and some mangled names follow Clang 23 too. Among the affected types are classes that are not POD, packed and `alignas` classes, `[[no_unique_address]]` members, `#pragma pack` with empty or virtual bases, some bit-fields, `#pragma ms_struct`, `_Atomic` structures, `max_align_t`, some `_BitInt`, vector and homogeneous aggregate arguments, and, on i386, some structure and vector return values.

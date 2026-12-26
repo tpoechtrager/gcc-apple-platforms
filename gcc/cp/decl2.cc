@@ -3988,7 +3988,11 @@ import_export_decl (tree decl)
 		  && !CLASSTYPE_INTERFACE_ONLY (type))
 		{
 		  comdat_p = (targetm.cxx.class_data_always_comdat ()
-			      || !vtables_uniquely_emitted (class_type));
+			      || !vtables_uniquely_emitted (class_type)
+			      /* With -fno-rtti, each translation unit that
+				 needs the typeinfo has a hidden copy.  */
+			      || (!flag_rtti
+				  && targetm.cxx.nonunique_rtti_bit ()));
 		  mark_needed (decl);
 		  if (!flag_weak)
 		    {

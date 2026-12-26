@@ -6766,6 +6766,19 @@ the address of the object created/destroyed.  The default is to return\n\
  bool, (void),
  hook_bool_void_false)
 
+/* Returns true if typeinfo with vague linkage is hidden and marked as not
+   unique.  */
+DEFHOOK
+(nonunique_rtti_bit,
+ "This hook should return @code{true} if the typeinfo of a type with vague\n\
+linkage is not merged between linked images.  The compiler then gives it\n\
+hidden visibility, unless an explicit instantiation has to export it, and\n\
+sets the most significant bit of the pointer to the type name, so that the\n\
+runtime library compares the names as strings.  The default is to return\n\
+@code{false}.",
+ bool, (void),
+ hook_bool_void_false)
+
 /* Returns true if the key method for a class can be an inline
    function, so long as it is not declared inline in the class
    itself.  Returning true is the behavior required by the Itanium C++ ABI.  */

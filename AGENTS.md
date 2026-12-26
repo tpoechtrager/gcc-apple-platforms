@@ -132,6 +132,10 @@ The code of the port was written by an LLM. GCC does not accept such code.
   `new[]` uses the ARM array cookie, and the Advanced SIMD types are mangled
   like structs (`__simd64_int8_t`), as Clang does. These changes broke the ABI
   against older objects of the port.
+- On 64-bit arm64, typeinfo with vague linkage is hidden, and bit 63 of its name
+  pointer tells libc++ to compare names (`TARGET_CXX_NONUNIQUE_RTTI_BIT`).
+  `<typeinfo>` of libstdc++ clears the bit. Old inline code reads through it,
+  which works because the CPU ignores the top byte of a data address.
 
 ## C++ and C ABI
 
