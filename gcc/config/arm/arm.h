@@ -1710,6 +1710,8 @@ typedef struct
   int aapcs_ncrn;
   int aapcs_next_ncrn;
   rtx aapcs_reg;	    /* Register assigned to this argument.  */
+  int aapcs16_named_left;   /* On armv7k, the named arguments of a variadic
+			       function that are still to come, else -1.  */
   int aapcs_partial;	    /* How many bytes are passed in regs (if
 			       split between core regs and stack.
 			       Zero otherwise.  */
