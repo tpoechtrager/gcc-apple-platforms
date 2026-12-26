@@ -7061,6 +7061,24 @@ use_vfp_abi (enum arm_pcs pcs_variant, bool is_double)
 	 (TARGET_VFP_DOUBLE || !is_double));
 }
 
+/* Return true if TYPE is or has a member that is a vector of more than 16
+   bytes.  */
+
+static bool
+arm_has_wide_vector_p (const_tree type)
+{
+  if (VECTOR_TYPE_P (type))
+    return int_size_in_bytes (type) > 16;
+  if (TREE_CODE (type) == ARRAY_TYPE)
+    return arm_has_wide_vector_p (TREE_TYPE (type));
+  if (RECORD_OR_UNION_TYPE_P (type))
+    for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+      if (TREE_CODE (field) == FIELD_DECL
+	  && arm_has_wide_vector_p (TREE_TYPE (field)))
+	return true;
+  return false;
+}
+
 /* Return true if an argument whose type is TYPE, or mode is MODE, is
    suitable for passing or returning in VFP registers for the PCS
    variant selected.  If it is, then *BASE_MODE is updated to contain
@@ -7086,7 +7104,13 @@ aapcs_vfp_is_call_or_return_candidate (enum arm_pcs pcs_variant,
 	  && !(TARGET_MACHO
 	       && TARGET_AAPCS16
 	       && AGGREGATE_TYPE_P (type)
-	       && (new_mode == HFmode || new_mode == BFmode)))
+	       && (new_mode == HFmode || new_mode == BFmode))
+	  /* Nor of vectors of more than 16 bytes: it passes their
+	     structures by reference and returns them in memory.  */
+	  && !(TARGET_MACHO
+	       && TARGET_AAPCS16
+	       && AGGREGATE_TYPE_P (type)
+	       && arm_has_wide_vector_p (type)))
 	{
 	  static unsigned last_reported_type_uid;
 	  unsigned uid = TYPE_UID (TYPE_MAIN_VARIANT (type));
