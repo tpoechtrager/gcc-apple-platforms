@@ -20,7 +20,7 @@
 # GCC testsuite that uses the `dg.exp' driver.
 
 # Exit immediately if this isn't an arm target.
-if {![istarget arm*-*-*] } then {
+if { ![istarget arm*-*-*] || [istarget arm64_32-*-*] } then {
   return
 }
 
