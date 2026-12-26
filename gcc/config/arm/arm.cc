@@ -158,6 +158,7 @@ static machine_mode arm_promote_function_mode (cumulative_args_t,
 static bool arm_return_in_memory (const_tree, const_tree);
 static rtx arm_function_value (const_tree, const_tree, bool);
 static machine_mode arm_return_widened_vector_mode (const_tree);
+static enum arm_pcs arm_get_pcs_model (const_tree, const_tree);
 static rtx arm_libcall_value_1 (machine_mode);
 static rtx arm_libcall_value (machine_mode, const_rtx);
 static bool arm_function_value_regno_p (const unsigned int);
@@ -6052,9 +6053,17 @@ arm_function_value(const_tree type, const_tree func,
 
   mode = TYPE_MODE (type);
 
+  /* armv7k returns a value in VFP registers unless the function uses the base
+     rules, as a variadic one does.  */
+  bool vfp_return = TARGET_AAPCS16 && TARGET_HARD_FLOAT;
+  if (vfp_return && func)
+    {
+      const_tree fntype = DECL_P (func) ? TREE_TYPE (func) : func;
+      vfp_return = arm_get_pcs_model (fntype, NULL_TREE) != ARM_PCS_AAPCS;
+    }
+
   /* Clang for armv7k returns a vector of one float in s0.  */
-  if (TARGET_AAPCS16
-      && TARGET_HARD_FLOAT
+  if (vfp_return
       && VECTOR_TYPE_P (type)
       && known_eq (TYPE_VECTOR_SUBPARTS (type), 1U)
       && TYPE_MODE (TREE_TYPE (type)) == SFmode)
@@ -6065,8 +6074,7 @@ arm_function_value(const_tree type, const_tree func,
   if (VECTOR_TYPE_P (type)
       && arm_return_widened_vector_mode (type) != VOIDmode)
     return gen_rtx_REG (arm_return_widened_vector_mode (type),
-			(TARGET_AAPCS16 && TARGET_HARD_FLOAT
-			 ? FIRST_VFP_REGNUM : R0_REGNUM));
+			vfp_return ? FIRST_VFP_REGNUM : R0_REGNUM);
 
   if (TARGET_AAPCS_PCS)
     return aapcs_allocate_return_reg (mode, type, func);
