@@ -103,6 +103,15 @@ along with GCC; see the file COPYING3.  If not see
 #undef BIGGEST_ALIGNMENT
 #define BIGGEST_ALIGNMENT 128
 
+/* The callee of a structure passed by reference on armv7k relies on the
+   alignment of its type, as with Clang.  Give stack temporaries that
+   alignment also when their mode needs less.  */
+#define STACK_SLOT_ALIGNMENT(TYPE, MODE, ALIGN)				\
+  (!(TYPE) ? (unsigned int) (ALIGN)					\
+   : MAX ((unsigned int) LOCAL_ALIGNMENT ((TYPE), (ALIGN)),		\
+	  TARGET_AAPCS16 && AGGREGATE_TYPE_P (TYPE)			\
+	  ? MIN (TYPE_ALIGN (TYPE), MAX_SUPPORTED_STACK_ALIGNMENT) : 0))
+
 /* Clang also prefers the alignment 8 for these types in __alignof__ (not
    alignof or _Alignof), and libstdc++ builds layouts with it
    (__aligned_buffer).  */
