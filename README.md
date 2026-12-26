@@ -1,11 +1,5 @@
 # GCC 16 for iOS, tvOS, watchOS, visionOS and Mac Catalyst
 
-> [!IMPORTANT]
-> **This port was written by LLMs (mainly Claude). Do not submit these patches to upstream GCC.**
->
-> GCC [does not accept](https://forge.sourceware.org/redi/gcc-wwwdocs/commit/4d0793a6a14bf9bfe9e92ac1599840780355199d) significant contributions that contain LLM-generated code or are derived from it.  
-> This also applies to reworked versions of these patches.
-
 This fork brings GCC from macOS to the other Apple platforms. It is not part of the GCC project.
 
 It is based on the [GCC 16 branch](https://github.com/iains/gcc-16-branch) of **[Iain Sandoe (iains)](https://github.com/iains)**, whose arm64 port for macOS made it possible.
@@ -14,7 +8,7 @@ On top of that, this fork adds:
 
 - **A backend for 32-bit ARM Mach-O**: armv6, armv7, armv7s and armv7k. GCC never had one.
 - **arm64_32** of the Apple Watch Series 4 to 8: arm64 with 32-bit pointers.
-- **arm64 calls and structure layouts as in Clang**, also on macOS ([ABI differences](#differences-from-iains-branch-and-from-older-gcc) to iains' branch).
+- **arm64 calls and structure layouts as in Clang**, also on macOS ([details](#compatibility-with-clang)).
 - **Clang-compatible blocks** (`-fblocks`) in C, C++ and Objective-C.
   - ABI-compatible with Clang. Supports libdispatch (`dispatch_async`, ...), libc (`qsort_b`, ...), CoreFoundation and CoreAudio.
   - Foundation, AppKit, Security, Network and XPC remain unsupported due to other GCC limitations (Objective-C generics, Clang attributes).
@@ -56,71 +50,6 @@ Not supported:
 - **[Options](#options)**
 
 The general GCC README is in [README](README), iains' notes on his branch in [README.iains.md](README.iains.md).
-
-## Ported by AI? Hm...
-
-<details>
-<summary>How I tried to make sure it works</summary>
-
-<blockquote>
-
-<p></p>
-
-A compiler port written by an AI sounds like something that cannot work. [I thought so too](#how-it-came-about). So the work followed a few strict rules:
-
-- **Tests. A lot of tests.** Most of the time spent on the port went into testing. GCC's own test suites ran on real devices, in the simulators and in an emulator for Linux. On the iPhone 4S, 99.8 % of the C execute tests pass, and most of the few failures also fail with Clang. Where the emulator and a simulator could be compared, they agree. About 24,000 random programs from [Csmith](https://github.com/csmith-project/csmith) give the same results as the host compilers, and no miscompilation was found. The [numbers](#test-numbers) are below.
-- **A test for every fix.** Each change comes with a DejaGnu test that fails without it and passes with it. Before a change was taken over, the test suites ran again.
-- **Test hardware and software.**
-  - Devices: iPhone 4S (armv7, iOS 9.3.5) and iPod touch 2G (armv6, iOS 4.2.1), both jailbroken.
-  - The simulators of Xcode: arm64 for iOS, tvOS, watchOS and visionOS, and Mac Catalyst on arm64, on GitHub's Apple silicon runners; the x86_64 iOS Simulator on an Intel Mac with macOS 26 and on GitHub's Intel runners.
-  - An [emulator](macho-emu/README.md) that runs the Mach-O programs on Linux:
-    - Unicorn, which emulates the CPU: arm64, arm64_32, armv6, armv7, armv7s, armv7k and x86_64.
-    - Native, directly on the CPU of the Linux host: x86_64 on a Ryzen 9000 PC; arm64, arm64_32, armv6, armv7, armv7s and armv7k on an RK3399 board (ARMv8.0 with 32-bit support).
-- **Clang is the reference.** Calls, structure layouts and exceptions follow Clang:
-  - Objects of GCC and Clang were linked together and run, in both directions: 88 runs in C and 16 in C++ with exceptions, without a failure.
-  - The same kind of mixed programs passed in the arm64 simulators of iOS, tvOS, watchOS and visionOS on GitHub's Apple silicon runners.
-  - Thread-local variables: 60 programs in C and C++ (`thread_local` with constructors and destructors, threads, comdat and extern variables), built with GCC, with Clang and mixed in all four combinations, ran on macOS arm64, on macOS x86_64 (Rosetta), in the arm64 iOS Simulator, on macOS 10.14 (x86_64, i386) and on the iPhone 4S. The only failures are on iOS 9: the destructors of the main thread, which do not run at exit with either compiler.
-  - GCC's `struct-layout-1` test, compared with Clang, differs in 48 of 17375 structures, all with zero-width bit-fields of over-aligned types.
-- **Real-world code.** Clang 23, built with this GCC, runs and compiles:
-  - iPhone 4S and iPod touch 2G: it runs on both. On the iPhone, it produced the same 230 objects, byte for byte, as Clang on Linux. The iPod, with only 128 MB of RAM, was not used for that comparison.
-  - Emulator, arm64, arm64_32, armv7k and armv7s: it compiled five C files with the same output as Clang on Linux, byte for byte. It also compiled and linked C and C++ programs that are identical to those of Clang on Linux and run in the emulator.
-  - Emulator, arm64 on tvOS, watchOS, visionOS, their simulators, the iOS Simulator and Mac Catalyst: the same five C files, byte for byte, and a linked C program.
-  - As a large test, that Clang compiled (in the emulator) [tcc](https://bellard.org/tcc/), a C compiler of about 100,000 lines. The result ran, built a native tcc for Linux, and that built a program that ran.
-- **Documented commits.** Every change is a commit of its own that describes the cause, the fix and what was tested.
-
-<a name="test-numbers"></a>
-<details>
-<summary>Test numbers</summary>
-
-<p></p>
-
-| Test | Where | Result |
-|---|---|---|
-| C execute tests, all option sets | iPhone 4S (armv7) | 26510 of 26570 pass |
-| C execute tests, `-O0` to `-Os` | emulator, armv7 | 20901 of 20916 pass |
-| C execute tests, `-O0` | emulator, arm64_32 | 1806 of 1813 pass |
-| `execute`, `ieee`, `builtins` | emulator, arm64 on eight platforms | 1806 pass at `-O0`, 1802 at `-O1` and `-O2`, on each |
-| C execute tests, x86_64 | iOS Simulator | 9709 of 9711 pass (without `-flto`) |
-| `execute`, `ieee`, `builtins`, all option sets | RK3399: arm64 (iOS, tvOS), arm64_32, armv7k, armv7, armv7s, armv6 | arm64: 26708 of 26748 pass; arm64_32: 26702 of 26748; 32-bit ARM: 26646 to 26652 of 26692 |
-| `execute`, `ieee`, `builtins`, all option sets | Ryzen 9000: x86_64 on the simulators of iOS, tvOS, watchOS and visionOS, and Mac Catalyst | 26679 of 26748 pass on each; 29 of the failures are nested functions, whose trampolines the emulator cannot execute |
-| The same programs, arm64 | emulator and iOS Simulator | the same result on 8326 of 8332; the other 6 print a stack address |
-| `g++.dg` run tests, `g++.dg/eh` | emulator, arm64 and armv7 | about 19100 pass, 844 of 855 pass |
-| libstdc++ test suite | emulator, arm64 | about 16500 results pass (several option sets) |
-| `g++.dg` run tests with the shared libstdc++ | emulator, arm64 and armv7 | no test fails that passes with the static one |
-| GCC's own arm64_32 tests | emulator | 321 pass, 0 fail |
-| Thread-local variables, GCC and Clang mixed | macOS arm64, macOS x86_64, iOS Simulator arm64, iPhone 4S (armv7) | 60, 60, 60 and 56 of 60 pass |
-| GCC's TLS execution tests (`gcc.dg/tls`, `g++.dg/tls`, aarch64 Darwin) | macOS arm64 | 324 of 324 pass |
-| Emulated TLS (iOS 4.2), C and C++ | iPod touch 2G (armv6) | 9 of 9 test programs; 16 of 18 mixed programs (GCC only); the 2 failures are the destructors of the main thread, which the test's own `__cxa_thread_atexit` does not run at exit |
-| Random programs (Csmith) | emulator, 10 architectures and platforms | about 24,000 programs, no miscompilation |
-
-</details>
-
-I could not review every change in detail, and some platforms have only run in a simulator or an emulator.  
-The [notes](#known-limitations) at the end list what works differently from Clang.
-
-</blockquote>
-
-</details>
 
 ## Status
 
@@ -372,6 +301,250 @@ The tables of the other platforms are shortened. What is not listed was not test
 | Platform and minimum version of the binaries checked | ✅ | ✅ |
 | Debug info (lldb, without running) <sup>[5](#note-5)</sup> | ✅ | untested |
 
+### How it was tested
+
+- **Test suites and random programs.** GCC's own test suites ran on real devices, in the simulators and in an emulator for Linux. Where the emulator and a simulator could be compared, they agree. About 24,000 random programs from [Csmith](https://github.com/csmith-project/csmith) give the same results as the host compilers, and no miscompilation was found. The [numbers](#test-numbers) are below.
+- **A test for every fix.** Each change comes with a DejaGnu test that fails without it and passes with it. Before a change was taken over, the test suites ran again.
+- **Test hardware and software.**
+  - Devices: iPhone 4S (armv7, iOS 9.3.5) and iPod touch 2G (armv6, iOS 4.2.1), both jailbroken.
+  - The simulators of Xcode: arm64 for iOS, tvOS, watchOS and visionOS, and Mac Catalyst on arm64, on GitHub's Apple silicon runners; the x86_64 iOS Simulator on an Intel Mac with macOS 26 and on GitHub's Intel runners.
+  - An [emulator](macho-emu/README.md) that runs the Mach-O programs on Linux:
+    - Unicorn, which emulates the CPU: arm64, arm64_32, armv6, armv7, armv7s, armv7k and x86_64.
+    - Native, directly on the CPU of the Linux host: x86_64 on a Ryzen 9000 PC; arm64, arm64_32, armv6, armv7, armv7s and armv7k on an RK3399 board (ARMv8.0 with 32-bit support).
+- **Clang is the reference.** Calls, structure layouts and exceptions follow Clang:
+  - Objects of GCC and Clang were linked together and run, in both directions: 88 runs in C and 16 in C++ with exceptions, without a failure.
+  - The same kind of mixed programs passed in the arm64 simulators of iOS, tvOS, watchOS and visionOS on GitHub's Apple silicon runners.
+  - Thread-local variables: 60 programs in C and C++ (`thread_local` with constructors and destructors, threads, comdat and extern variables), built with GCC, with Clang and mixed in all four combinations, ran on macOS arm64, on macOS x86_64 (Rosetta), in the arm64 iOS Simulator, on macOS 10.14 (x86_64, i386) and on the iPhone 4S. The only failures are on iOS 9: the destructors of the main thread, which do not run at exit with either compiler.
+  - GCC's `struct-layout-1` test, compared with Clang, differs in 48 of 17375 structures, all with zero-width bit-fields of over-aligned types.
+- **Real-world code.** Clang 23, built with this GCC, runs and compiles:
+  - iPhone 4S and iPod touch 2G: it runs on both. On the iPhone, it produced the same 230 objects, byte for byte, as Clang on Linux. The iPod, with only 128 MB of RAM, was not used for that comparison. For armv6, Clang needed three workarounds for the iOS 4.2 SDK (`O_CLOEXEC`, `strnlen`, `<pthread/qos.h>`). The [terminal output](#clang-on-devices) of both is below.
+  - Emulator, arm64, arm64_32, armv7k and armv7s: it compiled five C files with the same output as Clang on Linux, byte for byte. It also compiled and linked C and C++ programs that are identical to those of Clang on Linux and run in the emulator.
+  - Emulator, arm64 on tvOS, watchOS, visionOS, their simulators, the iOS Simulator and Mac Catalyst: the same five C files, byte for byte, and a linked C program.
+  - As a large test, that Clang compiled (in the emulator) [tcc](https://bellard.org/tcc/), a C compiler of about 100,000 lines. The result ran, built a native tcc for Linux, and that built a program that ran.
+- **Documented commits.** Every change is a commit of its own that describes the cause, the fix and what was tested.
+
+<a name="clang-on-devices"></a>
+<details>
+<summary>Clang 23.1.6 on the iPhone 4S</summary>
+
+<p></p>
+
+```
+Thomass-iPhone:~ root# uname -a
+Darwin Thomass-iPhone 15.6.0 Darwin Kernel Version 15.6.0: Fri Aug 19 10:37:54 PDT 2016; root:xnu-3248.61.1~1/RELEASE_ARM_S5L8940X iPhone4,1 arm N94AP Darwin
+Thomass-iPhone:~ root# ./clang --version
+clang version 23.1.6
+Target: armv7-apple-ios8.0
+Thread model: posix
+InstalledDir: /private/var/root
+Thomass-iPhone:~ root# echo 'int f(int a, int b) { return a * b + 3; }' > t.c
+Thomass-iPhone:~ root# time ./clang -O2 -S t.c -o -
+        .ios_version_min 8, 0
+        .syntax unified
+        .section        __TEXT,__text,regular,pure_instructions
+        .globl  _f                              @ -- Begin function f
+        .p2align        1
+        .code   16
+        .thumb_func     _f
+_f:                                     @ @f
+@ %bb.0:
+        muls    r0, r1, r0
+        adds    r0, #3
+        bx      lr
+                                        @ -- End function
+.subsections_via_symbols
+
+real    0m0.151s
+user    0m0.134s
+sys     0m0.000s
+```
+
+</details>
+
+<details>
+<summary>Clang 23.1.6 on the iPod touch 2G</summary>
+
+<p></p>
+
+```
+iPod-touch:~/clang root# uname -a
+Darwin iPod-touch 10.4.0 Darwin Kernel Version 10.4.0: Wed Oct 20 20:06:26 PDT 2010; root:xnu-1504.58.28~3/RELEASE_ARM_S5L8720X iPod2,1 arm N72AP Darwin
+iPod-touch:~/clang root# sw_vers
+ProductName:    iPhone OS
+ProductVersion: 4.2.1
+BuildVersion:   8C148
+iPod-touch:~/clang root# ./clang --version
+clang version 23.1.6
+Target: armv6-apple-ios4.2
+Thread model: posix
+InstalledDir: /private/var/root/clang
+iPod-touch:~/clang root# echo 'int f(int a, int b) { return a * b + 3; }' > t.c
+iPod-touch:~/clang root# time ./clang -O2 -S t.c -o -
+        .ios_version_min 4, 2
+        .syntax unified
+        .section        __TEXT,__text,regular,pure_instructions
+        .globl  _f                              @ -- Begin function f
+        .p2align        2
+        .code   32
+_f:                                     @ @f
+@ %bb.0:
+        mul     r0, r1, r0
+        add     r0, r0, #3
+        bx      lr
+                                        @ -- End function
+.subsections_via_symbols
+
+real    0m0.605s
+user    0m0.360s
+sys     0m0.240s
+```
+
+</details>
+
+<a name="test-numbers"></a>
+<details>
+<summary>Test numbers</summary>
+
+<p></p>
+
+| Test | Where | Result |
+|---|---|---|
+| C execute tests, all option sets | iPhone 4S (armv7) | 26510 of 26570 pass |
+| C execute tests, `-O0` to `-Os` | emulator, armv7 | 20901 of 20916 pass |
+| C execute tests, `-O0` | emulator, arm64_32 | 1806 of 1813 pass |
+| `execute`, `ieee`, `builtins` | emulator, arm64 on eight platforms | 1806 pass at `-O0`, 1802 at `-O1` and `-O2`, on each |
+| C execute tests, x86_64 | iOS Simulator | 9709 of 9711 pass (without `-flto`) |
+| `execute`, `ieee`, `builtins`, all option sets | RK3399: arm64 (iOS, tvOS), arm64_32, armv7k, armv7, armv7s, armv6 | arm64: 26708 of 26748 pass; arm64_32: 26702 of 26748; 32-bit ARM: 26646 to 26652 of 26692 |
+| `execute`, `ieee`, `builtins`, all option sets | Ryzen 9000: x86_64 on the simulators of iOS, tvOS, watchOS and visionOS, and Mac Catalyst | 26679 of 26748 pass on each; 29 of the failures are nested functions, whose trampolines the emulator cannot execute |
+| The same programs, arm64 | emulator and iOS Simulator | the same result on 8326 of 8332; the other 6 print a stack address |
+| `g++.dg` run tests, `g++.dg/eh` | emulator, arm64 and armv7 | about 19100 pass, 844 of 855 pass |
+| libstdc++ test suite | emulator, arm64 | about 16500 results pass (several option sets) |
+| `g++.dg` run tests with the shared libstdc++ | emulator, arm64 and armv7 | no test fails that passes with the static one |
+| GCC's own arm64_32 tests | emulator | 321 pass, 0 fail |
+| Thread-local variables, GCC and Clang mixed | macOS arm64, macOS x86_64, iOS Simulator arm64, iPhone 4S (armv7) | 60, 60, 60 and 56 of 60 pass |
+| GCC's TLS execution tests (`gcc.dg/tls`, `g++.dg/tls`, aarch64 Darwin) | macOS arm64 | 324 of 324 pass |
+| Emulated TLS (iOS 4.2), C and C++ | iPod touch 2G (armv6) | 9 of 9 test programs; 16 of 18 mixed programs (GCC only); the 2 failures are the destructors of the main thread, which the test's own `__cxa_thread_atexit` does not run at exit |
+| Random programs (Csmith) | emulator, 10 architectures and platforms | about 24,000 programs, no miscompilation |
+
+</details>
+
+I could not review every change in detail, and some platforms have only run in a simulator or an emulator.  
+The [notes](#known-limitations) at the end list what works differently from Clang.
+
+</blockquote>
+
+</details>
+
+### Compatibility with Clang
+
+<details>
+<summary>Class and structure layouts, calls, names, type information</summary>
+
+<blockquote>
+
+<p></p>
+
+This port builds on iains' work, which already follows Clang in many places on arm64.  
+The changes below extend that to more cases and to the other architectures. Most of the differences come from GCC itself.
+
+<a name="abi-differences"></a>
+
+#### What follows Clang now
+
+GCC and Clang handled these cases differently, so programs with objects of both compilers could get wrong values, crash or fail to link.
+
+| What | arm64 | x86_64 | i386 |
+|---|---|---|---|
+| Class layout: classes that are not POD, packed and `alignas` classes, `[[no_unique_address]]`, `#pragma pack` with empty or virtual bases | ✅ | ✅ | ✅ |
+| Structure layout: some bit-fields, `#pragma ms_struct`, `_Atomic` structures, `max_align_t` | ✅ | ✅ | ✅ |
+| Alignment of large vectors and of some structure members | | ✅ | ✅ |
+| Size and instance variables of Objective-C classes with bit-fields | ✅ | ✅ | |
+| Mangled names of some template arguments | ✅ | ✅ | ✅ |
+| Overridden functions with a covariant return type and an inherited virtual base | ✅ | ✅ | ✅ |
+| `thread_local` and `__thread` variables: native instead of emulated | ✅ | ✅ | ✅ |
+| `typeid` comparisons between dylibs and programs with libc++ | ✅ | | |
+| Passing empty structures and classes | ✅ | ✅ | ✅ |
+| Passing classes whose copy constructor is deleted because of a member or base | ✅ | ✅ | ✅ |
+| Passing and returning structures with zero-length arrays | ✅ | ✅ | |
+| Passing and returning some small vectors | ✅ | ✅ | ✅ |
+| Passing homogeneous unions and over-aligned structures on the stack | ✅ | | |
+| Passing and returning small `_BitInt` | ✅ | | |
+| Passing structures with unnamed bit-fields, `_Atomic` members or a flexible array member | | ✅ | |
+| Passing and returning unions with `long double` | | ✅ | |
+| Returning some structures and unions, and vectors over 16 bytes | | | ✅ |
+| Converting `_Float16` to and from `float`, and from `double` | | ✅ | ✅ |
+
+arm64_32 and 32-bit ARM are not listed, as they are new in this port.
+
+#### Calls on arm64 (all Apple platforms, macOS included)
+
+The port follows Clang instead of AAPCS64 where the two differ, so that objects of GCC and Clang can be linked together:
+
+- An empty C++ class passed by value takes no register and no stack slot.
+- Unnamed bit-fields do not raise the alignment of a structure.
+- Structures passed on the stack get a slot rounded up to 8 bytes, and the unnamed arguments of a variadic function start at a multiple of 8 bytes.
+
+Objects built with other GCC versions, including iains' branch, pass such arguments and structures differently. Compile them again before you link them with objects of this port.
+
+The type information (RTTI) of most classes, enumerations and pointers is hidden and marked as not unique, as Clang does (not on arm64_32). With libc++, `typeid`, `dynamic_cast` and `catch` then work between the dylibs and programs of both compilers. A dylib that an older GCC built against libc++ must be compiled again: its type information does not match that of a new program. With libstdc++, old and new objects work together.
+
+#### Class and structure layouts and calls (all Apple platforms)
+
+Class layouts, structure layouts, the passing of some arguments and return values and some mangled names follow Clang 23 (see the [table](#abi-differences)).
+
+Compile all objects again that were built with an older version of this port and share such types.
+
+- `-fabi-version=20` or lower selects the class layout that GCC used for that version. It does not undo the other changes.
+- `-fclang-abi-compat=4` follows Clang 4, the C++ ABI that the Clang of Xcode uses. The default is the ABI of current Clang, and libstdc++ and libgcc are built with the default. All objects that exchange C++ classes or templates must use the same ABI.
+
+#### `_Float16` on x86_64 (all Apple platforms)
+
+`libgcc_s` now takes the argument of `__extendhfsf2` as an integer, as libSystem does. Compile programs and libraries again that an older GCC built and that convert `_Float16` to `float`: with the new `libgcc_s` they get wrong values.
+
+</blockquote>
+
+</details>
+
+### Other changes
+
+<details>
+<summary>Fixed bugs, static libstdc++ in dylibs, 64-bit atomics on 32-bit ARM, hot/cold splitting</summary>
+
+<blockquote>
+
+<p></p>
+
+#### Fixed bugs of GCC itself
+
+These are not specific to Apple platforms, unless noted.
+
+| Bug | Effect |
+|---|---|
+| IPA-SRA loads a `bool` in the caller that the function reads only on some paths | wrong code |
+| Reading a `_BitInt` member of a structure in a register does not extend it | wrong values |
+| aarch64: a vectorized loop after a loop with an early exit uses a destroyed mask | wrong values |
+| Sibling calls in functions with SjLj exception handlers, for example in coroutines (32-bit ARM iOS) | crash after an exception |
+| Objective-C messages that return floating-point values, vectors or such structures (armv7k, arm64_32) | wrong values or crash |
+| `__mt_alloc` of libstdc++ uses its freed thread records at exit | crash |
+| `#include <string>` with `-fgnu-tm` and C++17 (Darwin) | error |
+| Extended characters in the text of `#pragma mark`, as in headers of SceneKit and Vision | error in C++ |
+
+#### Static libstdc++ in dylibs and bundles
+
+When a dylib or bundle links libstdc++ statically, its copy is hidden (`-load_hidden`), so that a program and a dylib loaded with `dlopen` do not share and corrupt one libstdc++ state. Each image then has its own libstdc++ state, for example its own `std::cout`. `-mno-hidden-static-libstdc++` turns this off.
+
+#### 64-bit atomics on armv6, armv7 and armv7s
+
+- Below iOS 7.0, libgcc provides `__atomic_*_8` (Clang does not link there). On unaligned addresses they use a lock per image, so two images that access the same unaligned object at the same time are not atomic towards each other.
+- From iOS 7.0, they come from libSystem, as with Clang.
+- `__sync_*_8` always come from libgcc; no libSystem has them.
+- `std::atomic<double>` and `std::atomic<long long>` are aligned to 8 bytes, as in Clang.
+
+#### Darwin
+
+- Functions are no longer split into hot and cold parts by default (`-freorder-blocks-and-partition`), as in Clang. On x86_64 the cold part made ld64 warn about direct access to weak symbols.
+- x86_64 targets up to Darwin 22 build the legacy `libgcc_s.1.dylib` only when libSystem of the SDK still exports the unwinder registration functions (`__register_frame_info` and others). The SDKs of macOS 15 and later do not, and the build failed with them.
+
 </blockquote>
 
 </details>
@@ -502,7 +675,6 @@ Options of the port that Clang does not have (workarounds):
 - `-mcompact-unwind` keeps the compact unwind information of the objects at link time. C++ exceptions through Clang frames need it.
 - `-mno-hidden-static-libstdc++` turns off the hidden link of a static libstdc++ into a dylib or bundle, see [below](#static-libstdc-in-dylibs-and-bundles).
 
-
 </blockquote>
 
 </details>
@@ -561,193 +733,6 @@ A version in the triple, as in `aarch64-apple-ios15.0`, replaces the default. Th
 
 </details>
 
-## Differences from iains' branch and from older GCC
-
-<details>
-<summary>ABI changes, static libstdc++ in dylibs, 64-bit atomics on 32-bit ARM, hot/cold splitting</summary>
-
-<blockquote>
-
-<p></p>
-
-### ABI changes on arm64 (all Apple platforms, macOS included)
-
-The port follows Clang instead of AAPCS64 where the two differ, so that objects of GCC and Clang can be linked together:
-
-- An empty C++ class passed by value takes no register and no stack slot.
-- Unnamed bit-fields do not raise the alignment of a structure.
-- Structures passed on the stack get a slot rounded up to 8 bytes, and the unnamed arguments of a variadic function start at a multiple of 8 bytes.
-
-This breaks the ABI towards iains' branch and older GCC for such arguments and structures. Do not mix objects of both that pass them.
-
-The type information (RTTI) of most classes, enumerations and pointers is hidden and marked as not unique, as Clang does (not on arm64_32). With libc++, `typeid`, `dynamic_cast` and `catch` then work between the dylibs and programs of both compilers. A dylib that an older GCC built against libc++ must be compiled again: its type information does not match that of a new program. With libstdc++, old and new objects work together.
-
-### Class and structure layouts and calls (all Apple platforms)
-
-Class layouts, structure layouts, the passing of some arguments and return values and some mangled names follow Clang 23 too. Among the affected types are classes that are not POD, packed and `alignas` classes, `[[no_unique_address]]` members, `#pragma pack` with empty or virtual bases, some bit-fields, `#pragma ms_struct`, `_Atomic` structures, `max_align_t`, some `_BitInt`, vector and homogeneous aggregate arguments, and, on i386, some structure and vector return values.
-
-Compile all objects again that were built with an older version of this port and share such types.
-
-- `-fabi-version=20` or lower selects the class layout that GCC used for that version. It does not undo the other changes.
-- `-fclang-abi-compat=4` follows Clang 4, the C++ ABI that the Clang of Xcode uses. The default is the ABI of current Clang, and libstdc++ and libgcc are built with the default. All objects that exchange C++ classes or templates must use the same ABI.
-
-### Static libstdc++ in dylibs and bundles
-
-When a dylib or bundle links libstdc++ statically, its copy is hidden (`-load_hidden`), so that a program and a dylib loaded with `dlopen` do not share and corrupt one libstdc++ state. Each image then has its own libstdc++ state, for example its own `std::cout`. `-mno-hidden-static-libstdc++` turns this off.
-
-### 64-bit atomics on armv6, armv7 and armv7s
-
-- Below iOS 7.0, libgcc provides `__atomic_*_8` (Clang does not link there). On unaligned addresses they use a lock per image, so two images that access the same unaligned object at the same time are not atomic towards each other.
-- From iOS 7.0, they come from libSystem, as with Clang.
-- `__sync_*_8` always come from libgcc; no libSystem has them.
-- `std::atomic<double>` and `std::atomic<long long>` are aligned to 8 bytes, as in Clang.
-
-### Other changes on Darwin
-
-- Functions are no longer split into hot and cold parts by default (`-freorder-blocks-and-partition`), as in Clang. On x86_64 the cold part made ld64 warn about direct access to weak symbols.
-- x86_64 targets up to Darwin 22 build the legacy `libgcc_s.1.dylib` only when libSystem of the SDK still exports the unwinder registration functions (`__register_frame_info` and others). The SDKs of macOS 15 and later do not, and the build failed with them.
-
-
-</blockquote>
-
-</details>
-
-## How it came about
-
-<details>
-<summary>From arm64 to an iPod touch from 2008</summary>
-
-<blockquote>
-
-<p></p>
-
-It started as a side quest. I had wondered for quite a while whether this was possible and whether I should give it a try, but I was sure it would not work out.
-
-I planned the work together with Claude, in stages with test runs after each one, and decided what came next. Claude Opus 5.5 split the stages into tasks for subagents, which wrote the code and ran the tests, and reviewed their results.
-
-### arm64 and the other platforms
-
-First came iOS on arm64. Thanks to iains' arm64 backend, the code generation needed almost no changes, and all test programs passed in the iOS Simulator (arm64 and x86_64) right away. tvOS, watchOS, visionOS and Mac Catalyst use the same code generation, so they were mostly a matter of versions, options and SDKs.
-
-### armv7 and armv7s
-
-Next were armv7 and armv7s, and this time I was sure nothing usable would come out: GCC did not have a 32-bit ARM backend for Darwin at all.
-
-I let Claude work overnight, and the next day there was a working backend. I could not believe it. But what came next was even harder to believe: I built Clang 23.1.6 with it, and everything compiled on the first try; only the final link needed a small fix in GCC. Copied to an iPhone 4S (iOS 9.3.5), it ran right away and compiles C and C++ there:
-
-<details>
-<summary>Clang 23.1.6 on the iPhone 4S</summary>
-
-<p></p>
-
-```
-Thomass-iPhone:~ root# uname -a
-Darwin Thomass-iPhone 15.6.0 Darwin Kernel Version 15.6.0: Fri Aug 19 10:37:54 PDT 2016; root:xnu-3248.61.1~1/RELEASE_ARM_S5L8940X iPhone4,1 arm N94AP Darwin
-Thomass-iPhone:~ root# ./clang --version
-clang version 23.1.6
-Target: armv7-apple-ios8.0
-Thread model: posix
-InstalledDir: /private/var/root
-Thomass-iPhone:~ root# echo 'int f(int a, int b) { return a * b + 3; }' > t.c
-Thomass-iPhone:~ root# time ./clang -O2 -S t.c -o -
-        .ios_version_min 8, 0
-        .syntax unified
-        .section        __TEXT,__text,regular,pure_instructions
-        .globl  _f                              @ -- Begin function f
-        .p2align        1
-        .code   16
-        .thumb_func     _f
-_f:                                     @ @f
-@ %bb.0:
-        muls    r0, r1, r0
-        adds    r0, #3
-        bx      lr
-                                        @ -- End function
-.subsections_via_symbols
-
-real    0m0.151s
-user    0m0.134s
-sys     0m0.000s
-```
-
-</details>
-
-### armv6
-
-armv6, the architecture of the first iPhone, followed a few hours later. An iPod touch 2G (iOS 4.2.1) from 2008:
-
-```
-Hello World from GCC 16.1.0 on iPod2,1 (Darwin 10.4.0)!
-Hello World from C++ and GCC 16.1.0
-exceptions work
-```
-
-Clang 23.1.6 for armv6 needed only three workarounds for the iOS 4.2 SDK (`O_CLOEXEC`, `strnlen`, `<pthread/qos.h>`), and it runs too: a 113 MB binary on a device with 128 MB of RAM.
-
-<details>
-<summary>Clang 23.1.6 on the iPod touch 2G</summary>
-
-<p></p>
-
-```
-iPod-touch:~/clang root# uname -a
-Darwin iPod-touch 10.4.0 Darwin Kernel Version 10.4.0: Wed Oct 20 20:06:26 PDT 2010; root:xnu-1504.58.28~3/RELEASE_ARM_S5L8720X iPod2,1 arm N72AP Darwin
-iPod-touch:~/clang root# sw_vers
-ProductName:    iPhone OS
-ProductVersion: 4.2.1
-BuildVersion:   8C148
-iPod-touch:~/clang root# ./clang --version
-clang version 23.1.6
-Target: armv6-apple-ios4.2
-Thread model: posix
-InstalledDir: /private/var/root/clang
-iPod-touch:~/clang root# echo 'int f(int a, int b) { return a * b + 3; }' > t.c
-iPod-touch:~/clang root# time ./clang -O2 -S t.c -o -
-        .ios_version_min 4, 2
-        .syntax unified
-        .section        __TEXT,__text,regular,pure_instructions
-        .globl  _f                              @ -- Begin function f
-        .p2align        2
-        .code   32
-_f:                                     @ @f
-@ %bb.0:
-        mul     r0, r1, r0
-        add     r0, r0, #3
-        bx      lr
-                                        @ -- End function
-.subsections_via_symbols
-
-real    0m0.605s
-user    0m0.360s
-sys     0m0.240s
-```
-
-</details>
-
-### armv7k
-
-After that, only one 32-bit architecture was left: armv7k of the first Apple Watches. It has an ABI of its own, with hard-float calls and DWARF exceptions instead of SjLj. I let Claude port that one as well. There is no such watch here, so it has only run in the emulator.
-
-### OpenMP, transactions and nested functions
-
-To do some other things besides backend stuff, I let it work on:
-
-- **OpenMP**: `#pragma omp parallel for` spreads a loop over threads; even the iPhone 4S has two cores.
-- **Transactional memory (libitm)**: `__transaction_atomic { ... }` changes shared data without locks.
-- **Pointers to nested functions** (GNU C): they normally need code created at run time, which iOS does not allow, so libgcc uses [a page of prebuilt trampolines](#note-4).
-
-### arm64_32
-
-The end? Not yet. One architecture was still missing: arm64_32 of the Apple Watch Series 4 to 8. For this one, I gave Codex a try, with GPT-6.3-Astra as the orchestrator. There is no such watch here either, so it has only run in the emulator. Nearly all of GCC's C execute tests pass there, and C++ programs with exceptions and iostream run with libstdc++ linked statically.
-
-### At last, an honest statement
-
-To be clear about this: I could not have done this without AI, nor without @iains' phenomenal work. While working with AI, I tried my best to make sure the implementation is proper and works well.
-
-</blockquote>
-
-</details>
-
 <a name="known-limitations"></a>
 
 ## Good to know
@@ -761,14 +746,20 @@ To be clear about this: I could not have done this without AI, nor without @iain
   - Minimum deployment targets: macOS 10.7, iOS 8 (9 on 32-bit ARM, 10 on the i386 Simulator), tvOS 8 and watchOS 2.
   - Emulated TLS: GCC falls back to emulation with a warning (`-Wemulated-tls`) on older targets. Clang rejects TLS there even with `-femulated-tls`. GCC supports this flag on all targets. Emulated variables cannot be shared with Clang's native TLS and have no DWARF location. Code built with `-femulated-tls` links against a libstdc++ with native TLS and the reverse, also when it uses `std::call_once`.
   - DWARF: Native TLS uses the same location expression as Clang (`DW_OP_const8u` or `DW_OP_const4u` with the descriptor address, followed by `DW_OP_form_tls_address`). Verified with `llvm-dwarfdump` and `dsymutil`, without debugger testing.
-- `__attribute__ ((alias ("f")))`, which makes a second name for the function `f`, works on arm64 only together with `weak`, and not at all on 32-bit ARM.
+- `__attribute__ ((alias ("f")))`, which makes a second name for the function `f`, is not supported, also not together with `weak`.
 - Profiling with `-pg` (gprof) does not work.
-- Blocks: there is no ARC and no `__weak`, as GCC has no ARC.
+- Blocks: there is no ARC and no `__weak`, as GCC has no ARC. Some type signatures differ from Clang.
 - C++ exceptions through frames compiled by Clang need `-mcompact-unwind` when `g++` links, or link with `clang++`.
 - `dsymutil` of LLVM 23 writes an empty dSYM for some C++ lambdas compiled by GCC: use `dsymutil --linker classic`, or `dsymutil` of LLVM 21.
 - armv6: iOS 4.2 does not support `@rpath`, so the shared runtime libraries are linked with `@loader_path` and have to be next to the program (or get another install name with `install_name_tool`).
 
 </details>
+
+## Upstream GCC
+
+This port was written with LLMs (mainly Claude). Please do not submit these patches to upstream GCC.  
+GCC [does not accept](https://forge.sourceware.org/redi/gcc-wwwdocs/commit/4d0793a6a14bf9bfe9e92ac1599840780355199d) significant contributions that contain LLM-generated code or are derived from it.  
+This also applies to reworked versions of these patches.
 
 ## Trademarks
 
