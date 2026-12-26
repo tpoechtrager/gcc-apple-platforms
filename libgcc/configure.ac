@@ -552,7 +552,7 @@ extern void __register_frame_info_table_bases (void);
 extern void __deregister_frame (void);
 extern void __deregister_frame_info (void);
 extern void __deregister_frame_info_bases (void);
-void (*unwinder_syms[]) (void) = {
+void (*unwinder_syms[[]]) (void) = {
   __register_frame,
   __register_frame_table,
   __register_frame_info,
