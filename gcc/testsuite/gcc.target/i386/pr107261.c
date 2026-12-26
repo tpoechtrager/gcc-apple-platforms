@@ -4,7 +4,8 @@
 typedef __bf16 v4bf __attribute__ ((vector_size (8)));
 typedef __bf16 v2bf __attribute__ ((vector_size (4)));
 
-/* Darwin follows Clang and returns these vectors in memory on ia32.  */
+/* Darwin follows Clang and returns these vectors in memory on ia32, and
+   passes a vector of 4 bytes in a general register on x86_64.  */
 
 v4bf
 v4bf_abi_1 (v4bf a)
@@ -39,4 +40,5 @@ v2bf_test (v2bf a, v2bf b, v2bf c, v2bf d)
 }
 
 /* { dg-final { scan-assembler-times "movl\[\\t \]*8\\(%esp\\), %eax" 1 { target ia32 } } } */
-/* { dg-final { scan-assembler-times "movaps\[\\t \]*%xmm1, %xmm0" 1 { target { ! ia32 } } } } */
+/* { dg-final { scan-assembler-times "movaps\[\\t \]*%xmm1, %xmm0" 1 { target { { ! ia32 } && { ! *-*-darwin* } } } } } */
+/* { dg-final { scan-assembler-times "movl\[\\t \]*%esi, %eax" 1 { target { { ! ia32 } && *-*-darwin* } } } } */

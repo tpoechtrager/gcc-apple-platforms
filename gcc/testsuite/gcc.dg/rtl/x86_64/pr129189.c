@@ -364,7 +364,11 @@ main (void)
   CHECK (v2sf, v2si, f2, 0x7fffffff, 0x80000000);
   CHECK (v4hf, v4hi, h4, 0x7fff, 0x8000);
   CHECK (v4bf, v4hi, b4, 0x7fff, 0x8000);
+  /* Darwin passes these vectors in general registers, the RTL of h2 reads
+     them from SSE registers.  */
+#ifndef __APPLE__
   CHECK (v2hf, v2hi, h2, 0x7fff, 0x8000);
+#endif
   return 0;
 }
 

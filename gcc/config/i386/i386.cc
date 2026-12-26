@@ -2975,10 +2975,18 @@ classify_argument (machine_mode mode, const_tree type,
     case E_V4HImode:
     case E_V4HFmode:
     case E_V4BFmode:
-    case E_V2HFmode:
-    case E_V2BFmode:
     case E_V8QImode:
       classes[0] = X86_64_SSE_CLASS;
+      return 1;
+    case E_V2HFmode:
+    case E_V2BFmode:
+#if TARGET_MACHO
+      /* Clang passes a vector of 4 bytes in a general register.  */
+      classes[0] = (bit_offset % 64 == 0
+		    ? X86_64_INTEGERSI_CLASS : X86_64_INTEGER_CLASS);
+#else
+      classes[0] = X86_64_SSE_CLASS;
+#endif
       return 1;
     case E_BLKmode:
     case E_VOIDmode:
@@ -4969,6 +4977,8 @@ ix86_function_value_1 (const_tree valtype, const_tree fntype_or_decl,
 }
 
 #if TARGET_MACHO
+static bool ix86_darwin_returns_in_regs_p (const_tree);
+
 /* If TYPE holds a single element for Clang (isSingleElementStruct), looking
    through structures, unions, base classes and arrays of one element, return
    the type of that element.  Otherwise return NULL_TREE.  */
@@ -5059,6 +5069,19 @@ ix86_function_value (const_tree valtype, const_tree fntype_or_decl, bool)
 
   if (rtx value = ix86_darwin_single_float_value (valtype))
     return value;
+
+  /* See ix86_return_in_memory.  */
+  if (!TARGET_64BIT
+      && RECORD_OR_UNION_TYPE_P (valtype)
+      && TYPE_MODE (valtype) == BLKmode
+      && ix86_darwin_returns_in_regs_p (valtype))
+    {
+      unsigned int bits = int_size_in_bytes (valtype) * BITS_PER_UNIT;
+      machine_mode imode = int_mode_for_size (bits, 0).require ();
+      rtx part = gen_rtx_EXPR_LIST (VOIDmode, gen_rtx_REG (imode, AX_REG),
+				    const0_rtx);
+      return gen_rtx_PARALLEL (BLKmode, gen_rtvec (1, part));
+    }
 #endif
 
   orig_mode = TYPE_MODE (valtype);
@@ -5216,6 +5239,13 @@ ix86_return_in_memory (const_tree type, const_tree fntype ATTRIBUTE_UNUSED)
 	return false;
       if (VECTOR_TYPE_P (type) && size == 8)
 	return true;
+#endif
+
+#if TARGET_MACHO
+      /* A structure or union that Clang returns in registers can have
+	 BLKmode here, such as one with a vector of one float.  */
+      if (mode == BLKmode && RECORD_OR_UNION_TYPE_P (type))
+	return false;
 #endif
 
       /* Intel MCU psABI returns scalars and aggregates no larger than 8
