@@ -4536,6 +4536,10 @@ if (BYTES_BIG_ENDIAN)
   "TARGET_NEON"
 {
   arm_const_bounds (operands[3], 0, GET_MODE_NUNITS (<MODE>mode));
+  /* LLVM's assembler has no vext.64 for D registers.  The offset is 0 there,
+     which vext.8 encodes the same way.  */
+  if (TARGET_MACHO && <MODE>mode == DImode)
+    return "vext.8\t%<V_reg>0, %<V_reg>1, %<V_reg>2, %3";
   return "vext.<V_sz_elem>\t%<V_reg>0, %<V_reg>1, %<V_reg>2, %3";
 }
   [(set_attr "type" "neon_ext<q>")]
