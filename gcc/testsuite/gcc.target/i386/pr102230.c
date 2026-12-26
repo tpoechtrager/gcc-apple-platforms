@@ -6,7 +6,8 @@
 typedef _Float16 v4hf __attribute__ ((vector_size (8)));
 typedef _Float16 v2hf __attribute__ ((vector_size (4)));
 
-/* Darwin follows Clang and returns these vectors in memory on ia32.  */
+/* Darwin follows Clang and returns these vectors in memory on ia32, and
+   passes a vector of 4 bytes in a general register on x86_64.  */
 
 v4hf
 v4hf_abi_1 (v4hf a)
@@ -41,4 +42,5 @@ v2hf_test (v2hf a, v2hf b, v2hf c, v2hf d)
 }
 
 /* { dg-final { scan-assembler-times "movl\[\\t \]*8\\(%esp\\), %eax" 1 { target ia32 } } } */
-/* { dg-final { scan-assembler-times "vmovaps\[\\t \]*%xmm1, %xmm0" 1 { target { ! ia32 } } } } */
+/* { dg-final { scan-assembler-times "vmovaps\[\\t \]*%xmm1, %xmm0" 1 { target { { ! ia32 } && { ! *-*-darwin* } } } } } */
+/* { dg-final { scan-assembler-times "movl\[\\t \]*%esi, %eax" 1 { target { { ! ia32 } && *-*-darwin* } } } } */
