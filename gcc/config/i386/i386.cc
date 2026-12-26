@@ -4586,6 +4586,80 @@ ix86_function_value_1 (const_tree valtype, const_tree fntype_or_decl,
     return function_value_32 (orig_mode, mode, fntype, fn);
 }
 
+#if TARGET_MACHO
+/* If TYPE holds a single element for Clang (isSingleElementStruct), looking
+   through structures, unions, base classes and arrays of one element, return
+   the type of that element.  Otherwise return NULL_TREE.  */
+
+static tree
+ix86_darwin_single_element_type (const_tree type)
+{
+  tree found = NULL_TREE;
+
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    {
+      if (TREE_CODE (field) != FIELD_DECL
+	  || DECL_PADDING_P (field)
+	  || darwin_empty_field_p (field, darwin_cxx_p ()))
+	continue;
+
+      if (found)
+	return NULL_TREE;
+
+      tree element = (DECL_BIT_FIELD_TYPE (field)
+		      ? DECL_BIT_FIELD_TYPE (field) : TREE_TYPE (field));
+      while (TREE_CODE (element) == ARRAY_TYPE
+	     && TYPE_DOMAIN (element)
+	     && integer_zerop (array_type_nelts_minus_one (element)))
+	element = TREE_TYPE (element);
+
+      if (TYPE_ATOMIC (element))
+	return NULL_TREE;
+      if (RECORD_OR_UNION_TYPE_P (element))
+	element = ix86_darwin_single_element_type (element);
+      if (!element)
+	return NULL_TREE;
+      found = element;
+    }
+
+  return found;
+}
+
+/* Clang for i386 Darwin returns a structure or union that holds a single
+   floating-point value of its size as that value: float and double in st(0),
+   _Float16 and __bf16 in %xmm0.  GCC does that for a structure that has the
+   mode of the element.  For the others, such as a union, return the location
+   of the value, otherwise NULL_RTX.  */
+
+static rtx
+ix86_darwin_single_float_value (const_tree type)
+{
+  if (TARGET_64BIT
+      || !RECORD_OR_UNION_TYPE_P (type)
+      || TYPE_ATOMIC (type))
+    return NULL_RTX;
+
+  tree element = ix86_darwin_single_element_type (type);
+  if (!element
+      || !SCALAR_FLOAT_TYPE_P (element)
+      || TYPE_MODE (type) == TYPE_MODE (element)
+      || int_size_in_bytes (type) != int_size_in_bytes (element))
+    return NULL_RTX;
+
+  unsigned int regno;
+  machine_mode mode = TYPE_MODE (element);
+  if ((mode == SFmode || mode == DFmode) && TARGET_FLOAT_RETURNS_IN_80387)
+    regno = FIRST_FLOAT_REG;
+  else if ((mode == HFmode || mode == BFmode) && TARGET_SSE2)
+    regno = FIRST_SSE_REG;
+  else
+    return NULL_RTX;
+
+  rtx part = gen_rtx_EXPR_LIST (VOIDmode, gen_rtx_REG (mode, regno),
+				const0_rtx);
+  return gen_rtx_PARALLEL (TYPE_MODE (type), gen_rtvec (1, part));
+}
+#endif
 
 static rtx
 ix86_function_value (const_tree valtype, const_tree fntype_or_decl, bool)
@@ -4600,6 +4674,9 @@ ix86_function_value (const_tree valtype, const_tree fntype_or_decl, bool)
       && known_eq (TYPE_VECTOR_SUBPARTS (valtype), 1U)
       && int_size_in_bytes (valtype) <= 8)
     return gen_rtx_REG (TYPE_MODE (valtype), AX_REG);
+
+  if (rtx value = ix86_darwin_single_float_value (valtype))
+    return value;
 #endif
 
   orig_mode = TYPE_MODE (valtype);
