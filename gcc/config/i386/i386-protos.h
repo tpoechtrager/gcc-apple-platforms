@@ -108,6 +108,8 @@ extern void ix86_output_patchable_area (unsigned int, bool);
 
 extern void ix86_expand_clear (rtx);
 extern void ix86_expand_move (machine_mode, rtx[]);
+extern void ix86_darwin_expand_hf_extend (rtx, rtx);
+extern void ix86_darwin_expand_hf_trunc (rtx, rtx);
 extern void ix86_expand_vector_move (machine_mode, rtx[]);
 extern void ix86_expand_vector_move_misalign (machine_mode, rtx[]);
 extern rtx ix86_broadcast_from_constant (machine_mode, rtx);

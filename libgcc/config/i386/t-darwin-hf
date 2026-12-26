@@ -1,0 +1,7 @@
+# darwin-hf.c provides these three functions and calls the soft-fp code.
+CFLAGS-extendhfsf2.c += -D__extendhfsf2=__darwin_sse_extendhfsf2
+CFLAGS-truncsfhf2.c += -D__truncsfhf2=__darwin_sse_truncsfhf2
+CFLAGS-truncdfhf2.c += -D__truncdfhf2=__darwin_sse_truncdfhf2
+
+LIB2ADD += $(srcdir)/config/i386/darwin-hf.c
+CFLAGS-darwin-hf.c += -msse2

@@ -33,6 +33,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "stringpool.h"
 #include "expmed.h"
 #include "optabs.h"
+#include "optabs-libfuncs.h"
 #include "regs.h"
 #include "emit-rtl.h"
 #include "recog.h"
@@ -391,6 +392,34 @@ ix86_darwin_align_stack_store (machine_mode mode, rtx mem)
   return mem;
 }
 #endif
+
+/* Clang and libSystem on Darwin pass the argument of __extendhfsf2 and
+   return the result of __truncsfhf2 and __truncdfhf2 as an integer, not in
+   an SSE register as the psABI does for _Float16.  Call them that way.  */
+
+void
+ix86_darwin_expand_hf_extend (rtx dest, rtx src)
+{
+  rtx arg = gen_lowpart (HImode, force_reg (HFmode, src));
+  arg = convert_to_mode (SImode, force_reg (HImode, arg), 1);
+  rtx res = emit_library_call_value (convert_optab_libfunc (sext_optab,
+							    SFmode, HFmode),
+				     dest, LCT_CONST, SFmode, arg, SImode);
+  if (res != dest)
+    emit_move_insn (dest, res);
+}
+
+void
+ix86_darwin_expand_hf_trunc (rtx dest, rtx src)
+{
+  machine_mode mode = GET_MODE (src);
+  rtx res = emit_library_call_value (convert_optab_libfunc (trunc_optab,
+							    HFmode, mode),
+				     NULL_RTX, LCT_CONST, HImode,
+				     force_reg (mode, src), mode);
+  res = gen_lowpart (HFmode, force_reg (HImode, res));
+  emit_move_insn (dest, res);
+}
 
 void
 ix86_expand_move (machine_mode mode, rtx operands[])
