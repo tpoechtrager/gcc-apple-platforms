@@ -8932,14 +8932,12 @@ vectorizable_store (vec_info *vinfo,
 	    }
 	}
 
-      if (costing_p)
-	{
-	  /* Record the decomposition type for target access during costing.  */
-	  ls.ls_type = lvectype;
-	  ls.ls_eltype = ltype;
-	}
-      else
-	gcc_assert (ls.ls_type == lvectype && ls.ls_eltype == ltype);
+      /* Record the decomposition type for target access during costing.  The
+	 type can differ from the one at costing time, because
+	 ensure_base_align may have increased the alignment of the base
+	 since.  */
+      ls.ls_type = lvectype;
+      ls.ls_eltype = ltype;
 
       unsigned align;
       if (alignment_support_scheme == dr_aligned)
@@ -10795,14 +10793,12 @@ vectorizable_load (vec_info *vinfo,
 	  ltype = build_aligned_type (ltype, align * BITS_PER_UNIT);
 	}
 
-      if (costing_p)
-	{
-	  /* Record the composition type for target access during costing.  */
-	  ls.ls_type = lvectype;
-	  ls.ls_eltype = ltype;
-	}
-      else
-	gcc_assert (ls.ls_type == lvectype && ls.ls_eltype == ltype);
+      /* Record the composition type for target access during costing.  The
+	 type can differ from the one at costing time, because
+	 ensure_base_align may have increased the alignment of the base
+	 since.  */
+      ls.ls_type = lvectype;
+      ls.ls_eltype = ltype;
 
       /* For SLP permutation support we need to load the whole group,
 	 not only the number of vector stmts the permutation result
