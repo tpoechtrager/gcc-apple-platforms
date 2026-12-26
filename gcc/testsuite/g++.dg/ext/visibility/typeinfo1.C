@@ -4,8 +4,9 @@
 
 // { dg-require-visibility "" }
 // { dg-options "-fvisibility-inlines-hidden" }
-// { dg-final { scan-not-hidden "_ZTIPPi" } }
-// { dg-final { scan-not-hidden "_ZTSPPi" } }
+// Clang hides the typeinfo that is not unique on 64-bit arm64 Darwin.
+// { dg-final { scan-not-hidden "_ZTIPPi" { target { ! { aarch64*-*-darwin* && lp64 } } } } }
+// { dg-final { scan-not-hidden "_ZTSPPi" { target { ! { aarch64*-*-darwin* && lp64 } } } } }
 // { dg-final { scan-hidden "_ZTIP1A" } }
 // { dg-final { scan-hidden "_ZTSP1A" } }
 

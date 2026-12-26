@@ -28,6 +28,8 @@ along with GCC; see the file COPYING3.  If not see
 #include "stringpool.h"
 #include "intl.h"
 #include "stor-layout.h"
+#include "attribs.h"
+#include "varasm.h"
 #include "c-family/c-pragma.h"
 #include "gcc-rich-location.h"
 
@@ -954,6 +956,90 @@ involves_incomplete_p (tree type)
     }
 }
 
+/* walk_tree helper function for mark_nonunique_tinfo.  Return an enumeration
+   with hidden visibility that *TP refers to, also in template arguments.
+   type_visibility only looks at classes.  */
+
+static tree
+hidden_enum_r (tree *tp, int *walk_subtrees, void *data)
+{
+  tree t = *tp;
+  if (CONSTANT_CLASS_P (t))
+    t = TREE_TYPE (t);
+  if (TREE_CODE (t) == ENUMERAL_TYPE
+      && (DECL_VISIBILITY (TYPE_MAIN_DECL (t)) == VISIBILITY_HIDDEN
+	  || DECL_VISIBILITY (TYPE_MAIN_DECL (t)) == VISIBILITY_INTERNAL))
+    return t;
+
+  if (CLASS_TYPE_P (t))
+    {
+      *walk_subtrees = 0;
+      if (lookup_attribute ("visibility", TYPE_ATTRIBUTES (t)))
+	return NULL_TREE;
+      if (tree tinfo = CLASSTYPE_TEMPLATE_INFO (t))
+	if (tree r = cp_walk_tree (&TI_ARGS (tinfo), hidden_enum_r, data, NULL))
+	  return r;
+      if (tree ctx = CP_TYPE_CONTEXT (t))
+	if (CLASS_TYPE_P (ctx))
+	  return cp_walk_tree (&ctx, hidden_enum_r, data, NULL);
+    }
+  else if (TYPE_P (t) && *walk_subtrees == 1)
+    /* Tell cp_walk_subtrees to look through typedefs.  */
+    *walk_subtrees = 2;
+
+  return NULL_TREE;
+}
+
+/* Give DECL hidden visibility.  */
+
+static void
+hide_tinfo (tree decl)
+{
+  DECL_VISIBILITY (decl) = VISIBILITY_HIDDEN;
+  DECL_VISIBILITY_SPECIFIED (decl) = true;
+  if (DECL_RTL_SET_P (decl))
+    make_decl_rtl (decl);
+}
+
+/* The typeinfo object DECL of TYPE and its name NAME_DECL are about to be
+   emitted.  Give them the visibility that TARGET_CXX_NONUNIQUE_RTTI_BIT
+   describes, and return true if other linked images may have an object for the
+   same type, so that the name pointer is to be marked.  */
+
+static bool
+mark_nonunique_tinfo (tree type, tree decl, tree name_decl)
+{
+  if (!targetm.cxx.nonunique_rtti_bit ()
+      /* An object for a type of the runtime library, or for a class with a key
+	 function.  */
+      || (TREE_PUBLIC (decl) && !DECL_COMDAT (decl))
+      || !TREE_PUBLIC (name_decl)
+      || DECL_VISIBILITY (name_decl) == VISIBILITY_HIDDEN
+      || DECL_VISIBILITY (name_decl) == VISIBILITY_INTERNAL)
+    return false;
+
+  /* Typeinfo without the mark is unique in the image, like a hidden type.  */
+  bool nonunique = !cp_walk_tree (&type, hidden_enum_r, NULL, NULL);
+
+  if (nonunique
+      && flag_rtti
+      && CLASS_TYPE_P (type)
+      && TYPE_CONTAINS_VPTR_P (type)
+      && CLASSTYPE_INTERFACE_KNOWN (type)
+      && !CLASSTYPE_INTERFACE_ONLY (type))
+    /* Other translation units import the typeinfo together with the virtual
+       table.  An explicit specialization has a key function, so there is only
+       one object.  Explicit instantiations can be in several images.  */
+    return !CLASSTYPE_TEMPLATE_SPECIALIZATION (type);
+
+  /* The object of a type with an incomplete class is local, but its name has to
+     compare equal to that of the complete type.  */
+  if (TREE_PUBLIC (decl))
+    hide_tinfo (decl);
+  hide_tinfo (name_decl);
+  return nonunique;
+}
+
 /* Return a CONSTRUCTOR for the common part of the type_info objects. This
    is the vtable pointer and NTBS name.  The NTBS name is emitted as a
    comdat const char array, so it becomes a unique key for the type. Generate
@@ -967,6 +1053,7 @@ tinfo_base_init (tinfo_s *ti, tree target)
   tree name_decl;
   tree vtable_ptr;
   vec<constructor_elt, va_gc> *v;
+  bool nonunique;
 
   {
     tree name_name, name_string;
@@ -991,6 +1078,8 @@ tinfo_base_init (tinfo_s *ti, tree target)
     DECL_TINFO_P (name_decl) = 1;
     set_linkage_according_to_type (target, name_decl);
     import_export_decl (name_decl);
+    nonunique = mark_nonunique_tinfo (target, get_tinfo_decl (target),
+				      name_decl);
     name_string = tinfo_name (target, !TREE_PUBLIC (name_decl));
     DECL_INITIAL (name_decl) = name_string;
     mark_used (name_decl);
@@ -1030,8 +1119,20 @@ tinfo_base_init (tinfo_s *ti, tree target)
 
   vec_alloc (v, 2);
   CONSTRUCTOR_APPEND_ELT (v, NULL_TREE, vtable_ptr);
-  CONSTRUCTOR_APPEND_ELT (v, NULL_TREE,
-			  decay_conversion (name_decl, tf_warning_or_error));
+  tree name_ptr = decay_conversion (name_decl, tf_warning_or_error);
+  if (nonunique)
+    {
+      /* Add the bit in an integer type.  With POINTER_PLUS_EXPR, readers of the
+	 name would look like accesses outside the array.  */
+      tree inttype = c_common_type_for_size (POINTER_SIZE, 1);
+      tree bit = wide_int_to_tree (inttype,
+				   wi::set_bit_in_zero (POINTER_SIZE - 1,
+							POINTER_SIZE));
+      tree sum = build2 (PLUS_EXPR, inttype,
+			 build1 (NOP_EXPR, inttype, name_ptr), bit);
+      name_ptr = build1 (NOP_EXPR, TREE_TYPE (name_ptr), sum);
+    }
+  CONSTRUCTOR_APPEND_ELT (v, NULL_TREE, name_ptr);
 
   init = build_constructor (init_list_type_node, v);
   TREE_CONSTANT (init) = 1;

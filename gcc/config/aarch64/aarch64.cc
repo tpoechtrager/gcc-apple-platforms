@@ -36821,6 +36821,18 @@ aarch64_darwin_empty_record_p (const_tree type)
 #undef TARGET_CXX_LAYOUT_POD_IS_CXX11
 #define TARGET_CXX_LAYOUT_POD_IS_CXX11 hook_bool_void_true
 
+/* Implement TARGET_CXX_NONUNIQUE_RTTI_BIT.  Clang does so for Apple's arm64,
+   but not for arm64_32, whose pointers have no spare bit.  */
+
+static bool
+aarch64_cxx_nonunique_rtti_bit (void)
+{
+  return !TARGET_ILP32;
+}
+
+#undef TARGET_CXX_NONUNIQUE_RTTI_BIT
+#define TARGET_CXX_NONUNIQUE_RTTI_BIT aarch64_cxx_nonunique_rtti_bit
+
 /* darwinpcs D.17a, D.17b.  */
 #undef TARGET_CXX_GET_COOKIE_SIZE
 #define TARGET_CXX_GET_COOKIE_SIZE aarch64_darwin_cxx_get_cookie_size

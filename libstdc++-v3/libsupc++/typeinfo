@@ -82,6 +82,14 @@ namespace __cxxabiv1
 #  endif
 #endif
 
+// On Apple arm64 targets with 64-bit pointers, the compiler sets the most
+// significant bit of type_info::__name if the typeinfo is not unique, which
+// libc++ needs to know.  Here the names are always compared as strings, so
+// only clear the bit.  Clang does this too, so do not rely on a macro of GCC.
+#if defined __APPLE__ && defined __aarch64__ && defined __LP64__
+#  define _GLIBCXX_TYPEINFO_NAME_BIT 1
+#endif
+
 namespace std
 {
   /**
@@ -102,7 +110,10 @@ namespace std
     /** Returns an @e implementation-defined byte string; this is not
      *  portable between compilers!  */
     const char* name() const _GLIBCXX_NOEXCEPT
-    { return __name[0] == '*' ? __name + 1 : __name; }
+    {
+      const char* __n = __name_ptr();
+      return __n[0] == '*' ? __n + 1 : __n;
+    }
 
     /** Returns true if `*this` precedes `__arg` in the implementation's
      *  collation order.  */
@@ -153,6 +164,18 @@ namespace std
     explicit type_info(const char *__n): __name(__n) { }
 
   private:
+    // Return __name without the bit for typeinfo that is not unique.
+    __attribute__((__always_inline__))
+    const char* __name_ptr() const _GLIBCXX_NOEXCEPT
+    {
+#ifdef _GLIBCXX_TYPEINFO_NAME_BIT
+      return reinterpret_cast<const char*>
+	(reinterpret_cast<__UINTPTR_TYPE__>(__name) & (~0ul >> 1));
+#else
+      return __name;
+#endif
+    }
+
     // type_info objects cannot be copied.
 #if __cplusplus >= 201103L
     type_info& operator=(const type_info&) = delete;
@@ -175,8 +198,8 @@ namespace std
     // Even with the new abi, on systems that support dlopen
     // we can run into cases where type_info names aren't merged,
     // so we still need to do string comparison.
-    if (__name[0] != '*' || __arg.__name[0] != '*')
-      return __builtin_strcmp (__name, __arg.__name) < 0;
+    if (__name_ptr()[0] != '*' || __arg.__name_ptr()[0] != '*')
+      return __builtin_strcmp (__name_ptr(), __arg.__name_ptr()) < 0;
 #else
     // On some targets we can rely on type_info's NTBS being unique,
     // and therefore address comparisons are sufficient.
@@ -207,7 +230,8 @@ namespace std
     return __equal(__arg);
 #elif !__GXX_MERGED_TYPEINFO_NAMES
     // Need to do string comparison.
-    return __name[0] != '*' && __builtin_strcmp (__name, __arg.name()) == 0;
+    return (__name_ptr()[0] != '*'
+	    && __builtin_strcmp (__name_ptr(), __arg.name()) == 0);
 #else
     return false;
 #endif
