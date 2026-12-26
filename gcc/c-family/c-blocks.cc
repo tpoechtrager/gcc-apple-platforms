@@ -43,6 +43,11 @@ along with GCC; see the file COPYING3.  If not see
 #include "target.h"
 #include "function.h"
 
+/* Not every target defines TARGET_MACHO.  */
+#ifndef TARGET_MACHO
+#define TARGET_MACHO 0
+#endif
+
 /* Flag values of the block runtime (Block_private.h).  */
 #define BLOCK_HAS_COPY_DISPOSE (1 << 25)
 #define BLOCK_IS_GLOBAL (1 << 28)
