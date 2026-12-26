@@ -24076,17 +24076,23 @@ aarch64_darwin_zero_length_array_p (const_tree type)
   return false;
 }
 
-/* Return true if the member FIELD holds no data, such as a structure whose
-   only member is a zero-length array.  A flexible array member is not one.  */
+/* Return true if the member FIELD holds no data for Clang: a structure of
+   size zero, such as one whose only member is a zero-length array, or an
+   empty class, also an array of one.  A flexible array member is not one.  */
 
 static bool
 aarch64_darwin_empty_member_p (const_tree field)
 {
   tree type = strip_array_types (TREE_TYPE (field));
-  return (RECORD_OR_UNION_TYPE_P (type)
-	  && TYPE_SIZE (TREE_TYPE (field))
-	  && TYPE_SIZE (type)
-	  && integer_zerop (TYPE_SIZE (type)));
+  if (!RECORD_OR_UNION_TYPE_P (type)
+      || !TYPE_SIZE (TREE_TYPE (field))
+      || !TYPE_SIZE (type))
+    return false;
+#if TARGET_MACHO
+  if (darwin_empty_record_p (type, darwin_cxx_p ()))
+    return true;
+#endif
+  return integer_zerop (TYPE_SIZE (type));
 }
 
 /* Walk down the type tree of TYPE counting consecutive base elements.
@@ -24225,12 +24231,15 @@ aapcs_vfp_sub_candidate (const_tree type, machine_mode *modep,
 	      continue;
 
 	    /* Clang takes no structure or union with a zero-length array as a
-	       homogeneous aggregate, and ignores a member without data.  */
+	       homogeneous aggregate, and ignores a member without data.  An
+	       ABI-ignored member is left to the code below, which notes it
+	       for the -Wpsabi warning.  */
 	    if (TARGET_MACHO)
 	      {
 		if (aarch64_darwin_zero_length_array_p (TREE_TYPE (field)))
 		  return -1;
-		if (aarch64_darwin_empty_member_p (field))
+		if (!DECL_FIELD_ABI_IGNORED (field)
+		    && aarch64_darwin_empty_member_p (field))
 		  continue;
 	      }
 
