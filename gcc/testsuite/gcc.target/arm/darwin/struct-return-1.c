@@ -1,6 +1,7 @@
 /* Test that a structure with an enumeration is returned in memory, as Clang does,
    and an integer one in r0.  */
-/* { dg-do compile } */
+/* This is the APCS; armv7k uses AAPCS16.  */
+/* { dg-do compile { target { ! armv7k-*-darwin* } } } */
 /* { dg-options "-O1 -marm -std=gnu99" } */
 
 enum E { A, B };
