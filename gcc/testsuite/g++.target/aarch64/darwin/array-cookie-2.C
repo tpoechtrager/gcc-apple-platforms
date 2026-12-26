@@ -1,7 +1,7 @@
 // Test the ARM array cookie on arm64_32 Darwin.  size_t has 32 bits, so the
 // cookie of the element size and the count is 8 bytes, where the generic
 // cookie has 4 bytes.  Clang does the same.
-// { dg-do compile { target aarch64_32-*-darwin* } }
+// { dg-do compile { target { aarch64_32-*-darwin* arm64_32-*-darwin* } } }
 // { dg-options "-O2" }
 
 typedef __SIZE_TYPE__ size_t;

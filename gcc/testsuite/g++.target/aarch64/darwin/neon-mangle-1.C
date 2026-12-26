@@ -2,7 +2,7 @@
 // like structs called __simd64_<element> and __simd128_<element>, not with
 // the AAPCS64 names such as __Int8x8_t.  Functions that take such types must
 // link with the objects of Clang.
-// { dg-do compile { target aarch64*-*-darwin* } }
+// { dg-do compile { target { aarch64*-*-darwin* arm64_32-*-darwin* } } }
 // { dg-options "-O1" }
 
 #include <arm_neon.h>

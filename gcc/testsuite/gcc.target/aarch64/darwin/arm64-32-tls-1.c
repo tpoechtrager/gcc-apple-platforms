@@ -1,7 +1,7 @@
 /* Test that arm64_32 uses the thread-local variables of Darwin as Clang
    does: the descriptor has three 32-bit words, and the code loads the
    32-bit address of the descriptor and the 32-bit address of the function.  */
-/* { dg-do compile { target aarch64_32-*-darwin* } } */
+/* { dg-do compile { target { aarch64_32-*-darwin* arm64_32-*-darwin* } } } */
 /* { dg-options "-mabi=ilp32 -O2 -mwatchos-version-min=9.0" } */
 
 __thread int a = 5;

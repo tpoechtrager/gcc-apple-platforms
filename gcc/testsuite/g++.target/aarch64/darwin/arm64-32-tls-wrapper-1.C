@@ -1,6 +1,6 @@
 // Test the C++ thread_local wrappers of arm64_32: the same functions and
 // symbols as for arm64, with 32-bit addresses.
-// { dg-do compile { target aarch64_32-*-darwin* } }
+// { dg-do compile { target { aarch64_32-*-darwin* arm64_32-*-darwin* } } }
 // { dg-options "-O0 -mabi=ilp32 -mwatchos-version-min=9.0" }
 
 struct S { S (); ~S (); int x; };

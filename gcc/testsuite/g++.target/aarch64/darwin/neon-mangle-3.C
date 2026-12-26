@@ -1,7 +1,7 @@
 // Test that the scalar poly types are mangled as Clang does on Darwin, where
 // arm_neon.h defines them as uint8_t, uint16_t, uint64_t and __uint128_t.
 // uint64_t is unsigned long long on Darwin, also on arm64.
-// { dg-do compile { target aarch64*-*-darwin* } }
+// { dg-do compile { target { aarch64*-*-darwin* arm64_32-*-darwin* } } }
 // { dg-options "-O1" }
 
 #include <arm_neon.h>

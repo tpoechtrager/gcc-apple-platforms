@@ -25,7 +25,7 @@
 load_lib g++-dg.exp
 
 # Exit immediately if this isn't aarch64-darwin.
-if { ![darwin_istarget aarch64*] } then {
+if { ![darwin_istarget aarch64*] && ![darwin_istarget arm64_32] } then {
   return
 }
 

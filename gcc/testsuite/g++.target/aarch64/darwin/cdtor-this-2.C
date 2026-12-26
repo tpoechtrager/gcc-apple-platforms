@@ -3,7 +3,7 @@
 // that Clang compiled uses the result as THIS for the next member.  The
 // functions call ext last, so without the return they would tail call it and
 // leave something else in the result register.
-// { dg-do compile { target aarch64_32-*-darwin* } }
+// { dg-do compile { target { aarch64_32-*-darwin* arm64_32-*-darwin* } } }
 // { dg-options "-O2 -fno-exceptions -mabi=ilp32" }
 
 extern void ext (void);

@@ -6,7 +6,7 @@
 // registers x1 to x8, x10 to x14, d0 to d7 and d16 to d31, and returns the
 // address that the wrapper gave in x0 and a flag in x1 that tells if one of
 // the registers changed.
-// { dg-do run { target aarch64*-*-darwin* } }
+// { dg-do run { target { aarch64*-*-darwin* arm64_32-*-darwin* } } }
 // { dg-options "-O2" }
 // { dg-additional-options "-mios-version-min=15.0" { target { lp64 && { ! darwin_macos } } } }
 // { dg-additional-options "-mwatchos-version-min=9.0" { target ilp32 } }

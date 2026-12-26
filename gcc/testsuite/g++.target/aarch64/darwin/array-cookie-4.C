@@ -2,7 +2,7 @@
 // array cookie on arm64_32 Darwin: the count is at offset 4 of the cookie, the
 // element size at offset 0.  The cookie is 8 bytes, or 16 or 32 bytes for a
 // type with alignas (16) or alignas (32).  Clang does the same.
-// { dg-do compile { target aarch64_32-*-darwin* } }
+// { dg-do compile { target { aarch64_32-*-darwin* arm64_32-*-darwin* } } }
 // { dg-options "-O2" }
 
 typedef __SIZE_TYPE__ size_t;

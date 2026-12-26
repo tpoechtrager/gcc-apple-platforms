@@ -1,5 +1,5 @@
 /* Test various operators on __fp16 and mixed __fp16/float operands.  */
-/* { dg-do compile { target arm*-*-* } } */
+/* { dg-do compile { target { arm*-*-* && { ! arm64_32-*-* } } } } */
 /* { dg-require-effective-target arm_fp16_ok } */
 /* { dg-options "-mfp16-format=ieee" } */
 /* { dg-add-options arm_fp16 } */

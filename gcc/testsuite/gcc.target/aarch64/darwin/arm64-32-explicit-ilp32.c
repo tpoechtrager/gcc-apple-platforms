@@ -1,4 +1,4 @@
-/* { dg-do compile { target aarch64_32-*-darwin* } } */
+/* { dg-do compile { target { aarch64_32-*-darwin* arm64_32-*-darwin* } } } */
 /* { dg-options "-mabi=ilp32" } */
 
 void *

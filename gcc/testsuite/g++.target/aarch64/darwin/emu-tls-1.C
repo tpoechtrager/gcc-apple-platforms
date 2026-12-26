@@ -1,7 +1,7 @@
 // Run C++ thread_local variables with the thread-local variables of Darwin
 // in the emulator: dynamic initialization on first use, constructors and
 // destructors when a thread ends, and the order of the destructors.
-// { dg-do run { target aarch64*-*-darwin* } }
+// { dg-do run { target { aarch64*-*-darwin* arm64_32-*-darwin* } } }
 // { dg-options "-O2 -pthread" }
 // { dg-additional-options "-mios-version-min=15.0" { target { lp64 && { ! darwin_macos } } } }
 // { dg-additional-options "-mwatchos-version-min=9.0" { target ilp32 } }

@@ -1,4 +1,4 @@
-/* { dg-do compile { target aarch64_32-*-darwin* } } */
+/* { dg-do compile { target { aarch64_32-*-darwin* arm64_32-*-darwin* } } } */
 /* { dg-options "-std=gnu11 -mwatchos-version-min=10.2" } */
 
 #if !defined (__ILP32__) || !defined (_ILP32) \

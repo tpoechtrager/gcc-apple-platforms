@@ -1,7 +1,7 @@
 // Test that cv-qualified Advanced SIMD vector types are mangled as Clang
 // does on Darwin, with the qualifiers before the name __simd64_<element> or
 // __simd128_<element>, and that the substitutions refer to these names.
-// { dg-do compile { target aarch64*-*-darwin* } }
+// { dg-do compile { target { aarch64*-*-darwin* arm64_32-*-darwin* } } }
 // { dg-options "-O1" }
 
 #include <arm_neon.h>
