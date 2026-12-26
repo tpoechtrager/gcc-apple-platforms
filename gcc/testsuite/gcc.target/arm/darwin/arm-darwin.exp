@@ -24,7 +24,7 @@
 load_lib gcc-dg.exp
 
 # Exit immediately if this isn't arm-darwin.
-if { ![darwin_istarget arm*] } then {
+if { ![darwin_istarget arm*] || [darwin_istarget arm64_32] } then {
   return
 }
 
