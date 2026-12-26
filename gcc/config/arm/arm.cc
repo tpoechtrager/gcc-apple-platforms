@@ -6021,7 +6021,8 @@ arm_canonicalize_comparison (int *code, rtx *op0, rtx *op1,
 
 /* Implement TARGET_RETURN_WIDENED_VECTOR_MODE.  Clang for Darwin returns a
    vector of integers of less than 8 bytes like a vector of 8 bytes, or
-   without NEON with one element in each register.  */
+   without NEON with one element in each register.  Without NEON that applies
+   to every vector of up to four chars or shorts.  */
 
 static machine_mode
 arm_return_widened_vector_mode (const_tree type ATTRIBUTE_UNUSED)
@@ -6030,7 +6031,10 @@ arm_return_widened_vector_mode (const_tree type ATTRIBUTE_UNUSED)
   if (VECTOR_TYPE_P (type)
       && INTEGRAL_TYPE_P (TREE_TYPE (type))
       && known_gt (TYPE_VECTOR_SUBPARTS (type), 1U)
-      && IN_RANGE (int_size_in_bytes (type), 2, 4))
+      && (IN_RANGE (int_size_in_bytes (type), 2, 4)
+	  || (!TARGET_NEON
+	      && TYPE_PRECISION (TREE_TYPE (type)) < BITS_PER_WORD
+	      && known_le (TYPE_VECTOR_SUBPARTS (type), 4U))))
     {
       unsigned int nunits = TYPE_VECTOR_SUBPARTS (type).to_constant ();
       if (TARGET_NEON)
@@ -6424,6 +6428,17 @@ arm_return_in_memory (const_tree type, const_tree fntype)
   HOST_WIDE_INT size;
 
   size = int_size_in_bytes (type);  /* Negative if not fixed size.  */
+
+#if TARGET_MACHO
+  /* Without NEON Clang for Darwin returns more than four chars or shorts of a
+     vector in memory.  */
+  if (!TARGET_NEON
+      && VECTOR_TYPE_P (type)
+      && INTEGRAL_TYPE_P (TREE_TYPE (type))
+      && TYPE_PRECISION (TREE_TYPE (type)) < BITS_PER_WORD
+      && known_gt (TYPE_VECTOR_SUBPARTS (type), 4U))
+    return true;
+#endif
 
   if (TARGET_AAPCS_PCS)
     {
