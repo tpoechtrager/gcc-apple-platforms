@@ -1430,6 +1430,21 @@ enum gfc_omp_map_op : uint16_t
   OMP_MAP_UNSET = 128		/* b1000'0000 = 8 bits used  */
 };
 
+struct gfc_omp_map_t
+{
+  enum gfc_omp_map_op op;
+  bool always : 1;
+  bool delete_p : 1;
+  bool present : 1;
+  bool self : 1;
+  bool close : 1;
+  bool ref_ptr : 1;
+  bool ref_ptee : 1;
+  /* OpenACC only:  */
+  bool force : 1;
+  bool readonly : 1;
+};
+
 enum gfc_omp_defaultmap
 {
   OMP_DEFAULTMAP_UNSET,
@@ -1473,18 +1488,7 @@ typedef struct gfc_omp_namelist
     {
       gfc_omp_reduction_op reduction_op;
       gfc_omp_depend_doacross_op depend_doacross_op;
-      struct
-        {
-	  enum gfc_omp_map_op op;
-	  bool always : 1;
-	  bool delete_p : 1;
-	  bool present : 1;
-	  bool self : 1;
-	  bool close : 1;
-	  /* OpenACC only:  */
-	  bool force : 1;
-	  bool readonly : 1;
-        } map;
+      struct gfc_omp_map_t map;
       gfc_expr *align;
       struct
 	{
@@ -1743,6 +1747,7 @@ typedef struct gfc_omp_clauses
   struct gfc_omp_assumptions *assume;
   struct gfc_expr_list *sizes_list;
   const char *critical_name;
+  gfc_namespace *ns;
   enum gfc_omp_default_sharing default_sharing;
   enum gfc_omp_atomic_op atomic_op;
   enum gfc_omp_defaultmap defaultmap[OMP_DEFAULTMAP_CAT_NUM];
@@ -3304,17 +3309,21 @@ enum gfc_exec_op
   EXEC_SELECT, EXEC_BLOCK, EXEC_FORALL, EXEC_WHERE, EXEC_CYCLE, EXEC_EXIT,
   EXEC_CALL_PPC, EXEC_ALLOCATE, EXEC_DEALLOCATE, EXEC_END_PROCEDURE,
   EXEC_SELECT_TYPE, EXEC_SELECT_RANK, EXEC_SYNC_ALL, EXEC_SYNC_MEMORY,
-  EXEC_SYNC_IMAGES, EXEC_OPEN, EXEC_CLOSE, EXEC_WAIT,
+  EXEC_SYNC_IMAGES,
+  EXEC_OPEN, EXEC_FIRST_IO_EXEC = EXEC_OPEN, EXEC_CLOSE, EXEC_WAIT,
   EXEC_READ, EXEC_WRITE, EXEC_IOLENGTH, EXEC_TRANSFER, EXEC_DT_END,
   EXEC_BACKSPACE, EXEC_ENDFILE, EXEC_INQUIRE, EXEC_REWIND, EXEC_FLUSH,
+  EXEC_LAST_IO_EXEC = EXEC_FLUSH,
   EXEC_FORM_TEAM, EXEC_CHANGE_TEAM, EXEC_END_TEAM, EXEC_SYNC_TEAM,
   EXEC_LOCK, EXEC_UNLOCK, EXEC_EVENT_POST, EXEC_EVENT_WAIT, EXEC_FAIL_IMAGE,
-  EXEC_OACC_KERNELS_LOOP, EXEC_OACC_PARALLEL_LOOP, EXEC_OACC_SERIAL_LOOP,
+  EXEC_OACC_KERNELS_LOOP, EXEC_OACC_FIRST_OPENACC_EXEC = EXEC_OACC_KERNELS_LOOP,
+  EXEC_OACC_PARALLEL_LOOP, EXEC_OACC_SERIAL_LOOP,
   EXEC_OACC_ROUTINE, EXEC_OACC_PARALLEL, EXEC_OACC_KERNELS, EXEC_OACC_SERIAL,
   EXEC_OACC_DATA, EXEC_OACC_HOST_DATA, EXEC_OACC_LOOP, EXEC_OACC_UPDATE,
   EXEC_OACC_WAIT, EXEC_OACC_CACHE, EXEC_OACC_ENTER_DATA, EXEC_OACC_EXIT_DATA,
   EXEC_OACC_ATOMIC, EXEC_OACC_DECLARE,
   EXEC_OACC_INIT, EXEC_OACC_SHUTDOWN, EXEC_OACC_SET,
+  EXEC_OACC_LAST_OPENACC_EXEC = EXEC_OACC_SET,
   EXEC_OMP_CRITICAL, EXEC_OMP_FIRST_OPENMP_EXEC = EXEC_OMP_CRITICAL,
   EXEC_OMP_DO, EXEC_OMP_FLUSH, EXEC_OMP_MASTER,
   EXEC_OMP_ORDERED, EXEC_OMP_PARALLEL, EXEC_OMP_PARALLEL_DO,
@@ -4117,6 +4126,8 @@ void gfc_resolve_omp_do_blocks (gfc_code *, gfc_namespace *);
 void gfc_resolve_omp_declare (gfc_namespace *);
 void gfc_resolve_omp_udrs (gfc_symtree *);
 void gfc_resolve_omp_udms (gfc_symtree *);
+bool gfc_omp_instantiate_mappers (gfc_code *, gfc_omp_clauses *,
+				  enum gfc_omp_list_type);
 void gfc_omp_save_and_clear_state (struct gfc_omp_saved_state *);
 void gfc_omp_restore_state (struct gfc_omp_saved_state *);
 void gfc_free_expr_list (gfc_expr_list *);
@@ -4233,6 +4244,7 @@ void gfc_free_association_list (gfc_association_list *);
 void deallocate_allocated_coarrays (vec<gfc_expr *> *);
 
 /* resolve.cc */
+extern bool gfc_in_omp_mapper_resolve_flag;
 void gfc_resolve_symbol (gfc_symbol *);
 void gfc_expression_rank (gfc_expr *);
 bool gfc_op_rank_conformable (gfc_expr *, gfc_expr *);
@@ -4245,6 +4257,7 @@ void gfc_resolve_blocks (gfc_code *, gfc_namespace *);
 void gfc_resolve_formal_arglist (gfc_symbol *);
 bool gfc_impure_variable (gfc_symbol *);
 bool gfc_pure (gfc_symbol *);
+bool gfc_locals_stay_automatic (gfc_namespace *);
 bool gfc_implicit_pure (gfc_symbol *);
 void gfc_unset_implicit_pure (gfc_symbol *);
 bool gfc_elemental (gfc_symbol *);

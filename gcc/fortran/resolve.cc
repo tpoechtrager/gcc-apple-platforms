@@ -79,6 +79,14 @@ static bool first_actual_arg = false;
 
 static int omp_workshare_flag;
 
+/* True when reprocessing expresions of OpenMP declare mapper. Namely,
+   Variables inside OpenMP's 'declare mapper' might refer to global variables
+   at module scope - or in the parent scope. When invoking the mapper on a
+   'target ...' construct, those might be hidden or shadowed.  Thus, when
+   resolving a use-associated 'declare mapper' or when resolving (instantiating)
+   the mapper, do avoid import/use-only checks or adding the variable to the
+   current namespace.  */
+bool gfc_in_omp_mapper_resolve_flag = false;
 
 /* True if we are resolving a specification expression.  */
 static bool specification_expr = false;
@@ -1377,6 +1385,13 @@ resolve_structure_cons (gfc_expr *expr, int init)
          Ignore it here.  */
       if (cons->expr->ts.type == BT_UNION && cons->expr->expr_type == EXPR_NULL)
         continue;
+
+      /* A default taken from a PDT template has the template's unknown
+	 kind.  */
+      if (comp->ts.kind != 0 && cons->expr->ts.kind == 0
+	  && cons->expr->ts.type == comp->ts.type
+	  && expr->ts.u.derived->attr.pdt_type)
+	cons->expr->ts.kind = comp->ts.kind;
 
       if (!gfc_resolve_expr (cons->expr))
 	{
@@ -7405,10 +7420,13 @@ check_host_association (gfc_expr *e)
 
   /*  If the expression is the result of substitution in
       interface.cc(gfc_extend_expr) because there is no way in
-      which the host association can be wrong.  */
+      which the host association can be wrong. Skip also when resolving OpenMP
+      declare_mapper, when the declare_mapper is from a module or when
+      instantiating a mapper.  */
   if (e->symtree == NULL
-	|| e->symtree->n.sym == NULL
-	|| e->user_operator)
+      || e->symtree->n.sym == NULL
+      || e->user_operator
+      || gfc_in_omp_mapper_resolve_flag)
     return retval;
 
   old_sym = e->symtree->n.sym;
@@ -8725,7 +8743,8 @@ gfc_resolve_expr (gfc_expr *e)
       && UNLIMITED_POLY (e->symtree->n.sym))
     e->do_not_resolve_again = 1;
 
-  if (t && gfc_current_ns->import_state != IMPORT_NOT_SET)
+  if (t && !gfc_in_omp_mapper_resolve_flag
+      && gfc_current_ns->import_state != IMPORT_NOT_SET)
     t = check_import_status (e);
 
   return t;
@@ -9124,6 +9143,12 @@ resolve_locality_spec (gfc_code *code, gfc_namespace *ns)
 		gfc_error ("Nonpointer polymorphic dummy argument not permitted"
 			   " for %qs in %s locality-spec at %L",
 			   sym->name, name, &expr->where);
+
+	      else if (expr->ts.type == BT_CLASS && sym->assoc
+		       && !(sym->attr.select_rank_temporary && attr.pointer))
+		gfc_error ("Sorry, polymorphic associate name in %s "
+			   "locality-spec at %L is not yet supported",
+			   name, &expr->where);
 
 	      else if (attr.codimension)
 		gfc_error ("Coarray not permitted for %qs in %s locality-spec "
@@ -16044,7 +16069,7 @@ apply_default_init_local (gfc_symbol *sym)
   if (!sym->attr.automatic
       && (sym->attr.save || sym->ns->save_all
 	  || (flag_max_stack_var_size == 0 && !sym->attr.result
-	      && (sym->ns->proc_name && !sym->ns->proc_name->attr.recursive)
+	      && sym->ns->proc_name && !gfc_locals_stay_automatic (sym->ns)
 	      && (!sym->attr.dimension || !is_non_constant_shape_array (sym)))))
     {
       /* Don't clobber an existing initializer!  */
@@ -18533,7 +18558,7 @@ resolve_component (gfc_component *c, gfc_symbol *sym)
 
   if (c->initializer && !sym->attr.vtype
       && !c->attr.pdt_kind && !c->attr.pdt_len
-      && !(sym->attr.pdt_template && c->ts.type == BT_REAL && c->ts.kind == 0)
+      && !(sym->attr.pdt_template && c->ts.kind == 0)
       && !gfc_check_assign_symbol (sym, c, c->initializer))
     return false;
 
@@ -20714,6 +20739,30 @@ gfc_pure (gfc_symbol *sym)
 }
 
 
+/* Return true if the local variables of namespace NS keep automatic storage
+   despite -fno-automatic and -fmax-stack-var-size=0: in a RECURSIVE
+   procedure, and with -fno-automatic in a PURE procedure, whose local
+   variables cannot have the SAVE attribute (F2023 C1598).  */
+
+bool
+gfc_locals_stay_automatic (gfc_namespace *ns)
+{
+  if (ns->proc_name && ns->proc_name->attr.recursive)
+    return true;
+
+  gfc_namespace *proc_ns = gfc_find_proc_namespace (ns);
+  gfc_symbol *proc = proc_ns->proc_name;
+  /* The master procedure of ENTRY statements lacks the prefix attributes
+     of the procedure they are in.  */
+  if (proc && proc->attr.entry_master)
+    proc = proc_ns->entries->sym;
+  if (proc && proc->attr.recursive)
+    return true;
+
+  return !flag_automatic && proc && gfc_pure (proc);
+}
+
+
 /* Test whether a symbol is implicitly pure or not.  For a NULL pointer,
    checks if the current namespace is implicitly pure.  Note that this
    function returns false for a PURE procedure.  */
@@ -21432,7 +21481,6 @@ resolve_types (gfc_namespace *ns)
   gfc_data *d;
   gfc_equiv *eq;
   gfc_namespace* old_ns = gfc_current_ns;
-  bool recursive = ns->proc_name && ns->proc_name->attr.recursive;
 
   if (ns->types_resolved)
     return;
@@ -21489,7 +21537,7 @@ resolve_types (gfc_namespace *ns)
 
   gfc_traverse_ns (ns, resolve_values);
 
-  if (ns->save_all || (!flag_automatic && !recursive))
+  if (ns->save_all || (!flag_automatic && !gfc_locals_stay_automatic (ns)))
     gfc_save_all (ns);
 
   iter_stack = NULL;

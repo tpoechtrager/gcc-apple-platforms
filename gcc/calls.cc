@@ -4197,6 +4197,22 @@ split_complex_types (tree types)
    `const' calls, LCT_PURE for `pure' calls, or another LCT_ value for
    other types of library calls.  */
 
+/* Initialize *ARGS_SO_FAR for a call to the library function FUN, which
+   returns a value of mode OUTMODE and takes NARGS arguments.  */
+
+void
+init_cumulative_libcall_args (CUMULATIVE_ARGS *args_so_far,
+			      machine_mode outmode ATTRIBUTE_UNUSED,
+			      rtx fun ATTRIBUTE_UNUSED,
+			      int nargs ATTRIBUTE_UNUSED)
+{
+#ifdef INIT_CUMULATIVE_LIBCALL_ARGS
+  INIT_CUMULATIVE_LIBCALL_ARGS (*args_so_far, outmode, fun);
+#else
+  INIT_CUMULATIVE_ARGS (*args_so_far, NULL_TREE, fun, 0, nargs);
+#endif
+}
+
 rtx
 emit_library_call_value_1 (int retval, rtx orgfun, rtx value,
 			   enum libcall_type fn_type,
@@ -4328,11 +4344,7 @@ emit_library_call_value_1 (int retval, rtx orgfun, rtx value,
   argvec = XALLOCAVEC (struct arg, nargs + 1);
   memset (argvec, 0, (nargs + 1) * sizeof (struct arg));
 
-#ifdef INIT_CUMULATIVE_LIBCALL_ARGS
-  INIT_CUMULATIVE_LIBCALL_ARGS (args_so_far_v, outmode, fun);
-#else
-  INIT_CUMULATIVE_ARGS (args_so_far_v, NULL_TREE, fun, 0, nargs);
-#endif
+  init_cumulative_libcall_args (&args_so_far_v, outmode, fun, nargs);
   args_so_far = pack_cumulative_args (&args_so_far_v);
 
   args_size.constant = 0;
