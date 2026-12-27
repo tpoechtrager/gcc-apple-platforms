@@ -26373,10 +26373,9 @@ applicable.  This mode also sets @option{-mno-altivec},
 @item -mmacosx-version-min=@var{version}
 @itemx -mmacos-version-min=@var{version}
 @itemx -asm_macosx_version_min=@var{version}
-The @option{-mmacosx-version-min} option specifies
-the earliest version of MacOS X that this executable will run on is
-@var{version}.  Typical values supported for @var{version} include @code{12},
-@code{10.12}, and @code{10.5.8}.
+The @option{-mmacosx-version-min} option specifies the earliest version of
+MacOS that this executable will run on is @var{version}.  Typical values
+supported for @var{version} include @code{26}, @code{10.12}, and @code{10.5.8}.
 
 If the compiler was built to use the system's headers by default,
 then the default for this option is the system version on which the
@@ -26385,6 +26384,9 @@ are compatible with as many systems and code bases as possible.
 
 @option{-asm_macosx_version_min=@var{version}} is similar, but the GCC
 driver passes its @var{version} information only to the assembler.
+
+@option{-mmacos-version-min=@var{version}} is the modern spelling
+for @option{-mmacosx-version-min=@var{version}}.
 
 @opindex mios-version-min
 @opindex miphoneos-version-min
@@ -31316,9 +31318,10 @@ Alias of @option{-march=}.
 @opindex march-map
 @item -march-map=@var{architecture-string}
 Select the closest available @option{-march=} value that is not more
-capable.  For instance, for @option{-march-map=sm_50} select
-@option{-march=sm_37}, and for @option{-march-map=sm_53} select
-@option{-march=sm_53}.
+capable.  For instance, for @option{-march-map=sm_53} this selects
+@option{-march=sm_53}, and for @option{-march-map=sm_60} this also
+selects @option{-march=sm_53} (as proper support for
+@option{-march=sm_60} is not yet implemented).
 
 @opindex mptx
 @item -mptx=@var{version-string}

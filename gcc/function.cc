@@ -2522,6 +2522,25 @@ assign_parms_augmented_arg_list (struct assign_parm_data_all *all)
    data for the parameter.  Incorporate ABI specifics such as pass-by-
    reference and type promotion.  */
 
+/* Return true if PARM, a parameter of the current function, is passed as a
+   named argument.  ARGS_SO_FAR are the cumulative args of the function's
+   incoming arguments; only TARGET_STRICT_ARGUMENT_NAMING looks at them.  */
+
+bool
+parm_named_p (tree parm, CUMULATIVE_ARGS *args_so_far)
+{
+  /* NAMED_ARG is a misnomer.  We really mean 'non-variadic'. */
+  if (!cfun->stdarg)
+    return true;  /* No variadic parms.  */
+  else if (DECL_CHAIN (parm))
+    return true;  /* Not the last non-variadic parm. */
+  else if (targetm.calls.strict_argument_naming
+	     (pack_cumulative_args (args_so_far)))
+    return true;  /* Only variadic ones are unnamed.  */
+  else
+    return false;  /* Treat as variadic.  */
+}
+
 static void
 assign_parm_find_data_types (struct assign_parm_data_all *all, tree parm,
 			     struct assign_parm_data_one *data)
@@ -2530,15 +2549,7 @@ assign_parm_find_data_types (struct assign_parm_data_all *all, tree parm,
 
   *data = assign_parm_data_one ();
 
-  /* NAMED_ARG is a misnomer.  We really mean 'non-variadic'. */
-  if (!cfun->stdarg)
-    data->arg.named = 1;  /* No variadic parms.  */
-  else if (DECL_CHAIN (parm))
-    data->arg.named = 1;  /* Not the last non-variadic parm. */
-  else if (targetm.calls.strict_argument_naming (all->args_so_far))
-    data->arg.named = 1;  /* Only variadic ones are unnamed.  */
-  else
-    data->arg.named = 0;  /* Treat as variadic.  */
+  data->arg.named = parm_named_p (parm, &all->args_so_far_v);
 
   data->nominal_type = TREE_TYPE (parm);
   data->arg.type = DECL_ARG_TYPE (parm);

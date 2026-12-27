@@ -123,8 +123,10 @@ mmacosx-version-min=
 Target RejectNegative Joined Var(darwin_macosx_version_min) Init(DEF_MIN_OSX_VERSION)
 The earliest macOS version on which this program will run.
 
+; Modern version, reflecting that macOS is no longer "X" i.e 10.something.
 mmacos-version-min=
 Target RejectNegative Joined Alias(mmacosx-version-min=)
+The earliest macOS version on which this program will run.
 
 ; The platform options select the Mach-O platform.  The driver validates the
 ; version and passes it on in the form "major.minor.tiny".  With one of them,

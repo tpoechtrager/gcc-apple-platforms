@@ -839,17 +839,15 @@ copy_to_suggested_reg (rtx x, rtx target, machine_mode mode)
   return temp;
 }
 
-/* Return the mode to use to pass or return a scalar of TYPE and MODE.
-   PUNSIGNEDP points to the signedness of the type and may be adjusted
-   to show what signedness to use on extension operations.
+/* Return the mode to use to pass or return ARG, a scalar.  PUNSIGNEDP
+   points to the signedness of the type and may be adjusted to show what
+   signedness to use on extension operations.  ARGS_SO_FAR and FOR_RETURN
+   are as for TARGET_PROMOTE_FUNCTION_MODE.  */
 
-   FOR_RETURN is nonzero if the caller is promoting the return value
-   of FNDECL, else it is for promoting args.  */
-
-machine_mode
-promote_function_mode (cumulative_args_t args_so_far,
-		       const function_arg_info &arg, const_tree funtype,
-		       int *punsignedp, int for_return)
+static machine_mode
+promote_function_mode_1 (cumulative_args_t args_so_far,
+			 const function_arg_info &arg, const_tree funtype,
+			 int *punsignedp, int for_return)
 {
   const_tree type = arg.type;
   machine_mode mode = arg.mode;
@@ -892,16 +890,32 @@ promote_function_mode (cumulative_args_t args_so_far,
     }
 }
 
-/* As above, for a value of TYPE and MODE, where there are no cumulative
-   args.  */
+/* Return the mode to use to pass argument ARG of a call to a function of
+   type FUNTYPE.  ARGS_SO_FAR describes the arguments laid out before ARG;
+   it is null only for an incoming argument that is known to be passed in
+   a register.  PUNSIGNEDP is as for promote_function_mode_1.  */
+
+machine_mode
+promote_function_mode (cumulative_args_t args_so_far,
+		       const function_arg_info &arg, const_tree funtype,
+		       int *punsignedp)
+{
+  return promote_function_mode_1 (args_so_far, arg, funtype, punsignedp, 0);
+}
+
+/* Return the mode to use for a scalar of TYPE and MODE that is not an
+   argument: a return value if FOR_RETURN is 1, or the mode in which an
+   incoming parameter or outgoing result is held if FOR_RETURN is 2.
+   PUNSIGNEDP is as for promote_function_mode_1.  */
 
 machine_mode
 promote_function_mode (const_tree type, machine_mode mode, int *punsignedp,
 		       const_tree funtype, int for_return)
 {
+  gcc_checking_assert (for_return != 0);
   function_arg_info arg (const_cast<tree> (type), mode, /*named=*/true);
-  return promote_function_mode (pack_cumulative_args (NULL), arg, funtype,
-				punsignedp, for_return);
+  return promote_function_mode_1 (pack_cumulative_args (NULL), arg, funtype,
+				  punsignedp, for_return);
 }
 
 /* Return the mode to use to store a scalar of TYPE and MODE.

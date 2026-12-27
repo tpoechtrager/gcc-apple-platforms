@@ -53,16 +53,15 @@ extern rtx force_highpart_subreg (machine_mode, rtx, machine_mode);
 /* Return given rtx, copied into a new temp reg if it was in memory.  */
 extern rtx force_not_mem (rtx);
 
-/* Return mode and signedness to use when an argument or result in the
-   given mode is promoted.  */
+/* Return mode and signedness to use when a result in the given mode is
+   promoted.  */
 extern machine_mode promote_function_mode (const_tree, machine_mode, int *,
 					        const_tree, int);
 
-/* As above, for argument ARG, with the cumulative args of the call
-   available to the target.  */
+/* Likewise for an argument, with the cumulative args of the call.  */
 extern machine_mode promote_function_mode (cumulative_args_t,
 					   const function_arg_info &,
-					   const_tree, int *, int = 0);
+					   const_tree, int *);
 
 /* Return mode and signedness to use when an object in the given mode
    is promoted.  */
