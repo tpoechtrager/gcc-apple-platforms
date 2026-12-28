@@ -42,7 +42,8 @@ dg-init
 
 # The tests that run a program need a board that can: they are named emu-*.c.
 set tests [lsort [glob -nocomplain $srcdir/$subdir/*.\[cCS\]]]
-if { ![string match "*emu*" [target_info name]] } {
+set runs_programs [regexp {emu|macho-run} [target_info name]]
+if { !$runs_programs } {
     set tests [lsearch -all -inline -not -glob $tests "*/emu-*"]
 } else {
     # These boards link static programs with their own libraries.
@@ -51,7 +52,7 @@ if { ![string match "*emu*" [target_info name]] } {
 
 # The tests of the shared runtime libraries for armv6 need the libraries of
 # that target.
-if { ![darwin_istarget armv6*] || [string match "*emu*" [target_info name]] } {
+if { ![darwin_istarget armv6*] || $runs_programs } {
     set tests [lsearch -all -inline -not -glob $tests "*/armv6-shared-*"]
 }
 
