@@ -122,7 +122,7 @@ The place after ✅ says where it was tested:
 
 This is not the iOS Simulator that comes with Xcode. The simulator does not emulate a CPU, it runs arm64 or x86_64 programs directly on the Mac. Even Apple silicon cannot run 32-bit ARM code.
 
-So I had Claude and Codex write a [small emulator](macho-emu/README.md) for Linux and macOS. It uses the CPU emulation of [Unicorn](https://www.unicorn-engine.org/), which is based on QEMU. Around it, there is a loader for Mach-O programs, a minimal C library, and just enough system calls to get the tests running. It runs all the architectures above, also from universal binaries, and it is connected to DejaGnu, so GCC's own test suite runs in it as well.
+So I had Claude and Codex write an emulator, [macho-run](https://github.com/tpoechtrager/osxcross-tools/tree/master/macho-run). It began in this repository and is now part of osxcross-tools. It uses the CPU emulation of [Unicorn](https://www.unicorn-engine.org/), which is based on QEMU. Around it, there is a loader for Mach-O programs, a minimal C library, and just enough system calls to get the tests running. It runs all the architectures above, also from universal binaries, and it is connected to DejaGnu, so GCC's own test suite runs in it as well.
 
 On Linux, the same loader can also run a program directly on the CPU (`--native`), without Unicorn, when the CPU can execute the code: arm64, arm64_32 and the 32-bit ARM architectures on an RK3399 board, x86_64 on a PC. A seccomp filter hands every system call of the program to the loader. Unicorn checks alignment only for a few 32-bit ARM instructions, and only with `--check-align`, and it knows newer instructions than the RK3399 (ARMv8.0). So a few tests pass in Unicorn and fail on the board, for example `pr122000.c` on arm64_32, which uses an ARMv8.1 atomic instruction that the Apple S4 and later have.
 
@@ -308,7 +308,7 @@ The tables of the other platforms are shortened. What is not listed was not test
 - **Test hardware and software.**
   - Devices: iPhone 4S (armv7, iOS 9.3.5) and iPod touch 2G (armv6, iOS 4.2.1), both jailbroken.
   - The simulators of Xcode: arm64 for iOS, tvOS, watchOS and visionOS, and Mac Catalyst on arm64, on GitHub's Apple silicon runners; the x86_64 iOS Simulator on an Intel Mac with macOS 26 and on GitHub's Intel runners.
-  - An [emulator](macho-emu/README.md) that runs the Mach-O programs on Linux:
+  - An emulator, [macho-run](https://github.com/tpoechtrager/osxcross-tools/tree/master/macho-run), that runs the Mach-O programs on Linux:
     - Unicorn, which emulates the CPU: arm64, arm64_32, armv6, armv7, armv7s, armv7k and x86_64.
     - Native, directly on the CPU of the Linux host: x86_64 on a Ryzen 9000 PC; arm64, arm64_32, armv6, armv7, armv7s and armv7k on an RK3399 board (ARMv8.0 with 32-bit support).
 - **Clang is the reference.** Calls, structure layouts and exceptions follow Clang:
