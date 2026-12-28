@@ -72,8 +72,9 @@ The code of the port was written by an LLM. GCC does not accept such code.
 | `gcc/testsuite/gcc.target/aarch64/darwin` | Tests for arm64 and arm64_32, in C |
 | `gcc/testsuite/g++.target/aarch64/darwin` | Tests for arm64 and arm64_32, in C++ |
 
-The emulator that runs the test programs on Linux, `macho-run`, is not part of
-this repository.
+The emulator that runs the test programs on Linux is
+[macho-run](https://github.com/tpoechtrager/osxcross-tools/tree/master/macho-run).
+It is not part of this repository.
 
 ## 32-bit ARM
 
@@ -171,10 +172,11 @@ this repository.
   of shared Darwin code one with `aarch64-apple-darwin`.
 - Compile tests need only the cross compiler, link tests also ld64 and an SDK,
   run tests a board that can run the program: `macho-run`, a device or a
-  simulator. The documentation of `macho-run` describes its board.
+  simulator. [Testing GCC](https://github.com/tpoechtrager/osxcross-tools/blob/master/macho-run/docs/development/gcc-tests.md)
+  describes how to run the tests with `macho-run`.
 - In the 32-bit ARM directories, `emu-*` tests run a program and need a board
-  whose name contains `emu`. `link-*` tests need an SDK and are skipped on such
-  a board.
+  whose name contains `emu` or `macho-run`. `link-*` tests need an SDK and are
+  skipped on such a board.
 - The emulator covers the generated code, not the dynamic linker and the system
   libraries. Write "in the emulator", not "on iOS".
 

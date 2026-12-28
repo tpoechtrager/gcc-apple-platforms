@@ -63,7 +63,7 @@ The general GCC README is in [README](README), iains' notes on his GCC 16 branch
 **Cross compilers built on Linux**
 
 - **Built, with runtime libraries**: arm64 and x86_64 for macOS, i386, arm64_32 and armv7k for watchOS, armv6 and armv7 for iOS.
-- **GCC's test suites** (gcc, g++, objc, obj-c++, libstdc++) for all of these targets, for i386 only parts of them, run with macho-run, an emulator for Linux that is not part of this repository. Programs run either on the CPU emulation of [Unicorn](https://www.unicorn-engine.org/) or directly on an ARMv8 or x86_64 Linux host.  
+- **GCC's test suites** (gcc, g++, objc, obj-c++, libstdc++) for all of these targets, for i386 only parts of them, run with [macho-run](https://github.com/tpoechtrager/osxcross-tools/tree/master/macho-run), an emulator for Linux. Programs run either on the CPU emulation of [Unicorn](https://www.unicorn-engine.org/) or directly on an ARMv8 or x86_64 Linux host.  
   The failures were compared with GCC 16 and, for arm64 and x86_64, with iains' branch: none of them comes from this port.
 - **Clang 23** is the reference: layouts, calls and thread-local variables were compared, and mixed programs of GCC and Clang objects were run in the emulator.
 
