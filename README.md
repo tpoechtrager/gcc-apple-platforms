@@ -658,7 +658,7 @@ mkdir ios && cd ios
 make all-gcc && make install-gcc
 ```
 
-Then configure each further platform with its SDK. `$H` is the build tree of the compiler, as an absolute path. Give the same `--with-as`, `--with-ld` and `--with-dsymutil` paths as for the compiler, which has them built in. `--with-targetos` (not in upstream GCC) sets the platform and minimum version of the libraries, in the form of `-mtargetos=`:
+Then configure each further platform with its SDK. `$H` is the build tree of the compiler, as an absolute path. Give the same `--with-as`, `--with-ld` and `--with-dsymutil` paths as for the compiler, which has them built in. `--with-targetos` (not in upstream GCC) sets the platform and minimum version of the libraries, in the form of `-mtargetos=`. The libraries get the default of `-fclang-abi-compat` of the compiler, and a `--with-clang-abi-compat` (not in upstream GCC) with another value stops the build:
 
 ```sh
 H=$PWD/ios
