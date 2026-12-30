@@ -26249,8 +26249,9 @@ expressions are mangled as in Clang 4.  On x86_64, a union of more than 16
 bytes is passed in a vector register only if each of its members is as large as
 the union, and a base class does not have to fill that register.
 
-Some differences between Clang 4 and current Clang are not followed, among
-them that @code{alignof} returns the preferred alignment.
+@code{alignof} and @code{_Alignof} of a type give its preferred alignment, as
+with Clang 7 and older, while @code{alignas (@var{type})} is not affected.
+Some other differences between Clang 4 and current Clang are not followed.
 
 @opindex femulated-tls
 @opindex fno-emulated-tls

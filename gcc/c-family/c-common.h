@@ -907,7 +907,8 @@ extern void c_apply_type_quals_to_decl (cv_qualifier, tree);
 inline void
 c_apply_type_quals_to_decl (qualifier_set qs, tree decl)
 { c_apply_type_quals_to_decl (qs.cv_quals (), decl); }
-extern tree c_sizeof_or_alignof_type (location_t, tree, bool, bool, int);
+extern tree c_sizeof_or_alignof_type (location_t, tree, bool, bool, int,
+				      bool = false);
 extern tree c_alignof_expr (location_t, tree);
 extern tree c_countof_type (location_t, tree);
 extern tree c_maxof_type (location_t, tree);

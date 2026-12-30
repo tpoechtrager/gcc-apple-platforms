@@ -2229,11 +2229,11 @@ compparms (const_tree parms1, const_tree parms2)
 /* Process a sizeof or alignof expression where the operand is a type.
    STD_ALIGNOF indicates whether an alignof has C++11 (minimum alignment)
    or GNU (preferred alignment) semantics; it is ignored if OP is
-   SIZEOF_EXPR.  */
+   SIZEOF_EXPR.  ALIGNAS_P is true for alignas (type-id).  */
 
 tree
 cxx_sizeof_or_alignof_type (location_t loc, tree type, enum tree_code op,
-			    bool std_alignof, bool complain)
+			    bool std_alignof, bool complain, bool alignas_p)
 {
   gcc_assert (op == SIZEOF_EXPR || op == ALIGNOF_EXPR);
   if (type == error_mark_node)
@@ -2285,13 +2285,16 @@ cxx_sizeof_or_alignof_type (location_t loc, tree type, enum tree_code op,
       TREE_READONLY (value) = 1;
       if (op == ALIGNOF_EXPR && std_alignof)
 	ALIGNOF_EXPR_STD_P (value) = true;
+      if (alignas_p)
+	ALIGNOF_EXPR_ALIGNAS_P (value) = true;
       SET_EXPR_LOCATION (value, loc);
       return value;
     }
 
   return c_sizeof_or_alignof_type (loc, complete_type (type),
 				   op == SIZEOF_EXPR, std_alignof,
-				   complain & (tf_warning_or_error));
+				   complain & (tf_warning_or_error),
+				   alignas_p);
 }
 
 /* Return the size of the type, without producing any warnings for
@@ -2498,7 +2501,8 @@ cxx_alignas_expr (tree e)
     return cxx_sizeof_or_alignof_type (input_location,
 				       e, ALIGNOF_EXPR,
 				       /*std_alignof=*/true,
-				       /*complain=*/true);
+				       /*complain=*/true,
+				       /*alignas_p=*/true);
 
   /* If we reach this point, it means the alignas expression if of
      the form "alignas(assignment-expression)", so we should follow

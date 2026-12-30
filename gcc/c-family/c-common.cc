@@ -4001,12 +4001,13 @@ c_common_get_alias_set (tree t)
    ill-formed constructs or not.  LOC is the location of the SIZEOF or
    TYPEOF operator.  If MIN_ALIGNOF, the least alignment required for
    a type in any context should be returned, rather than the normal
-   alignment for that type.  */
+   alignment for that type.  ALIGNAS_P says that the alignment is wanted
+   for alignas (type-id).  */
 
 tree
 c_sizeof_or_alignof_type (location_t loc,
 			  tree type, bool is_sizeof, bool min_alignof,
-			  int complain)
+			  int complain, bool alignas_p)
 {
   const char *op_name;
   tree value = NULL;
@@ -4081,7 +4082,13 @@ c_sizeof_or_alignof_type (location_t loc,
 	value = size_binop_loc (loc, CEIL_DIV_EXPR, TYPE_SIZE_UNIT (type),
 				size_int (TYPE_PRECISION (char_type_node)
 					  / BITS_PER_UNIT));
-      else if (min_alignof)
+      else if (min_alignof
+	       /* With -fclang-abi-compat=7 or lower, Clang gives alignof and
+		  _Alignof the preferred alignment, but still not
+		  alignas (type).  */
+	       && (alignas_p
+		   || targetm.cxx.clang_abi_compat () == 0
+		   || targetm.cxx.clang_abi_compat () > 7))
 	value = size_int (min_align_of_type (type));
       else
 	{

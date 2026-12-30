@@ -6263,8 +6263,10 @@ eval_data_member_spec (location_t loc, const constexpr_ctx *ctx,
       if (tree_int_cst_sgn (args[m_alignment]) < 0)
 	return throw_exception (loc, ctx, "alignment is negative",
 				fun, non_constant_p, jump_target);
+      /* The alignment of a member specification is like that of
+	 alignas.  */
       tree al = cxx_sizeof_or_alignof_type (loc, type, ALIGNOF_EXPR, true,
-					    tf_none);
+					    tf_none, /*alignas_p=*/true);
       if (TREE_CODE (al) == INTEGER_CST
 	  && wi::to_widest (al) > wi::to_widest (args[m_alignment]))
 	return throw_exception (loc, ctx,

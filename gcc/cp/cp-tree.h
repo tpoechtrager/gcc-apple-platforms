@@ -449,6 +449,7 @@ extern GTY(()) tree cp_global_trees[CPTI_MAX];
       SWITCH_STMT_ALL_CASES_P (in SWITCH_STMT)
       REINTERPRET_CAST_P (in NOP_EXPR)
       ALIGNOF_EXPR_STD_P (in ALIGNOF_EXPR)
+      ALIGNOF_EXPR_ALIGNAS_P (in ALIGNOF_EXPR)
       OVL_DEDUP_P (in OVERLOAD)
       INIT_EXPR_NRV_P (in INIT_EXPR)
       ATOMIC_CONSTR_MAP_INSTANTIATED_P (in ATOMIC_CONSTR)
@@ -6119,6 +6120,10 @@ target_expr_needs_replace (tree t)
 #define ALIGNOF_EXPR_STD_P(NODE) \
   TREE_LANG_FLAG_0 (ALIGNOF_EXPR_CHECK (NODE))
 
+/* True if the ALIGNOF_EXPR stands for alignas (type-id).  */
+#define ALIGNOF_EXPR_ALIGNAS_P(NODE) \
+  TREE_LANG_FLAG_1 (ALIGNOF_EXPR_CHECK (NODE))
+
 /* OMP_DEPOBJ accessors. These give access to the depobj expression of the
    #pragma omp depobj directive and the clauses, respectively.  If
    OMP_DEPOBJ_CLAUSES is INTEGER_CST, it is instead the update clause kind
@@ -9038,7 +9043,8 @@ extern int comp_cv_qual_signature		(tree, tree);
 extern tree cxx_sizeof_or_alignof_expr		(location_t, tree,
 						 enum tree_code, bool, bool);
 extern tree cxx_sizeof_or_alignof_type		(location_t, tree,
-						 enum tree_code, bool, bool);
+						 enum tree_code, bool, bool,
+						 bool = false);
 extern tree cxx_alignas_expr                    (tree);
 extern tree cxx_sizeof_nowarn                   (tree);
 extern tree is_bitfield_expr_with_lowered_type  (const_tree);
