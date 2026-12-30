@@ -1,0 +1,256 @@
+#! /bin/sh
+# Prepare gcc/ of a build with --with-prebuilt-gcc-build=DIR: check that the
+# compiler of DIR is the one that this tree would build, then take its
+# programs and generated headers.  DIR is only read.  Run by gcc/Makefile in
+# the gcc/ directory of the new build.
+
+# This file is part of GCC.
+
+# GCC is free software; you can redistribute it and/or modify it under
+# the terms of the GNU General Public License as published by the Free
+# Software Foundation; either version 3, or (at your option) any later
+# version.
+
+# GCC is distributed in the hope that it will be useful, but WITHOUT ANY
+# WARRANTY; without even the implied warranty of MERCHANTABILITY or
+# FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+# for more details.
+
+# You should have received a copy of the GNU General Public License
+# along with GCC; see the file COPYING3.  If not see
+# <http://www.gnu.org/licenses/>.
+
+# Usage: prebuilt-gcc.sh DIR FLAGS SRCDIR BUILD_OBJDIR HEADERS PROGRAMS
+
+set -e
+set -f
+unset CDPATH
+
+dir=$1
+flags=" $2 "
+srcdir=$3
+build_objdir=$4
+headers=$5
+programs=$6
+
+tmp=prebuilt-gcc.tmp
+rm -rf $tmp
+mkdir $tmp
+trap 'rm -rf $tmp' 0
+trap 'exit 1' 1 2 15
+
+fail ()
+{
+  echo "error: --with-prebuilt-gcc-build=$dir: $*" >&2
+  exit 1
+}
+
+# The value of the variable $2 in the Makefile of the directory $1.
+var ()
+{
+  sed -n "s/^$2 *= *//p" "$1/Makefile" | sed 1q
+}
+
+for f in Makefile auto-host.h configargs.h specs xgcc cc1; do
+  test -f "$dir/gcc/$f" || fail "no gcc/$f; run 'make all-gcc' there"
+done
+
+# The sources of the compiler must be those that DIR was built from.
+their_srcdir=`var "$dir/gcc" srcdir`
+own_srcdir=`var . srcdir`
+their_top=`cd "$dir/gcc" && cd "$their_srcdir/.." && pwd -P` \
+  || fail "its source directory $their_srcdir does not exist any more"
+top=`cd "$srcdir/.." && pwd -P`
+
+# Print the source files of the compiler below the current directory.
+sources ()
+{
+  find gcc include libcpp libcody libiberty libdecnumber libbacktrace \
+    \( -name testsuite -o -name po -o -name doc -o -name 'ChangeLog*' \
+       -o -name '.?*' -o -name '*~' -o -name '*.orig' -o -name '*.rej' \
+       -o -name __pycache__ -o -name '*.pyc' -o -name cstamp-h.in \) -prune \
+    -o -type f "$@" -print
+}
+
+if test "$top" = "$their_top"; then
+  # The newest program, because a change of the driver alone does not
+  # relink cc1.
+  newest=`cd "$dir/gcc" && ls -t xgcc cc1 cc1plus cc1obj cc1objplus f951 lto1 \
+	    collect2 2>/dev/null | sed 1q`
+  changed=`cd "$top" && sources -newer "$dir/gcc/$newest" | sed 1q`
+  # make relinks nothing after a change of a file that no program of DIR
+  # depends on, such as a header of another target.
+  test -z "$changed" \
+    || fail "$top/$changed is newer than its compiler; run 'make all-gcc' in" \
+	    "$dir, and if that builds nothing, 'touch $dir/gcc/xgcc'"
+else
+  (cd "$their_top" && sources | xargs cksum) | LC_ALL=C sort -k 3 > $tmp/their
+  (cd "$top" && sources | xargs cksum) | LC_ALL=C sort -k 3 > $tmp/own
+  changed=`diff $tmp/their $tmp/own | sed -n 's/^[<>] [0-9]* [0-9]* //p' | sed 1q`
+  test -z "$changed" \
+    || fail "$changed differs between its source $their_top and $top"
+fi
+
+# The languages of this build are a part of those of DIR.
+their_languages=" `var "$dir/gcc" CONFIG_LANGUAGES` "
+for l in `var . CONFIG_LANGUAGES`; do
+  case $their_languages in
+    *" $l "*) ;;
+    *) fail "it was not configured for the language $l" ;;
+  esac
+done
+
+# The configuration of the compiler.  Triples are not compared, only what
+# configure made of them.
+for v in host tm_file_list tm_include_list tm_p_include_list xm_file_list \
+	 xm_include_list xm_defines tmake_file md_file out_file \
+	 extra_modes_file extra_opt_files; do
+  a=`var "$dir/gcc" $v | sed "s|$their_srcdir/|S/|g"`
+  b=`var . $v | sed "s|$own_srcdir/|S/|g"`
+  test "$a" = "$b" || fail "$v of gcc/Makefile differs: '$a' there, '$b' here"
+done
+
+thread_model ()
+{
+  sed -n 's/.*thread_model\[\] = "\(.*\)";.*/\1/p' "$1"
+}
+a=`thread_model "$dir/gcc/configargs.h"`
+b=`thread_model configargs.h`
+test "$a" = "$b" || fail "the thread model is $a there, $b here"
+
+# Macros that depend on the SDK or the name of the target only.
+auto_host ()
+{
+  sed -e '/HAVE_SYS_SDT_H/d' -e '/HAVE_AS_DWARF2_DEBUG_LINE/d' \
+      -e '/PLUGIN_LD_SUFFIX/d' "$1"
+}
+auto_host "$dir/gcc/auto-host.h" > $tmp/their
+auto_host auto-host.h > $tmp/own
+cmp -s $tmp/their $tmp/own \
+  || fail "auto-host.h differs:" \
+	  "`diff $tmp/their $tmp/own | sed -n 's/^[<>] //p' | sed 4q`"
+
+# tm_defines and configure_default_options may differ where an option of
+# --with-prebuilt-gcc-flags does the same.
+need=
+their_defines=
+their_versions=
+for w in `var "$dir/gcc" tm_defines`; do
+  case $w in
+    DEF_MIN_OSX_VERSION=* | DARWIN_DEFAULT_PLATFORM_*)
+      their_versions="$their_versions $w" ;;
+    DEF_LD64=*) ;;
+    *) their_defines="$their_defines $w" ;;
+  esac
+done
+own_defines=
+own_versions=
+for w in `var . tm_defines`; do
+  case $w in
+    DEF_MIN_OSX_VERSION=* | DARWIN_DEFAULT_PLATFORM_*)
+      own_versions="$own_versions $w" ;;
+    DEF_LD64=*) ;;
+    *) own_defines="$own_defines $w" ;;
+  esac
+done
+test "$their_defines" = "$own_defines" \
+  || fail "tm_defines differs: '$their_defines' there, '$own_defines' here"
+# DEF_LD64 counts only if configure did not find the version of ld.
+grep '#define LD64_VERSION' auto-host.h > /dev/null \
+  || test "`var "$dir/gcc" tm_defines`" = "`var . tm_defines`" \
+  || fail "tm_defines differs and the version of ld is unknown"
+if test "$their_versions" != "$own_versions"; then
+  case $flags in
+    *-version-min=* | *" -mtargetos="*) ;;
+    *) need=" -m<os>-version-min=<version>" ;;
+  esac
+fi
+
+# Lines of the form name=value.
+default_options ()
+{
+  sed -n '/configure_default_options\[\]/p' "$1" | tr '{' '\n' \
+    | sed -n 's/^ *"\([^"]*\)", "\([^"]*\)".*/\1=\2/p'
+}
+their_options=" `default_options "$dir/gcc/configargs.h" | tr '\n' ' '` "
+own_options=" `default_options configargs.h | tr '\n' ' '` "
+for o in $own_options; do
+  case $their_options in *" $o "*) continue ;; esac
+  name=${o%%=*}
+  value=${o#*=}
+  case $name in
+    mode) want=-m$value ;;
+    float) want=-mfloat-abi=$value ;;
+    cpu)
+      # Not used when there is a default architecture.
+      case $own_options in *" arch="*) continue ;; esac
+      want=-mcpu=$value ;;
+    arch | tune | fpu | abi) want=-m$name=$value ;;
+    *) fail "the default --with-$name differs" ;;
+  esac
+  case $flags in
+    *" $want "*) ;;
+    *) need="$need $want" ;;
+  esac
+done
+for o in $their_options; do
+  name=${o%%=*}
+  case $own_options in *" $name="*) continue ;; esac
+  # -mcpu replaces the default architecture and tuning.
+  case $name,$own_options in
+    arch,*" cpu="* | tune,*" cpu="*) continue ;;
+  esac
+  fail "its compiler has a default --with-$name that options cannot undo"
+done
+a=`var "$dir/gcc" target_cpu_default`
+b=`var . target_cpu_default`
+if test "$a" != "$b"; then
+  case $own_options in
+    *" cpu="*) ;;
+    *) fail "target_cpu_default differs: '$a' there, '$b' here" ;;
+  esac
+fi
+test -z "$need" \
+  || fail "its compiler has other defaults; pass" \
+	  "--with-prebuilt-gcc-flags with:$need"
+
+# Copy $1 to $2 if it is not the same, keeping the time stamp.
+update ()
+{
+  if cmp -s "$1" "$2"; then :; else
+    rm -f "$2"
+    cp -p "$1" "$2"
+    chmod u+w "$2"
+  fi
+}
+
+# The programs are scripts that run those of DIR.  Unlike a symbolic link,
+# nothing that writes to such a file can reach DIR.
+for p in $programs; do
+  test -f "$dir/gcc/$p" || continue
+  printf '#! /bin/sh\nexec "%s" "$@"\n' "$dir/gcc/$p" > $tmp/program
+  chmod +x $tmp/program
+  if cmp -s $tmp/program $p; then :; else
+    rm -f $p
+    mv $tmp/program $p
+  fi
+done
+update "$dir/gcc/specs" specs
+for h in $headers; do
+  test -f "$dir/gcc/$h" || fail "no gcc/$h; run 'make all-gcc' there"
+  update "$dir/gcc/$h" $h
+done
+
+# fixinc.sh runs in its directory, so it needs a copy.
+fixincludes=$dir/`var "$dir/gcc" build_subdir`/fixincludes
+if test -f "$fixincludes/fixinc.sh"; then
+  if cmp -s "$fixincludes/fixinc.sh" "$build_objdir/fixincludes/fixinc.sh" \
+     && cmp -s "$fixincludes/fixincl" "$build_objdir/fixincludes/fixincl"; then
+    :
+  else
+    rm -rf "$build_objdir/fixincludes"
+    test -d "$build_objdir" || mkdir "$build_objdir"
+    cp -Rp "$fixincludes" "$build_objdir/fixincludes"
+    chmod -R u+w "$build_objdir/fixincludes"
+  fi
+fi

@@ -2516,6 +2516,22 @@ ALL=all.internal				AC_SUBST(ALL)
 SYSTEM_HEADER_DIR='$(NATIVE_SYSTEM_HEADER_DIR)'	AC_SUBST(SYSTEM_HEADER_DIR)
 BUILD_SYSTEM_HEADER_DIR=$SYSTEM_HEADER_DIR	AC_SUBST(BUILD_SYSTEM_HEADER_DIR)
 
+# With --with-prebuilt-gcc-build, "make all" does not build a compiler.
+AC_ARG_WITH(prebuilt-gcc-build,
+[AS_HELP_STRING([--with-prebuilt-gcc-build=DIR],
+		[use the compiler of the build tree DIR])])
+AC_ARG_WITH(prebuilt-gcc-flags,
+[AS_HELP_STRING([--with-prebuilt-gcc-flags=FLAGS],
+		[compiler options for the target libraries with --with-prebuilt-gcc-build])])
+prebuilt_gcc_build=
+prebuilt_gcc_flags=
+if test "x$with_prebuilt_gcc_build" != x && test "x$with_prebuilt_gcc_build" != xno; then
+  prebuilt_gcc_build=$with_prebuilt_gcc_build
+  prebuilt_gcc_flags=$with_prebuilt_gcc_flags
+fi
+AC_SUBST(prebuilt_gcc_build)
+AC_SUBST(prebuilt_gcc_flags)
+
 if test x$host != x$target || test "x$TARGET_SYSTEM_ROOT" != x ||
    test x$build != x$host || test "x$with_build_sysroot" != x; then
   if test "x$with_build_sysroot" != x; then
@@ -2544,6 +2560,10 @@ if test x$host != x$target || test "x$TARGET_SYSTEM_ROOT" != x ||
   fi
 else
   target_header_dir=${native_system_header_dir}
+fi
+
+if test "x$prebuilt_gcc_build" != x; then
+  ALL=prepare-prebuilt-gcc
 fi
 
 # If this is a cross-compiler that does not

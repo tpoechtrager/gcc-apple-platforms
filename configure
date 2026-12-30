@@ -872,6 +872,8 @@ with_target_bdw_gc_include
 with_target_bdw_gc_lib
 with_gcc_major_version_only
 with_build_sysroot
+with_prebuilt_gcc_build
+with_prebuilt_gcc_flags
 with_debug_prefix_map
 with_build_config
 enable_vtable_verify
@@ -1679,6 +1681,12 @@ Optional Packages:
                           use only GCC major number in filesystem paths
   --with-build-sysroot=SYSROOT
                           use sysroot as the system root during the build
+  --with-prebuilt-gcc-build=DIR
+                          build only the target libraries, with the compiler
+                          of the build tree DIR
+  --with-prebuilt-gcc-flags=FLAGS
+                          compiler options for the target libraries with
+                          --with-prebuilt-gcc-build
   --with-debug-prefix-map='A=B C=D ...'
                           map A to B, C to D ... in debug information
   --with-build-config='NAME NAME2...'
@@ -10933,6 +10941,59 @@ else
 fi
 
 
+
+# Build only the target libraries, with the compiler of another build tree.
+# gcc/ is still configured, gcc/prebuilt-gcc.sh checks and links it.
+
+# Check whether --with-prebuilt-gcc-build was given.
+if test "${with_prebuilt_gcc_build+set}" = set; then :
+  withval=$with_prebuilt_gcc_build;
+fi
+
+
+# Check whether --with-prebuilt-gcc-flags was given.
+if test "${with_prebuilt_gcc_flags+set}" = set; then :
+  withval=$with_prebuilt_gcc_flags;
+fi
+
+case $with_prebuilt_gcc_build in
+  "" | no)
+    if test x"$with_prebuilt_gcc_flags" != x; then
+      as_fn_error $? "--with-prebuilt-gcc-flags needs --with-prebuilt-gcc-build" "$LINENO" 5
+    fi
+    ;;
+  *)
+    case $with_prebuilt_gcc_build in
+      *[\ \'\"\$\`\\]*)
+	as_fn_error $? "--with-prebuilt-gcc-build: the directory must not contain spaces or quotes" "$LINENO" 5 ;;
+      /*) ;;
+      *) as_fn_error $? "--with-prebuilt-gcc-build needs an absolute directory" "$LINENO" 5 ;;
+    esac
+    if test ! -f "$with_prebuilt_gcc_build/gcc/xgcc$build_exeext"; then
+      as_fn_error $? "--with-prebuilt-gcc-build: no gcc/xgcc in $with_prebuilt_gcc_build; run 'make all-gcc' there" "$LINENO" 5
+    fi
+    if test x"$build" != x"$host" || test x"$host" = x"$target"; then
+      as_fn_error $? "--with-prebuilt-gcc-build is only for cross compilers that run on the build machine" "$LINENO" 5
+    fi
+    if test x"$enable_bootstrap" = xyes; then
+      as_fn_error $? "--with-prebuilt-gcc-build cannot be used with --enable-bootstrap" "$LINENO" 5
+    fi
+    case $with_sysroot in
+      /*) ;;
+      *) as_fn_error $? "--with-prebuilt-gcc-build needs --with-sysroot=DIR" "$LINENO" 5 ;;
+    esac
+    # The compiler has the sysroot of its own build as the default.
+    if test x"$SYSROOT_CFLAGS_FOR_TARGET" = x; then
+      SYSROOT_CFLAGS_FOR_TARGET="--sysroot=$with_sysroot"
+    fi
+    if test x"$with_prebuilt_gcc_flags" != x; then
+      SYSROOT_CFLAGS_FOR_TARGET="$SYSROOT_CFLAGS_FOR_TARGET $with_prebuilt_gcc_flags"
+    fi
+    # The other host modules are parts of the compiler or need it built here.
+    configdirs=gcc
+    build_configdirs=
+    ;;
+esac
 
 
 # Check whether --with-debug-prefix-map was given.

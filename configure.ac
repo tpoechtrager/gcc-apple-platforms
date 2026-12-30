@@ -2997,6 +2997,53 @@ AC_ARG_WITH([build-sysroot],
   [SYSROOT_CFLAGS_FOR_TARGET=])
 AC_SUBST(SYSROOT_CFLAGS_FOR_TARGET)
 
+# Build only the target libraries, with the compiler of another build tree.
+# gcc/ is still configured, gcc/prebuilt-gcc.sh checks and links it.
+AC_ARG_WITH([prebuilt-gcc-build],
+  [AS_HELP_STRING([--with-prebuilt-gcc-build=DIR],
+		  [build only the target libraries, with the compiler of the build tree DIR])])
+AC_ARG_WITH([prebuilt-gcc-flags],
+  [AS_HELP_STRING([--with-prebuilt-gcc-flags=FLAGS],
+		  [compiler options for the target libraries with --with-prebuilt-gcc-build])])
+case $with_prebuilt_gcc_build in
+  "" | no)
+    if test x"$with_prebuilt_gcc_flags" != x; then
+      AC_MSG_ERROR([--with-prebuilt-gcc-flags needs --with-prebuilt-gcc-build])
+    fi
+    ;;
+  *)
+    case $with_prebuilt_gcc_build in
+      *[[\ \'\"\$\`\\]]*)
+	AC_MSG_ERROR([--with-prebuilt-gcc-build: the directory must not contain spaces or quotes]) ;;
+      /*) ;;
+      *) AC_MSG_ERROR([--with-prebuilt-gcc-build needs an absolute directory]) ;;
+    esac
+    if test ! -f "$with_prebuilt_gcc_build/gcc/xgcc$build_exeext"; then
+      AC_MSG_ERROR([--with-prebuilt-gcc-build: no gcc/xgcc in $with_prebuilt_gcc_build; run 'make all-gcc' there])
+    fi
+    if test x"$build" != x"$host" || test x"$host" = x"$target"; then
+      AC_MSG_ERROR([--with-prebuilt-gcc-build is only for cross compilers that run on the build machine])
+    fi
+    if test x"$enable_bootstrap" = xyes; then
+      AC_MSG_ERROR([--with-prebuilt-gcc-build cannot be used with --enable-bootstrap])
+    fi
+    case $with_sysroot in
+      /*) ;;
+      *) AC_MSG_ERROR([--with-prebuilt-gcc-build needs --with-sysroot=DIR]) ;;
+    esac
+    # The compiler has the sysroot of its own build as the default.
+    if test x"$SYSROOT_CFLAGS_FOR_TARGET" = x; then
+      SYSROOT_CFLAGS_FOR_TARGET="--sysroot=$with_sysroot"
+    fi
+    if test x"$with_prebuilt_gcc_flags" != x; then
+      SYSROOT_CFLAGS_FOR_TARGET="$SYSROOT_CFLAGS_FOR_TARGET $with_prebuilt_gcc_flags"
+    fi
+    # The other host modules are parts of the compiler or need it built here.
+    configdirs=gcc
+    build_configdirs=
+    ;;
+esac
+
 AC_ARG_WITH([debug-prefix-map],
   [AS_HELP_STRING([--with-debug-prefix-map='A=B C=D ...'],
 		  [map A to B, C to D ... in debug information])],

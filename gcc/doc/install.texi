@@ -2846,6 +2846,43 @@ If you specify the @option{--with-native-system-header-dir=@var{dirname}}
 option then the compiler will search that directory within @var{dirname} for
 native system headers rather than the default @file{/usr/include}.
 
+@item --with-prebuilt-gcc-build=@var{dir}
+Build only the target libraries, with the compiler of the GCC build tree
+@var{dir}, instead of building it again.  This is useful to build the
+libraries for several platforms that share one compiler, such as iOS, tvOS
+and their simulators.  @var{dir} is the top of a build tree in which at
+least @samp{make all-gcc} was run.  It is only read, and it has to stay
+where it is as long as the new build tree is used.  Configure the new build
+like a normal one, with the target and @option{--with-sysroot} of the
+libraries.  An assembler, linker or @command{dsymutil} that was given with
+@option{--with-as}, @option{--with-ld} or @option{--with-dsymutil} is built
+into the compiler, so give the same paths again.  Then run
+
+@smallexample
+make all-target
+make install-target install-gcc-headers
+@end smallexample
+
+@samp{install-gcc-headers} installs the headers of GCC, which depend on the
+system root.  No compiler is built or installed, so @samp{make install-gcc}
+and @samp{make install} install no compiler either.
+
+The option is only for cross compilers that run on the build machine.  The
+build stops if the compiler of @var{dir} differs from the one that the new
+build would build: in the sources of the compiler, the host, the back end,
+the languages, the thread model, the @option{--with-as}, @option{--with-ld}
+and @option{--with-dsymutil} programs, or other settings of configure.  The
+system root may differ.
+
+@item --with-prebuilt-gcc-flags=@var{flags}
+Compiler options that are added to every command that compiles or links
+target libraries with @option{--with-prebuilt-gcc-build}, such as
+@option{-mtvos-version-min=15.0}.  Where the compiler of @var{dir} has
+other defaults than the new target would have, such as for ARMv6 libraries
+with an ARMv7 compiler, the build stops and names the options that are
+needed.  @env{CFLAGS_FOR_TARGET} is not used by all link commands and
+configure checks of the libraries.
+
 @item --with-headers
 @itemx --with-headers=@var{dir}
 Deprecated in favor of @option{--with-sysroot}.

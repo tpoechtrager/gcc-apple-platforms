@@ -64829,6 +64829,15 @@ cross: all-build all-gas all-ld
 
 @if gcc
 
+# Install the headers of GCC without the compiler.
+.PHONY: install-gcc-headers
+install-gcc-headers: installdirs
+	@r=`${PWD_COMMAND}`; export r; \
+	s=`cd $(srcdir); ${PWD_COMMAND}`; export s; \
+	$(HOST_EXPORTS) \
+	(cd $(HOST_SUBDIR)/gcc && \
+	  $(MAKE) $(FLAGS_TO_PASS) $(EXTRA_GCC_FLAGS) install-gcc-headers)
+
 .PHONY: gcc-site.exp
 gcc-site.exp:
 	r=`${PWD_COMMAND}`; export r; \
