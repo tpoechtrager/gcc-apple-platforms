@@ -6,3 +6,5 @@
 #define _Alignof alignof
 
 #include "c11-align-6.c"
+
+/* { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } } */

@@ -897,6 +897,11 @@ ASM_OPTIONS ASM_MMACOSX_VERSION_MIN_SPEC
 #undef TARGET_CXX_CLANG_CLASS_LAYOUT
 #define TARGET_CXX_CLANG_CLASS_LAYOUT hook_bool_void_true
 
+/* The default of -fclang-abi-compat=, which --with-clang-abi-compat sets.  */
+#ifndef DARWIN_CLANG_ABI_COMPAT_DEFAULT
+#define DARWIN_CLANG_ABI_COMPAT_DEFAULT 0
+#endif
+
 /* -fclang-abi-compat selects the C++ ABI of an older Clang.  */
 #undef TARGET_CXX_CLANG_ABI_COMPAT
 #define TARGET_CXX_CLANG_ABI_COMPAT darwin_cxx_clang_abi_compat

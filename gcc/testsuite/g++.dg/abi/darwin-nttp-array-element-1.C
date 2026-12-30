@@ -25,3 +25,5 @@ void f2 (C<&grid[1][0]> *) { }
 
 // { dg-final { scan-assembler "__Z2f1P1TIXadsoiL_Z5arrayEEEE:" } }
 // { dg-final { scan-assembler "__Z2f2P1CIXadsoKiL_Z4gridE12EEE:" } }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

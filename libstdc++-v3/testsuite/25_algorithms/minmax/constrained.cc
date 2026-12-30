@@ -175,3 +175,5 @@ main()
   test05();
   test06();
 }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

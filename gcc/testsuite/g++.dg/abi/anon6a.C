@@ -18,3 +18,5 @@ void uses() {
 }
 
 // { dg-final { scan-assembler "_Z5dummyITnDaXtl8wrapper1IdEtlNS1_Ut_Edi9RightNametlNS2_Ut_Edi9RightNameLd405ec00000000000EEEEEEvv" } }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

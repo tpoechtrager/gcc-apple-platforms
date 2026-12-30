@@ -129,3 +129,5 @@ static_assert (sizeof (DSameTypeFirst) == 12, "SameTypeFirst");
 template <typename T> struct Template { Template () = default; T i; char c; };
 typedef Template<int> TemplateInt;
 CHECK (TemplateInt, CXX11);
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

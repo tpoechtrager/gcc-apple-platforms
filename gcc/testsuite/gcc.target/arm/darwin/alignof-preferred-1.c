@@ -36,3 +36,5 @@ CHECK (all, _Alignof (long long) == 4);
 CHECK (ad, _Alignof (double) == 4);
 CHECK (off, __builtin_offsetof (struct t, l) == 4);
 CHECK (sz, sizeof (struct t) == 12);
+
+/* { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } } */

@@ -2013,6 +2013,12 @@ runpath on Darwin / macOS systems. This allows for cases where the
 installed GCC library directories are then symlinked to a common
 directory outside of the GCC installation.
 
+@item --with-clang-abi-compat=@var{version}
+On Darwin targets, make @var{version} the default of
+@option{-fclang-abi-compat=} and therefore the ABI of the target libraries.
+The supported versions are @samp{4} (or @samp{4.0}) and @samp{latest} (or
+@samp{23} or @samp{23.0}), which is the default.
+
 @item @anchor{WithAixSoname}--with-aix-soname=@samp{aix}, @samp{svr4} or @samp{both}
 Traditional AIX shared library versioning (versioned @code{Shared Object}
 files as members of unversioned @code{Archive Library} files named

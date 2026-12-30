@@ -12,3 +12,5 @@ S foo(S s)			// { dg-warning "calling convention" }
 {
   return s;
 }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

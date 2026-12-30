@@ -46,7 +46,7 @@ Target Var(darwin_define_target_os_macros) Init(1)
 Predefine the TARGET_OS_* macros for the deployment target.
 
 fclang-abi-compat=
-Target RejectNegative Joined Enum(darwin_clang_abi) Var(darwin_clang_abi_compat) Init(0)
+Target RejectNegative Negative(fclang-abi-compat=) Joined Enum(darwin_clang_abi) Var(darwin_clang_abi_compat) Init(DARWIN_CLANG_ABI_COMPAT_DEFAULT)
 -fclang-abi-compat=<version>	Follow the C++ ABI of the given version of Clang.
 
 Enum

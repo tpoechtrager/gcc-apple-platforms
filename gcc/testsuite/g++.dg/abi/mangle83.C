@@ -27,3 +27,5 @@ enum : int { E };
 void foo(decltype(E), decltype(E)) {}
 // { dg-final { scan-assembler {_Z3fooUei1ES_:} { target c++20 } } }
 // { dg-final { scan-assembler {_Z3foo8._anon_3S_:} { target c++17_down } } }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

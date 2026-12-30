@@ -24,3 +24,5 @@ struct A2
 };
 
 A2<int,double> a2;
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

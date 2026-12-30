@@ -20,3 +20,5 @@ template void f4<int>(std::size_t);
 // { dg-final { scan-assembler "_Z2f2IiEvDTaztlT_EE" } }
 // { dg-final { scan-assembler "_Z2f3IiEvDTu11__alignof__T_EE" } }
 // { dg-final { scan-assembler "_Z2f4IiEvDTu11__alignof__XtlT_EEEE" } }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

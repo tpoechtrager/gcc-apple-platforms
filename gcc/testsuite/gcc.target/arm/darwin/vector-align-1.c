@@ -30,3 +30,5 @@ CHECK (s6, _Alignof (long long[4]) == 4 && _Alignof (struct { long long x; }) ==
 CHECK (s7, _Alignof (long double) == 4);
 CHECK (s8, _Alignof (struct { char c; double d[2]; }) == 4);
 CHECK (s9, __BIGGEST_ALIGNMENT__ == 4);
+
+/* { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } } */

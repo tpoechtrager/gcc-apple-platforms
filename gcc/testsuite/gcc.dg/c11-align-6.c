@@ -38,3 +38,5 @@ main (void)
   CHECK_ALIGN (_Complex long double);
   exit (0);
 }
+
+/* { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } } */
