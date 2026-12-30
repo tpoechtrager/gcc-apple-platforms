@@ -124,6 +124,7 @@ GCC and Clang handled these cases differently, so programs with objects of both 
 | Passing and returning small `_BitInt` | ✅ | | |
 | Passing structures with unnamed bit-fields, `_Atomic` members or a flexible array member | | ✅ | |
 | Passing and returning unions with `long double` | | ✅ | |
+| Passing and returning unions of a vector and a larger member such as an array, with AVX or AVX-512 | | ✅ | |
 | Returning some structures and unions, and vectors over 16 bytes | | | ✅ |
 | Converting `_Float16` to and from `float`, and from `double` | | ✅ | ✅ |
 
@@ -145,6 +146,8 @@ Compile all objects again that were built with an older GCC and share such types
 
 - `-fabi-version=20` or lower selects the class layout that GCC used for that version. It does not undo the other changes.
 - `-fclang-abi-compat=4` follows Clang 4, the C++ ABI that the Clang of Xcode uses. The default is the ABI of current Clang, and libstdc++ and libgcc are built with the default. All objects that exchange C++ classes or templates must use the same ABI.
+  - `alignof` and `_Alignof` then give the preferred alignment of a type, as in Clang 4: 8 instead of 4 for `double` on i386 and 32-bit ARM.
+  - `--with-clang-abi-compat=4` at configure makes this ABI the default of the compiler and builds libstdc++ and libgcc with it.
 
 #### `_Float16` on x86_64 (all Apple platforms)
 
