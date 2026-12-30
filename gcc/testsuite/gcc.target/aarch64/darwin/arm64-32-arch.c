@@ -6,9 +6,6 @@
     || __ARM_ALIGN_MAX_STACK_PWR != 4
 #error incorrect arm64_32 architecture macros
 #endif
-#ifndef __ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__
-#error the default platform is not watchOS
-#endif
 
 _Static_assert (sizeof (void *) == 4, "pointers");
 

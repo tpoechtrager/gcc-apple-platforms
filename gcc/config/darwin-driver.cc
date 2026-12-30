@@ -531,8 +531,8 @@ darwin_driver_init (unsigned int *decoded_options_count,
   bool seenArm64 = false;
 #if DARWIN_AARCH64
   bool seenArm64_32 = false;
-  /* The value of the last -mabi=.  */
-  int abi = AARCH64_ABI_DEFAULT;
+  /* The value of the last -mabi=, LP64 if there is none.  */
+  int abi = AARCH64_ABI_LP64;
   bool seenLP64 = false;
 #endif
 #if DARWIN_ARM
@@ -839,18 +839,18 @@ darwin_driver_init (unsigned int *decoded_options_count,
 #if DARWIN_AARCH64
   /* Decide about the ABI here: -mabi= has no Negative, so cc1 would use the
      last one while a spec matches any of them.  */
+  if (seenArm64_32 && seenArm64)
+    error ("%<-arch arm64%> conflicts with %<-arch arm64_32%>");
+  else if (seenArm64 && abi == AARCH64_ABI_ILP32)
+    error ("%<-arch arm64%> conflicts with %<-mabi=ilp32%>");
 #ifdef DARWIN_ARM64_32
   /* A spec rejects LP64.  An error here would come before the diagnostic
      options take effect.  */
   const bool ilp32 = true;
   abi = seenLP64 ? AARCH64_ABI_LP64 : AARCH64_ABI_ILP32;
 #else
-  if (seenArm64_32 && seenArm64)
-    error ("%<-arch arm64%> conflicts with %<-arch arm64_32%>");
-  else if (seenArm64_32 && seenLP64 && abi == AARCH64_ABI_LP64)
+  if (seenArm64_32 && !seenArm64 && seenLP64 && abi == AARCH64_ABI_LP64)
     error ("%<-arch arm64_32%> conflicts with %<-mabi=lp64%>");
-  else if (seenArm64 && abi == AARCH64_ABI_ILP32)
-    error ("%<-arch arm64%> conflicts with %<-mabi=ilp32%>");
   const bool ilp32 = seenArm64_32 || abi == AARCH64_ABI_ILP32;
   abi = ilp32 ? AARCH64_ABI_ILP32 : AARCH64_ABI_LP64;
 #endif
