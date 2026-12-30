@@ -2983,6 +2983,13 @@ classify_argument (machine_mode mode, const_tree type,
       classes[1] = X86_64_SSEUP_CLASS;
       return 2;
     case E_V1TImode:
+#if TARGET_MACHO
+      /* Like Clang, and as GCC 17 does for every target (PR128625), pass it
+	 in a whole SSE register.  */
+      classes[0] = X86_64_SSE_CLASS;
+      classes[1] = X86_64_SSEUP_CLASS;
+      return 2;
+#endif
     case E_V1DImode:
     case E_V2SFmode:
     case E_V2SImode:
