@@ -633,9 +633,10 @@ The compiler keeps the platform of the triple. It reads only the deployment targ
 
 ### arm64_32
 
-- Build it as a GCC of its own (`--target=arm64_32-apple-darwin<N>`) against the watchOS SDK, with `WATCHOS_DEPLOYMENT_TARGET` and the `EXTRA_TARGET_FLAGS` line as for arm64.
+- The arm64 compiler also compiles for arm64_32 with `-arch arm64_32` (or `-mabi=ilp32`), which every compile and link needs, as with Clang. The platform is then watchOS unless another is named.
+- Its runtime libraries come from a build with `--with-prebuilt-gcc-build`, see [Libraries for further platforms](#libraries-for-further-platforms). A GCC of its own (`--target=arm64_32-apple-darwin<N>`, with `WATCHOS_DEPLOYMENT_TARGET` and the `EXTRA_TARGET_FLAGS` line as for arm64) works too.
 - Use `--enable-shared` and set `AR_FOR_TARGET`, `RANLIB_FOR_TARGET`, `NM_FOR_TARGET`, `LIPO_FOR_TARGET` and `--with-dsymutil=` as for 32-bit ARM.
-- configure checks the CFI directives of the assembler with GNU `objdump`, which cannot read Mach-O objects. GCC then writes the unwind tables itself, and ld64 rejects their relocations in the shared libraries of arm64_32. Check that the assembler encodes a large CFI advance (`llvm-dwarfdump --eh-frame` on an object of the test in `gcc/configure.ac`) and pass `gcc_cv_as_cfi_advance_working=yes gcc_cv_objdump=llvm-objdump` in the environment of the build.
+- For ILP32 the driver adds `-fdwarf2-cfi-asm`, so the assembler writes the unwind tables. ld64 rejects the relocations of those that GCC writes itself in shared libraries of arm64_32.
 
 ### Libraries for further platforms
 
@@ -689,17 +690,18 @@ This also removes the headers for GCC plugins (`lib/gcc/$T/<version>/plugin`), w
 /opt/gcc-tvos/bin/$T-g++ -mtargetos=tvos15.0 --sysroot=/path/to/AppleTVOS.sdk hello.cc
 ```
 
-The 32-bit ARM libraries can all come from one armv7 compiler. Keep `--target` of the architecture of the libraries, because libgcc chooses its files by it, and give the options that make the compiler like the one of that target:
+The 32-bit ARM libraries can all come from one armv7 compiler, the arm64_32 libraries from the arm64 compiler. Keep `--target` of the architecture of the libraries, because libgcc chooses its files by it, and give the options that make the compiler like the one of that target:
 
 | `--target` | `--with-prebuilt-gcc-flags` | `--with-targetos` |
 |---|---|---|
 | `armv6-apple-darwin<N>` | `"-march=armv6k+fp -mtune=arm1176jzf-s -marm"` | `ios4.2` |
 | `armv7s-apple-darwin<N>` | `"-mcpu=swift"` | `ios6.0` |
 | `armv7k-apple-darwin<N>` | `"-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -mabi=aapcs16"` | `watchos2.0` |
+| `arm64_32-apple-darwin<N>` | `"-arch arm64_32"` | `watchos8.0` |
 
-The other settings of the section on [32-bit ARM](#32-bit-arm) apply as well. arm64_32 needs a compiler of its own.
+The other settings of the sections on [32-bit ARM](#32-bit-arm) and [arm64_32](#arm64_32) apply as well. With another `--target` than the compiler's, the tools of that target must be in `PATH`: without its `otool`, the check stops with "auto-host.h differs".
 
-The compiler looks for the libraries under its own target name. Where `--target` of the libraries differs from that of the compiler, as here, rename the directories after the installation (here for armv7k). Then pass the compiler the options of the table as well, the platform as `-mtargetos=`:
+The compiler looks for the libraries under its own target name. Where `--target` of the libraries differs from that of the compiler, as here, rename the directories after the installation (here for armv7k; for arm64_32, `B=aarch64-apple-darwin24 T=arm64_32-apple-darwin24`). Then pass the compiler the options of the table as well, the platform as `-mtargetos=`:
 
 ```sh
 B=armv7-apple-darwin24 T=armv7k-apple-darwin24 P=/opt/gcc-armv7k
@@ -796,7 +798,7 @@ Without a version option, environment variable or version in the target triple, 
 | iOS armv6 | iOS 4.2 |
 | tvOS | tvOS 9.0 |
 | watchOS | watchOS 2.0 |
-| watchOS arm64_32 | watchOS 2.0 |
+| watchOS arm64_32 | watchOS 5.0 |
 | visionOS | visionOS 1.0 |
 | Mac Catalyst | 13.1 |
 | iOS and tvOS Simulator arm64 | 14.0 |

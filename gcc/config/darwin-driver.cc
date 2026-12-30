@@ -526,8 +526,12 @@ darwin_driver_init (unsigned int *decoded_options_count,
   bool seenX86_64 = false;
   bool seenPPC = false;
   bool seenPPC64 = false;
-#if !DARWIN_ARM64
   bool seenArm64 = false;
+#if DARWIN_ARM64
+  bool seenArm64_32 = false;
+  /* The value of the last -mabi=.  */
+  int abi = AARCH64_ABI_DEFAULT;
+  bool seenLP64 = false;
 #endif
 #if DARWIN_ARM
   const char *arm_march = NULL;
@@ -575,10 +579,10 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  else if (!strcmp ((*decoded_options)[i].arg, "ppc64"))
 	    seenPPC64 = true;
 	  else if (!strcmp ((*decoded_options)[i].arg, "arm64"))
-#if !DARWIN_ARM64
 	    seenArm64 = true;
-#else
-	    ; /* We accept the option, but don't need to act on it.  */
+#if DARWIN_ARM64
+	  else if (!strcmp ((*decoded_options)[i].arg, "arm64_32"))
+	    seenArm64_32 = true;
 #endif
 #if DARWIN_ARM
 	  else if (!strcmp ((*decoded_options)[i].arg, "armv6"))
@@ -603,6 +607,24 @@ darwin_driver_init (unsigned int *decoded_options_count,
 	  --i;
 	  --*decoded_options_count;
 	  break;
+#if DARWIN_ARM64
+	case OPT_mabi_:
+	  /* Leave an invalid value for the driver to report.  A target option
+	     is for the wrong language here.  */
+	  if ((*decoded_options)[i].errors & ~CL_ERR_WRONG_LANG)
+	    break;
+	  abi = (*decoded_options)[i].value;
+	  seenLP64 |= abi == AARCH64_ABI_LP64;
+	  /* One -mabi= is appended below.  */
+	  if (*decoded_options_count > i)
+	    memmove (*decoded_options + i,
+		     *decoded_options + i + 1,
+		     ((*decoded_options_count - i - 1)
+		      * sizeof (struct cl_decoded_option)));
+	  --i;
+	  --*decoded_options_count;
+	  break;
+#endif
 #if DARWIN_ARM
 	case OPT_march_:
 	case OPT_mcpu_:
@@ -808,6 +830,26 @@ darwin_driver_init (unsigned int *decoded_options_count,
 		" (%<-arch%> option ignored)");
 #endif
 
+#if DARWIN_ARM64
+  /* Decide about the ABI here: -mabi= has no Negative, so cc1 would use the
+     last one while a spec matches any of them.  */
+#ifdef DARWIN_ARM64_32
+  /* A spec rejects LP64.  An error here would come before the diagnostic
+     options take effect.  */
+  const bool ilp32 = true;
+  abi = seenLP64 ? AARCH64_ABI_LP64 : AARCH64_ABI_ILP32;
+#else
+  if (seenArm64_32 && seenArm64)
+    error ("%<-arch arm64%> conflicts with %<-arch arm64_32%>");
+  else if (seenArm64_32 && seenLP64 && abi == AARCH64_ABI_LP64)
+    error ("%<-arch arm64_32%> conflicts with %<-mabi=lp64%>");
+  else if (seenArm64 && abi == AARCH64_ABI_ILP32)
+    error ("%<-arch arm64%> conflicts with %<-mabi=ilp32%>");
+  const bool ilp32 = seenArm64_32 || abi == AARCH64_ABI_ILP32;
+  abi = ilp32 ? AARCH64_ABI_ILP32 : AARCH64_ABI_LP64;
+#endif
+#endif
+
 #if DARWIN_ARM
   /* -arch selects the architecture.  The assembler and the linker get the name
      from the spec for -march=.  */
@@ -860,6 +902,16 @@ darwin_driver_init (unsigned int *decoded_options_count,
   /* If there is nothing else on the command line, do not add sysroot etc.  */
   if (*decoded_options_count <= 1)
     return;
+
+#if DARWIN_ARM64
+  ++*decoded_options_count;
+  *decoded_options = XRESIZEVEC (struct cl_decoded_option,
+				 *decoded_options,
+				 *decoded_options_count);
+  generate_option (OPT_mabi_, abi == AARCH64_ABI_ILP32 ? "ilp32" : "lp64",
+		   abi, CL_DRIVER,
+		   &(*decoded_options)[*decoded_options_count - 1]);
+#endif
 
 #if !DARWIN_SINGLE_ARCH
   if (appendM32 || appendM64)
@@ -981,20 +1033,31 @@ darwin_driver_init (unsigned int *decoded_options_count,
       else
 	error ("invalid configured Darwin target %qs", configured);
     }
-#elif defined (DARWIN_DEFAULT_PLATFORM_OS)
+#else
   /* A target that exists only for one platform besides macOS, such as ARM,
      uses that platform when nothing else selects one.  The only watchOS
-     architecture of 32 bits, -arch armv7k, selects watchOS.  */
-  const char *default_os = DARWIN_DEFAULT_PLATFORM_OS;
-  const char *default_version = DARWIN_DEFAULT_PLATFORM_VERSION;
+     architecture of 32 bits, -arch armv7k, selects watchOS, and so does
+     arm64_32.  */
+  const char *default_os = NULL;
+  const char *default_version = NULL;
+#ifdef DARWIN_DEFAULT_PLATFORM_OS
+  default_os = DARWIN_DEFAULT_PLATFORM_OS;
+  default_version = DARWIN_DEFAULT_PLATFORM_VERSION;
+#endif
 #if DARWIN_ARM
   if (seenArmv7k)
     {
       default_os = "watchos";
       default_version = "2.0";
     }
+#elif DARWIN_ARM64
+  if (ilp32)
+    {
+      default_os = "watchos";
+      default_version = "5.0";
+    }
 #endif
-  if (!platform && !seen_version_min)
+  if (default_os && !platform && !seen_version_min)
     for (const darwin_driver_platform &p : darwin_driver_platforms)
       if (strcmp (p.os, default_os) == 0
 	  && p.environment[0] == '\0')
