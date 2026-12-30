@@ -17,7 +17,7 @@ take_a (union a u)
 __attribute__ ((target ("avx"))) double
 take_b (union b u)
 {
-  return u.d;
+  return u.v[2];
 }
 
 /* { dg-final { scan-assembler-not "%ymm" } } */
