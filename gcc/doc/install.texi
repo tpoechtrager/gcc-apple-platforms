@@ -2854,7 +2854,8 @@ and their simulators.  @var{dir} is the top of a build tree in which at
 least @samp{make all-gcc} was run.  It is only read, and it has to stay
 where it is as long as the new build tree is used.  Configure the new build
 like a normal one, with the target and @option{--with-sysroot} of the
-libraries.  An assembler, linker or @command{dsymutil} that was given with
+libraries.  @option{--with-targetos} chooses the platform and version of
+the libraries.  An assembler, linker or @command{dsymutil} that was given with
 @option{--with-as}, @option{--with-ld} or @option{--with-dsymutil} is built
 into the compiler, so give the same paths again.  Then run
 
@@ -2877,11 +2878,30 @@ system root may differ.
 @item --with-prebuilt-gcc-flags=@var{flags}
 Compiler options that are added to every command that compiles or links
 target libraries with @option{--with-prebuilt-gcc-build}, such as
-@option{-mtvos-version-min=15.0}.  Where the compiler of @var{dir} has
+@option{-mcpu=swift}.  Where the compiler of @var{dir} has
 other defaults than the new target would have, such as for ARMv6 libraries
 with an ARMv7 compiler, the build stops and names the options that are
 needed.  @env{CFLAGS_FOR_TARGET} is not used by all link commands and
 configure checks of the libraries.
+
+@item --with-targetos=@var{os}@var{version}
+Build the Darwin target libraries for the OS and minimum version of
+@option{-mtargetos=}, such as @samp{macos10.13}, @samp{ios12.0},
+@samp{ios15.0-simulator} or @samp{ios14.0-macabi}.  The OS is
+@samp{macos}, @samp{ios}, @samp{tvos}, @samp{watchos}, @samp{xros} or
+@samp{visionos}.  The option is added to every command that compiles or
+links target libraries, and the deployment target variables in the
+environment do not override it.  It does not change the default of the
+installed compiler, which stays the version of the target triple, so pass
+@option{-mtargetos=} to the compiler as well.
+
+The option is only for cross compilers to Darwin.  It cannot be used with
+a target triple that names a platform, such as
+@samp{aarch64-apple-ios12.0}, or for PowerPC.  The architecture has to
+exist on the platform, and macOS must be 10.5 or later, 11.0 or later for
+AArch64.  With @option{--with-prebuilt-gcc-build},
+@option{--with-prebuilt-gcc-flags} must not contain a version option.
+@file{libd10-uwfef.a} of a macOS build keeps its minimum of macOS 10.6.
 
 @item --with-headers
 @itemx --with-headers=@var{dir}

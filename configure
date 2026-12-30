@@ -874,6 +874,7 @@ with_gcc_major_version_only
 with_build_sysroot
 with_prebuilt_gcc_build
 with_prebuilt_gcc_flags
+with_targetos
 with_debug_prefix_map
 with_build_config
 enable_vtable_verify
@@ -1687,6 +1688,9 @@ Optional Packages:
   --with-prebuilt-gcc-flags=FLAGS
                           compiler options for the target libraries with
                           --with-prebuilt-gcc-build
+  --with-targetos=<os><version>
+                          platform and minimum version of the Darwin target
+                          libraries, as for -mtargetos=
   --with-debug-prefix-map='A=B C=D ...'
                           map A to B, C to D ... in debug information
   --with-build-config='NAME NAME2...'
@@ -10994,6 +10998,71 @@ case $with_prebuilt_gcc_build in
     build_configdirs=
     ;;
 esac
+
+# The platform and minimum version of the Darwin target libraries, as
+# -mtargetos= takes them.  libgcc/config.host reads the option too.
+
+# Check whether --with-targetos was given.
+if test "${with_targetos+set}" = set; then :
+  withval=$with_targetos;
+fi
+
+if test "${with_targetos+set}" = set; then
+  case $target in
+    powerpc*-*-darwin*)
+      as_fn_error $? "--with-targetos is not supported for PowerPC" "$LINENO" 5 ;;
+    *-*-darwin*) ;;
+    *) as_fn_error $? "--with-targetos is only for Darwin targets" "$LINENO" 5 ;;
+  esac
+  if test x"$host" = x"$target"; then
+    as_fn_error $? "--with-targetos is only for cross compilers" "$LINENO" 5
+  fi
+  case $target_alias in
+    *-apple-macos* | *-apple-ios* | *-apple-tvos* | *-apple-watchos* \
+    | *-apple-xros* | *-apple-visionos*)
+      as_fn_error $? "--with-targetos cannot be used with --target=$target_alias, which has a platform" "$LINENO" 5 ;;
+  esac
+  targetos_os=`echo "$with_targetos" | sed 's/[0-9].*//'`
+  targetos_vers=`echo "$with_targetos" | sed -e 's/^[a-z]*//' -e 's/-.*//'`
+  targetos_env=`echo "$with_targetos" | sed -n 's/^[^-]*-//p'`
+  if test x"$targetos_os$targetos_vers${targetos_env:+-$targetos_env}" != x"$with_targetos"; then
+    as_fn_error $? "--with-targetos=$with_targetos: not of the form <os><version>, <os><version>-simulator or <os><version>-macabi" "$LINENO" 5
+  fi
+  case $targetos_os:$targetos_env in
+    macos: | ios: | ios:simulator | ios:macabi | tvos: | tvos:simulator \
+    | watchos: | watchos:simulator | xros: | xros:simulator \
+    | visionos: | visionos:simulator) ;;
+    *) as_fn_error $? "--with-targetos=$with_targetos: unknown OS or environment" "$LINENO" 5 ;;
+  esac
+  # One to three numbers up to 99 without leading zeros, the first not 0.
+  case .$targetos_vers. in
+    *[!0-9.]* | *..* | .0.* | *.0[0-9]* | *.[0-9][0-9][0-9]* | *.*.*.*.*.*)
+      as_fn_error $? "--with-targetos=$with_targetos: the version must be N, N.N or N.N.N" "$LINENO" 5 ;;
+  esac
+  case $target_cpu:$targetos_os:$targetos_env in
+    aarch64:* | aarch64_32:watchos: \
+    | x86_64*:macos: | x86_64*:*:simulator | x86_64*:ios:macabi \
+    | i?86:macos: | i?86:*:simulator \
+    | arm:ios: | armv6:ios: | armv7:ios: | armv7s:ios: | armv7k:watchos:) ;;
+    *) as_fn_error $? "--with-targetos=$with_targetos: the platform does not exist for $target_cpu" "$LINENO" 5 ;;
+  esac
+  if test $targetos_os = macos; then
+    case $targetos_vers in
+      10) as_fn_error $? "--with-targetos=$with_targetos: macOS 10 needs a minor version" "$LINENO" 5 ;;
+      10.[0-4] | 10.[0-4].* | [1-9] | [1-9].*)
+	as_fn_error $? "--with-targetos=$with_targetos: macOS before 10.5 is not supported" "$LINENO" 5 ;;
+      10.*)
+	if test $target_cpu = aarch64; then
+	  as_fn_error $? "--with-targetos=$with_targetos: there is no macOS before 11.0 for $target_cpu" "$LINENO" 5
+	fi ;;
+    esac
+  fi
+  case " $with_prebuilt_gcc_flags" in
+    *" -m"*-version-min=* | *" -mtargetos="*)
+      as_fn_error $? "--with-targetos sets the platform and version, remove them from --with-prebuilt-gcc-flags" "$LINENO" 5 ;;
+  esac
+  SYSROOT_CFLAGS_FOR_TARGET="${SYSROOT_CFLAGS_FOR_TARGET:+$SYSROOT_CFLAGS_FOR_TARGET }-mtargetos=$with_targetos"
+fi
 
 
 # Check whether --with-debug-prefix-map was given.

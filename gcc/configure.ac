@@ -2528,6 +2528,10 @@ prebuilt_gcc_flags=
 if test "x$with_prebuilt_gcc_build" != x && test "x$with_prebuilt_gcc_build" != xno; then
   prebuilt_gcc_build=$with_prebuilt_gcc_build
   prebuilt_gcc_flags=$with_prebuilt_gcc_flags
+  # For the check of prebuilt-gcc.sh: the top level adds this option too.
+  if test "x$with_targetos" != x; then
+    prebuilt_gcc_flags="${prebuilt_gcc_flags:+$prebuilt_gcc_flags }-mtargetos=$with_targetos"
+  fi
 fi
 AC_SUBST(prebuilt_gcc_build)
 AC_SUBST(prebuilt_gcc_flags)

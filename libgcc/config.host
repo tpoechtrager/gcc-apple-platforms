@@ -211,10 +211,12 @@ case ${host} in
   # config.sub maps every macOS triple to one Darwin version.  Choose the
   # shared unwinder and libgcc_s.1 by the macOS version of the triple, so
   # that i386-apple-macos10.6 builds them like i386-apple-darwin10.
+  # --with-targetos=macos<version> does the same.  Its other platforms have
+  # neither of them, like their triples, which config.sub maps to darwin25.
   darwin_host=${host}
-  case ${host_alias} in
-    *-apple-macos*)
-      macos_version=`echo "${host_alias}" | sed -e 's/^.*-apple-macosx*//' -e 's/-.*//'`
+  case ${with_targetos}:${host_alias} in
+    macos*:* | :*-apple-macos*)
+      macos_version=`echo "${with_targetos:-${host_alias}}" | sed -e 's/^.*-apple-//' -e 's/^macosx*//' -e 's/-.*//'`
       macos_major=`echo "${macos_version}" | sed -e 's/\..*//'`
       macos_minor=`echo "${macos_version}" | sed -n -e 's/^[0-9]*\.\([0-9]*\).*/\1/p'`
       case ${macos_major} in
@@ -224,6 +226,9 @@ case ${host} in
 	*) darwin_version=`expr ${macos_major} - 1` ;;
       esac
       darwin_host=${host%-darwin*}-darwin${darwin_version}
+      ;;
+    ?*:*)
+      darwin_host=${host%-darwin*}-darwin25
       ;;
   esac
   # The unwinder is provided by the system shared libraries, do not add one
@@ -259,13 +264,18 @@ case ${host} in
       echo "Warning: libgcc configured to support macOS 10.5" 1>&2
       ;;
   esac
-  # A platform triple already sets the deployment target in the driver.
-  # A macOS minimum would override it even when building for another OS.
-  case ${host_alias} in
-    *-apple-macos* | *-apple-ios* | *-apple-tvos* | *-apple-watchos* \
+  # A platform triple already sets the deployment target in the driver, and
+  # so does --with-targetos.  A macOS minimum would override it even when
+  # building for another OS.
+  case ${with_targetos}:${host_alias} in
+    ?*:* | *-apple-macos* | *-apple-ios* | *-apple-tvos* | *-apple-watchos* \
     | *-apple-xros* | *-apple-visionos*)
       tmake_file=${tmake_file#t-darwin-min-* }
       ;;
+  esac
+  # arm/t-darwin sets a minimum version again.
+  case ${with_targetos:+${host}} in
+    arm*) tmake_file="$tmake_file t-darwin-min-none" ;;
   esac
   # We are not using libtool to build the libs here, so we need to replicate
   # a little of the logic around setting Darwin rpaths.  Setting an explicit
