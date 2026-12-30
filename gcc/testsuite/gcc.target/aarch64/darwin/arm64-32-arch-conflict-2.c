@@ -1,4 +1,4 @@
-/* { dg-do compile { target lp64 } } */
+/* { dg-do compile } */
 /* { dg-options "-arch arm64 -mabi=ilp32" } */
 /* The quoted names may be coloured: this error comes before the diagnostic
    options take effect.  */
