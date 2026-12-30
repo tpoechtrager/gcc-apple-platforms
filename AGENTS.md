@@ -94,8 +94,11 @@ It is not part of this repository.
 ## arm64 and arm64_32
 
 - arm64_32 (target `arm64_32-apple-darwin`) is the ILP32 ABI of AArch64 in a
-  32-bit Mach-O file, for watchOS. The driver uses `-mabi=ilp32` and rejects
-  `-mabi=lp64`. The default CPU is `apple-s4`, and `apple-s6` from
+  32-bit Mach-O file, for watchOS. The arm64 compiler selects it with
+  `-arch arm64_32` or `-mabi=ilp32`; the arm64_32 compiler rejects
+  `-mabi=lp64`. `darwin_driver_init` decides about the ABI and leaves one
+  `-mabi=`, so do not test `DARWIN_ARM64_32` for what depends on the ABI.
+  The default CPU is `apple-s4`, and `apple-s6` from
   `-mwatchos-version-min=26.0` on, as with Clang.
 - arm64 and arm64_32 use DWARF exceptions.
 - `__thread` and `thread_local` use the thread-local variables of Darwin on

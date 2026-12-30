@@ -150,15 +150,42 @@ for w in `var . tm_defines`; do
     DEF_MIN_OSX_VERSION=* | DARWIN_DEFAULT_PLATFORM_*)
       own_versions="$own_versions $w" ;;
     DEF_LD64=*) ;;
+    DARWIN_ARM64_32=1)
+      # The arm64 compiler also compiles for arm64_32, see the check of the
+      # ABI below.
+      case "$their_defines " in
+	*" $w "*) own_defines="$own_defines $w" ;;
+      esac ;;
     *) own_defines="$own_defines $w" ;;
   esac
 done
 test "$their_defines" = "$own_defines" \
   || fail "tm_defines differs: '$their_defines' there, '$own_defines' here"
 # DEF_LD64 counts only if configure did not find the version of ld.
+ld64 ()
+{
+  var "$1" tm_defines | tr ' ' '\n' | sed -n '/^DEF_LD64=/p'
+}
 grep '#define LD64_VERSION' auto-host.h > /dev/null \
-  || test "`var "$dir/gcc" tm_defines`" = "`var . tm_defines`" \
-  || fail "tm_defines differs and the version of ld is unknown"
+  || test "`ld64 "$dir/gcc"`" = "`ld64 .`" \
+  || fail "DEF_LD64 differs and the version of ld is unknown"
+
+# Whether this build is for arm64_32.  The flags must select the same ABI,
+# which the arm64 compiler does not do by default.
+ilp32=no
+case `var . tm_file_list` in
+  *config/aarch64/darwin.h*)
+    case " `var . tm_defines` " in *" DARWIN_ARM64_32=1 "*) ilp32=yes ;; esac
+    "$dir/gcc/xgcc" -B"$dir/gcc/" $flags -E -dM -x c /dev/null \
+      > $tmp/macros || fail "its compiler does not accept the flags"
+    flags_ilp32=no
+    grep '^#define __ILP32__ ' $tmp/macros > /dev/null && flags_ilp32=yes
+    case $ilp32,$flags_ilp32 in
+      yes,no) fail "this build is for arm64_32; pass" \
+		   "--with-prebuilt-gcc-flags with: -arch arm64_32" ;;
+      no,yes) fail "the flags select arm64_32, but this build is for arm64" ;;
+    esac ;;
+esac
 if test "$their_versions" != "$own_versions"; then
   case $flags in
     *-version-min=* | *" -mtargetos="*) ;;
@@ -184,6 +211,10 @@ for o in $own_options; do
     cpu)
       # Not used when there is a default architecture.
       case $own_options in *" arch="*) continue ;; esac
+      # The driver selects the CPU of arm64_32.
+      case $ilp32,$value,$their_options in
+	yes,apple-s4,*" cpu=apple-m1 "*) continue ;;
+      esac
       want=-mcpu=$value ;;
     arch | tune | fpu | abi) want=-m$name=$value ;;
     *) fail "the default --with-$name differs" ;;

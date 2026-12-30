@@ -25,9 +25,7 @@ along with GCC; see the file COPYING3.  If not see
 
 /* The five-pointer builtin jump buffer has room for 32-bit FP, label
    and SP slots followed by an optional 64-bit GCSPR slot.  */
-#ifdef DARWIN_ARM64_32
 #define BUILTIN_SETJMP_SLOT_MODE ptr_mode
-#endif
 
 #undef DARWIN_AARCH64
 #define DARWIN_AARCH64 1
@@ -64,14 +62,17 @@ along with GCC; see the file COPYING3.  If not see
 #ifdef DARWIN_ARM64_32
 #undef AARCH64_ABI_DEFAULT
 #define AARCH64_ABI_DEFAULT AARCH64_ABI_ILP32
-#define DARWIN_ARM64_ABI_SPEC \
-  "%{mabi=lp64:%earm64_32 requires '-mabi=ilp32'} " \
-  "%{!mabi=*:-mabi=ilp32} "
+#define DARWIN_ARM64_32_ABI_SPEC \
+  "%{mabi=lp64:%earm64_32 requires '-mabi=ilp32'} "
 #else
-#define DARWIN_ARM64_ABI_SPEC \
-  "%{mabi=ilp32:%earm64 requires '-mabi=lp64'} " \
-  "%{!mabi=*:-mabi=lp64} "
+#define DARWIN_ARM64_32_ABI_SPEC ""
 #endif
+
+/* ld64 rejects the unwind tables that GCC writes itself in shared libraries
+   of arm64_32.  darwin_driver_init leaves one -mabi=.  */
+#define DARWIN_ARM64_ABI_SPEC \
+  DARWIN_ARM64_32_ABI_SPEC \
+  "%{mabi=ilp32:%{!fno-dwarf2-cfi-asm:-fdwarf2-cfi-asm}} "
 
 #undef  PTRDIFF_TYPE
 #define PTRDIFF_TYPE "long int"
@@ -124,14 +125,18 @@ along with GCC; see the file COPYING3.  If not see
   "mios-simulator-version-min=*|mtvos-simulator-version-min=*|" \
   "mwatchos-simulator-version-min=*|mxros-simulator-version-min=*"
 
+/* The CPU of arm64_32.  In the arm64 compiler, %(VALUE) is that of arm64.  */
 #ifdef DARWIN_ARM64_32
-#define DARWIN_WATCHOS_CPU \
-  "%:version-compare(>= 26.0 mwatchos-version-min= -mcpu=apple-s6)" \
-  "%:version-compare(< 26.0 mwatchos-version-min= -mcpu=%(VALUE))"
-
+#define DARWIN_ARM64_32_CPU "%(VALUE)"
 #else
-#define DARWIN_WATCHOS_CPU "-mcpu=apple-s9"
+#define DARWIN_ARM64_32_CPU "apple-s4"
 #endif
+
+#define DARWIN_WATCHOS_CPU \
+  "%{mabi=ilp32:" \
+  "%:version-compare(>= 26.0 mwatchos-version-min= -mcpu=apple-s6)" \
+  "%:version-compare(< 26.0 mwatchos-version-min= -mcpu=" \
+  DARWIN_ARM64_32_CPU ");:-mcpu=apple-s9}"
 
 #undef OPTION_DEFAULT_SPECS
 #define OPTION_DEFAULT_SPECS						\
@@ -142,6 +147,7 @@ along with GCC; see the file COPYING3.  If not see
 	   "mwatchos-version-min=*:" DARWIN_WATCHOS_CPU ";"		\
 	   DARWIN_SIMULATOR_CPU_PLATFORMS ":-mcpu=apple-m1;"		\
 	   "mxros-version-min=*:-mcpu=apple-a12;"			\
+	   "mabi=ilp32:-mcpu=" DARWIN_ARM64_32_CPU ";"			\
 	   ":-mcpu=%(VALUE)}}}" },					\
   CONFIG_TUNE_SPEC
 
@@ -172,11 +178,7 @@ along with GCC; see the file COPYING3.  If not see
   ASM_MMACOSX_VERSION_MIN_SPEC
 
 /* Use the architecture names recognized by the system tools.  */
-#ifdef DARWIN_ARM64_32
-#define DARWIN_ARCH_SPEC "arm64_32"
-#else
-#define DARWIN_ARCH_SPEC "arm64"
-#endif
+#define DARWIN_ARCH_SPEC "%{mabi=ilp32:arm64_32;:arm64}"
 
 #undef SUBTARGET_EXTRA_SPECS
 #define SUBTARGET_EXTRA_SPECS					\

@@ -21564,7 +21564,14 @@ The default depends on the specific target configuration.  Note that
 the LP64 and ILP32 ABIs are not link-compatible; you must compile your
 entire program with the same ABI, and link with a compatible set of libraries.
 
-The @samp{ilp32} model is deprecated.
+The @samp{ilp32} model is deprecated, except on Darwin.
+
+On Darwin (@samp{aarch64-*-darwin*}) targets, @samp{ilp32} selects arm64_32,
+the ABI of the Apple Watch with 32-bit pointers.  Compile and link with it,
+or with @option{-arch arm64_32}.  Where nothing else selects a platform, it
+is watchOS 5.0, or the version of the SDK if that is lower.  The compiler
+does not search the libraries of arm64_32 by itself unless it was configured
+for arm64_32.
 
 On Darwin (@samp{aarch64-*-darwin*}) targets, @samp{darwinpcs} is also
 accepted and selects the same data model as @samp{lp64}; the Darwin variant
@@ -26203,6 +26210,9 @@ On arm-apple-darwin, @option{-arch armv6}, @option{-arch armv7} and
 Watch, means @option{-mabi=aapcs16 -mfloat-abi=hard -mfpu=neon-vfpv4} and
 @option{-mcpu=cortex-a7} unless @option{-march} or @option{-mcpu} is given,
 and the platform is watchOS 2.0 unless the command line names another.
+On arm64 Darwin, @option{-arch arm64_32} means @option{-mabi=ilp32}.  It is
+an error to combine it with @option{-arch arm64} or with an option for the
+LP64 ABI, and to combine @option{-arch arm64} with @option{-mabi=ilp32}.
 
 @opindex dependency-file
 @item -dependency-file @var{filename}
@@ -26502,8 +26512,9 @@ works as @option{-mios-version-min} does, with the macro
 @code{__ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__} in place of
 @code{__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__}, the environment
 variable @env{WATCHOS_DEPLOYMENT_TARGET}, and the @code{availability}
-attributes for @code{watchos}.  The target must be @code{aarch64} Darwin: the
-arm64 ABI of watchOS, not the 32-bit pointers of arm64_32.
+attributes for @code{watchos}.  The target must be @code{aarch64} Darwin.  It
+generates the arm64 ABI of watchOS, or with @option{-arch arm64_32} the one
+with 32-bit pointers.
 
 @opindex mwatchos-simulator-version-min
 @opindex mwatchsimulator-version-min

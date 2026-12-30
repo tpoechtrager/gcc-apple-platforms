@@ -2881,7 +2881,9 @@ target libraries with @option{--with-prebuilt-gcc-build}, such as
 @option{-mcpu=swift}.  Where the compiler of @var{dir} has
 other defaults than the new target would have, such as for ARMv6 libraries
 with an ARMv7 compiler, the build stops and names the options that are
-needed.  @env{CFLAGS_FOR_TARGET} is not used by all link commands and
+needed.  An arm64 Darwin compiler builds the libraries for an
+@samp{arm64_32-apple-darwin} target with @option{-arch arm64_32} in
+@var{flags}.  @env{CFLAGS_FOR_TARGET} is not used by all link commands and
 configure checks of the libraries.
 
 @item --with-targetos=@var{os}@var{version}
