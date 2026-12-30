@@ -780,6 +780,8 @@ BUILD_CFLAGS
 CXX_FOR_BUILD
 CC_FOR_BUILD
 inhibit_libc
+prebuilt_gcc_flags
+prebuilt_gcc_build
 BUILD_SYSTEM_HEADER_DIR
 SYSTEM_HEADER_DIR
 ALL
@@ -1031,6 +1033,8 @@ enable_leading_mingw64_underscores
 enable_cld
 enable_frame_pointer
 enable_win32_registry
+with_prebuilt_gcc_build
+with_prebuilt_gcc_flags
 enable_static
 with_pic
 enable_fast_install
@@ -1919,6 +1923,11 @@ Optional Packages:
   --with-libintl-prefix[=DIR]  search for libintl in DIR/include and DIR/lib
   --without-libintl-prefix     don't search for libintl in includedir and libdir
   --with-libintl-type=TYPE     type of library to search for (auto/static/shared)
+  --with-prebuilt-gcc-build=DIR
+                          use the compiler of the build tree DIR
+  --with-prebuilt-gcc-flags=FLAGS
+                          compiler options for the target libraries with
+                          --with-prebuilt-gcc-build
   --with-pic              try to use only PIC/non-PIC objects [default=use
                           both]
   --with-gnu-ld           assume the C compiler uses GNU ld [default=no]
@@ -15285,6 +15294,28 @@ ALL=all.internal
 SYSTEM_HEADER_DIR='$(NATIVE_SYSTEM_HEADER_DIR)'
 BUILD_SYSTEM_HEADER_DIR=$SYSTEM_HEADER_DIR
 
+# With --with-prebuilt-gcc-build, "make all" does not build a compiler.
+
+# Check whether --with-prebuilt-gcc-build was given.
+if test "${with_prebuilt_gcc_build+set}" = set; then :
+  withval=$with_prebuilt_gcc_build;
+fi
+
+
+# Check whether --with-prebuilt-gcc-flags was given.
+if test "${with_prebuilt_gcc_flags+set}" = set; then :
+  withval=$with_prebuilt_gcc_flags;
+fi
+
+prebuilt_gcc_build=
+prebuilt_gcc_flags=
+if test "x$with_prebuilt_gcc_build" != x && test "x$with_prebuilt_gcc_build" != xno; then
+  prebuilt_gcc_build=$with_prebuilt_gcc_build
+  prebuilt_gcc_flags=$with_prebuilt_gcc_flags
+fi
+
+
+
 if test x$host != x$target || test "x$TARGET_SYSTEM_ROOT" != x ||
    test x$build != x$host || test "x$with_build_sysroot" != x; then
   if test "x$with_build_sysroot" != x; then
@@ -15313,6 +15344,10 @@ if test x$host != x$target || test "x$TARGET_SYSTEM_ROOT" != x ||
   fi
 else
   target_header_dir=${native_system_header_dir}
+fi
+
+if test "x$prebuilt_gcc_build" != x; then
+  ALL=prepare-prebuilt-gcc
 fi
 
 # If this is a cross-compiler that does not
@@ -21980,7 +22015,7 @@ else
   lt_dlunknown=0; lt_dlno_uscore=1; lt_dlneed_uscore=2
   lt_status=$lt_dlunknown
   cat > conftest.$ac_ext <<_LT_EOF
-#line 21980 "configure"
+#line 22018 "configure"
 #include "confdefs.h"
 
 #if HAVE_DLFCN_H
@@ -22086,7 +22121,7 @@ else
   lt_dlunknown=0; lt_dlno_uscore=1; lt_dlneed_uscore=2
   lt_status=$lt_dlunknown
   cat > conftest.$ac_ext <<_LT_EOF
-#line 22086 "configure"
+#line 22124 "configure"
 #include "confdefs.h"
 
 #if HAVE_DLFCN_H

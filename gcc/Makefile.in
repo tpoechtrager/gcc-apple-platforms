@@ -2527,6 +2527,27 @@ libgcc.mvars: config.status Makefile specs xgcc$(exeext)
 
 	mv tmp-libgcc.mvars libgcc.mvars
 
+#
+# With --with-prebuilt-gcc-build no compiler is built.  Its programs, and the
+# headers that only its generators can write, come from another build tree.
+PREBUILT_GCC_BUILD = @prebuilt_gcc_build@
+PREBUILT_GCC_FLAGS = @prebuilt_gcc_flags@
+PREBUILT_GCC_HEADERS = options.h insn-constants.h insn-flags.h insn-modes.h \
+  insn-modes-inline.h version.h $(filter arm-%.h,$(GTM_H))
+PREBUILT_GCC_PROGRAMS = xgcc$(exeext) xg++$(exeext) cpp$(exeext) \
+  gcc-cross$(exeext) gfortran$(exeext) collect2$(exeext) lto-wrapper$(exeext) \
+  g++-mapper-server$(exeext) $(COMPILERS)
+# Make must not rebuild these, their prerequisites do not exist here.
+PREBUILT_GCC_OLD = $(addprefix -o ,xgcc$(exeext) cc1$(exeext) specs \
+  $(PREBUILT_GCC_HEADERS))
+
+.PHONY: prepare-prebuilt-gcc
+prepare-prebuilt-gcc: config.status auto-host.h
+	$(SHELL) $(srcdir)/prebuilt-gcc.sh '$(PREBUILT_GCC_BUILD)' \
+	  '$(PREBUILT_GCC_FLAGS)' '$(srcdir)' '$(build_objdir)' \
+	  '$(PREBUILT_GCC_HEADERS)' '$(PREBUILT_GCC_PROGRAMS)'
+	$(MAKE) $(PREBUILT_GCC_OLD) libgcc-support tm.h
+
 # Use the genmultilib shell script to generate the information the gcc
 # driver program needs to select the library directory based on the
 # switches.
@@ -4101,6 +4122,7 @@ maintainer-clean:
 # Copy the compiler files into directories where they will be run.
 # Install the driver last so that the window when things are
 # broken is small.
+ifeq ($(PREBUILT_GCC_BUILD),)
 install: install-common $(INSTALL_HEADERS) \
     install-cpp install-man install-info install-@POSUB@ \
     install-driver install-lto-wrapper install-gcc-ar
@@ -4111,6 +4133,11 @@ endif
 
 ifeq ($(enable_libgdiagnostics),yes)
 install: install-libgdiagnostics
+endif
+else
+# There is no compiler to install, only its headers.
+install: install-gcc-headers
+	@echo "Installed only the headers of GCC; the compiler is in $(PREBUILT_GCC_BUILD)."
 endif
 
 install-strip: override INSTALL_PROGRAM = $(INSTALL_STRIP_PROGRAM)
@@ -4471,6 +4498,14 @@ install-headers: $(INSTALL_HEADERS_DIR)
 	    fi; \
 	  done; \
 	fi
+
+.PHONY: install-gcc-headers
+ifeq ($(PREBUILT_GCC_BUILD),)
+install-gcc-headers: install-headers
+else
+install-gcc-headers:
+	$(MAKE) $(PREBUILT_GCC_OLD) install-headers
+endif
 
 # Create or recreate the gcc private include file directory.
 install-include-dir: installdirs

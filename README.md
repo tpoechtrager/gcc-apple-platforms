@@ -636,6 +636,70 @@ The compiler keeps the platform of the triple. It reads only the deployment targ
 - Use `--enable-shared` and set `AR_FOR_TARGET`, `RANLIB_FOR_TARGET`, `NM_FOR_TARGET`, `LIPO_FOR_TARGET` and `--with-dsymutil=` as for 32-bit ARM.
 - configure checks the CFI directives of the assembler with GNU `objdump`, which cannot read Mach-O objects. GCC then writes the unwind tables itself, and ld64 rejects their relocations in the shared libraries of arm64_32. Check that the assembler encodes a large CFI advance (`llvm-dwarfdump --eh-frame` on an object of the test in `gcc/configure.ac`) and pass `gcc_cv_as_cfi_advance_working=yes gcc_cv_objdump=llvm-objdump` in the environment of the build.
 
+### Libraries for further platforms
+
+The compiler is the same for all platforms of one architecture. With `--with-prebuilt-gcc-build` (not in upstream GCC), a build compiles only the runtime libraries and takes the compiler from another build tree. So build one compiler per architecture and keep its build tree:
+
+```sh
+mkdir ios && cd ios
+../gcc/configure \
+  --target=aarch64-apple-darwin24 \
+  --with-sysroot=/path/to/iPhoneOS.sdk \
+  --with-as=/path/to/as --with-ld=/path/to/ld \
+  --enable-languages=c,c++ \
+  --enable-lto --disable-multilib --disable-nls \
+  --disable-libsanitizer --disable-libstdcxx-pch \
+  --prefix=/opt/gcc-ios
+make all-gcc && make install-gcc
+```
+
+Then configure each further platform with its SDK. `$H` is the build tree of the compiler, as an absolute path. Give the same `--with-as`, `--with-ld` and `--with-dsymutil` paths as for the compiler, which has them built in:
+
+```sh
+H=$PWD/ios
+mkdir tvos && cd tvos
+../gcc/configure \
+  --target=aarch64-apple-darwin24 \
+  --with-sysroot=/path/to/AppleTVOS.sdk \
+  --with-as=/path/to/as --with-ld=/path/to/ld \
+  --enable-languages=c,c++ \
+  --enable-lto --disable-multilib --disable-nls \
+  --disable-libsanitizer --disable-libstdcxx-pch \
+  --prefix=/opt/gcc-tvos \
+  --with-prebuilt-gcc-build=$H \
+  --with-prebuilt-gcc-flags=-mtvos-version-min=15.0
+printf 'override EXTRA_TARGET_FLAGS += "%s" "%s"\n' \
+  DARWIN_MIN_LIB_VERSION=-mtvos-version-min=15.0 \
+  DARWIN_MIN_CRT_VERSION=-mtvos-version-min=15.0 >> Makefile
+make all-target && make install-target install-gcc-headers
+```
+
+`/opt/gcc-tvos` then holds the libraries and headers of tvOS. Use them with the installed compiler in `/opt/gcc-ios`:
+
+```sh
+T=aarch64-apple-darwin24
+V=$(/opt/gcc-ios/bin/$T-gcc -dumpfullversion)
+SDK=/path/to/AppleTVOS.sdk
+/opt/gcc-ios/bin/$T-g++ -mtvos-version-min=15.0 --sysroot=$SDK \
+  -nostdinc++ -isystem /opt/gcc-tvos/$T/include/c++/$V \
+  -isystem /opt/gcc-tvos/$T/include/c++/$V/$T \
+  -nostdinc -idirafter $SDK/usr/include -iframework $SDK/System/Library/Frameworks \
+  -B/opt/gcc-tvos/lib/gcc/$T/$V -B/opt/gcc-tvos/$T/lib/ \
+  -L/opt/gcc-tvos/$T/lib hello.cc
+```
+
+`-B` adds the GCC headers of tvOS. Without `-nostdinc`, the compiler also searches the fixed headers of its own SDK, before those of the tvOS SDK.
+
+The 32-bit ARM libraries can all come from one armv7 compiler. Keep `--target` of the architecture of the libraries, because libgcc chooses its files by it, and give the options that make the compiler like the one of that target:
+
+| `--target` | `--with-prebuilt-gcc-flags` |
+|---|---|
+| `armv6-apple-darwin<N>` | `"-march=armv6k+fp -mtune=arm1176jzf-s -marm -mios-version-min=4.2"` |
+| `armv7s-apple-darwin<N>` | `"-mcpu=swift"` |
+| `armv7k-apple-darwin<N>` | `"-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -mabi=aapcs16 -mwatchos-version-min=2.0"` |
+
+The other settings of the section on [32-bit ARM](#32-bit-arm) apply as well. arm64_32 needs a compiler of its own.
+
 </blockquote>
 
 </details>
