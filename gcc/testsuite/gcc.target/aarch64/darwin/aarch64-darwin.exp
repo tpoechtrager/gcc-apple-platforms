@@ -116,12 +116,13 @@ if { [runtest_file_p $runtests "configured-triple"] } {
 	lappend checks "tvOS simulator keeps the simulator with -mtvos-version-min" \
 	    "-mtvos-version-min=16.0" {} SIMULATOR 1
     } elseif { [regexp {^(arm64_32|aarch64_32)-apple-watchos$} $triple] } {
-	lappend checks "watchOS default" "" {} WATCH 20000
+	# The first watchOS with arm64_32 is 5.0.
+	lappend checks "watchOS default" "" {} WATCH 50000
 	lappend checks "watchOS override" "-mtargetos=watchos10.0" {} WATCH 100000
 	lappend checks "watchOS ignores MACOSX_DEPLOYMENT_TARGET" "" \
-	    {MACOSX_DEPLOYMENT_TARGET 13.0} WATCH 20000
+	    {MACOSX_DEPLOYMENT_TARGET 13.0} WATCH 50000
 	lappend checks "watchOS ignores IPHONEOS_DEPLOYMENT_TARGET" "" \
-	    {IPHONEOS_DEPLOYMENT_TARGET 16.4} WATCH 20000
+	    {IPHONEOS_DEPLOYMENT_TARGET 16.4} WATCH 50000
 	lappend checks "watchOS WATCHOS_DEPLOYMENT_TARGET" "" \
 	    {WATCHOS_DEPLOYMENT_TARGET 10.4 MACOSX_DEPLOYMENT_TARGET 13.0} \
 	    WATCH 100400

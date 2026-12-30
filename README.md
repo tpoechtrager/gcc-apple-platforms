@@ -451,7 +451,7 @@ Without a version option, environment variable or version in the target triple, 
 | iOS armv6 | iOS 4.2 |
 | tvOS | tvOS 9.0 |
 | watchOS | watchOS 2.0 |
-| watchOS arm64_32 | watchOS 5.0 for a `darwin<N>` target (also with `-arch arm64_32`), 2.0 for a watchOS target without a version, such as `arm64_32-apple-watchos` |
+| watchOS arm64_32 | watchOS 5.0 |
 | visionOS | visionOS 1.0 |
 | Mac Catalyst | 13.1 |
 | iOS and tvOS Simulator arm64 | 14.0 |

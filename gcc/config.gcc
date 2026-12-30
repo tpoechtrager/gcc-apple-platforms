@@ -904,7 +904,12 @@ case ${target} in
 		aarch64-*:simulator) os_version=14.0 ;;
 		*) os_version=9.0 ;;
 	      esac ;;
-	    watchos:*) os_version=2.0 ;;
+	    watchos:*)
+	      # The first watchOS with arm64_32 is 5.0.
+	      case $target in
+		aarch64_32-*) os_version=5.0 ;;
+		*) os_version=2.0 ;;
+	      esac ;;
 	    xros:* | visionos:*) os_version=1.0 ;;
 	  esac
 	fi
