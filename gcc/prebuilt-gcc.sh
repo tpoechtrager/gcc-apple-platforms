@@ -72,18 +72,17 @@ sources ()
     -o -type f "$@" -print
 }
 
-if test "$top" = "$their_top"; then
-  # The newest program, because a change of the driver alone does not
-  # relink cc1.
-  newest=`cd "$dir/gcc" && ls -t xgcc cc1 cc1plus cc1obj cc1objplus f951 lto1 \
-	    collect2 2>/dev/null | sed 1q`
-  changed=`cd "$top" && sources -newer "$dir/gcc/$newest" | sed 1q`
-  # make relinks nothing after a change of a file that no program of DIR
-  # depends on, such as a header of another target.
-  test -z "$changed" \
-    || fail "$top/$changed is newer than its compiler; run 'make all-gcc' in" \
-	    "$dir, and if that builds nothing, 'touch $dir/gcc/xgcc'"
-else
+# The newest program, because a change of the driver alone does not relink
+# cc1.
+newest=`cd "$dir/gcc" && ls -t xgcc cc1 cc1plus cc1obj cc1objplus f951 lto1 \
+	  collect2 2>/dev/null | sed 1q`
+changed=`cd "$their_top" && sources -newer "$dir/gcc/$newest" | sed 1q`
+# make relinks nothing after a change of a file that no program of DIR depends
+# on, such as a header of another target.
+test -z "$changed" \
+  || fail "$their_top/$changed is newer than its compiler; run 'make all-gcc'" \
+	  "in $dir, and if that builds nothing, 'touch $dir/gcc/xgcc'"
+if test "$top" != "$their_top"; then
   (cd "$their_top" && sources | xargs cksum) | LC_ALL=C sort -k 3 > $tmp/their
   (cd "$top" && sources | xargs cksum) | LC_ALL=C sort -k 3 > $tmp/own
   changed=`diff $tmp/their $tmp/own | sed -n 's/^[<>] [0-9]* [0-9]* //p' | sed 1q`
@@ -173,8 +172,15 @@ grep '#define LD64_VERSION' auto-host.h > /dev/null \
 # Whether this build is for arm64_32.  The flags must select the same ABI,
 # which the arm64 compiler does not do by default.
 ilp32=no
+# Whether the compiler of DIR is the arm64 compiler.  It uses apple-s4 for
+# arm64_32 and not the CPU that it was configured with.
+their_arm64=no
 case `var . tm_file_list` in
   *config/aarch64/darwin.h*)
+    case " `var "$dir/gcc" tm_defines` " in
+      *" DARWIN_ARM64_32=1 "*) ;;
+      *) their_arm64=yes ;;
+    esac
     case " `var . tm_defines` " in *" DARWIN_ARM64_32=1 "*) ilp32=yes ;; esac
     "$dir/gcc/xgcc" -B"$dir/gcc/" $flags -E -dM -x c /dev/null \
       > $tmp/macros || fail "its compiler does not accept the flags"
@@ -201,21 +207,52 @@ default_options ()
 }
 their_options=" `default_options "$dir/gcc/configargs.h" | tr '\n' ' '` "
 own_options=" `default_options configargs.h | tr '\n' ' '` "
+# Whether the flags have an option that starts with $1.
+has ()
+{
+  case $flags in
+    *" $1"*) return 0 ;;
+  esac
+  return 1
+}
+machine=
+case `var . tm_file_list` in
+  *config/aarch64/*) machine=aarch64 ;;
+  *config/i386/*) machine=i386 ;;
+  *config/arm/*) machine=arm ;;
+esac
 for o in $own_options; do
-  case $their_options in *" $o "*) continue ;; esac
   name=${o%%=*}
   value=${o#*=}
+  # The CPU of an arm64_32 build, whatever the arm64 compiler was configured
+  # with.  From watchOS 26 on, the driver selects apple-s6 in both.
+  case $ilp32,$their_arm64,$name,$own_options in
+    yes,yes,cpu,*" arch="*) ;;
+    yes,yes,cpu,*)
+      case $value in apple-s4) continue ;; esac
+      "$dir/gcc/xgcc" -B"$dir/gcc/" $flags -'###' -E -x c /dev/null \
+	> $tmp/cc1 2>&1 || fail "its compiler does not accept the flags"
+      case $flags in
+	*" -march="* | *" -mcpu=$value "*) ;;
+	*" -mcpu="*) need="$need -mcpu=$value" ;;
+	*) grep 'mcpu=apple-s6' $tmp/cc1 > /dev/null \
+	     || need="$need -mcpu=$value" ;;
+      esac
+      continue ;;
+  esac
+  case $their_options in *" $o "*) continue ;; esac
   case $name in
     mode) want=-m$value ;;
     float) want=-mfloat-abi=$value ;;
     cpu)
-      # Not used when there is a default architecture.
-      case $own_options in *" arch="*) continue ;; esac
-      # The driver selects the CPU of arm64_32.
-      case $ilp32,$value,$their_options in
-	yes,apple-s4,*" cpu=apple-m1 "*) continue ;;
-      esac
-      want=-mcpu=$value ;;
+      case $machine in
+	# The CPU of x86 only selects the tuning.
+	i386) want=-mtune=$value ;;
+	*)
+	  # Not used when there is a default architecture.
+	  case $own_options in *" arch="*) continue ;; esac
+	  want=-mcpu=$value ;;
+      esac ;;
     arch | tune | fpu | abi) want=-m$name=$value ;;
     *) fail "the default --with-$name differs" ;;
   esac
@@ -224,14 +261,42 @@ for o in $own_options; do
     *) need="$need $want" ;;
   esac
 done
+# Defaults that only DIR has.  The driver applies them unless an option in the
+# flags, or the default CPU of this build, comes first: see
+# OPTION_DEFAULT_SPECS.
 for o in $their_options; do
   name=${o%%=*}
   case $own_options in *" $name="*) continue ;; esac
-  # -mcpu replaces the default architecture and tuning.
-  case $name,$own_options in
-    arch,*" cpu="* | tune,*" cpu="*) continue ;;
+  own_cpu=`default_options configargs.h | sed -n 's/^cpu=//p'`
+  case $machine,$name in
+    aarch64,arch | arm,arch)
+      # The default CPU of this build would not be used.  The CPU of an Apple
+      # arm64 platform depends on the platform and its version.
+      has -mcpu= || has -march= && continue
+      case $machine in
+	arm) need="$need -mcpu=${own_cpu:-<cpu>}" ;;
+	*) need="$need -mcpu=<CPU of the target platform>" ;;
+      esac ;;
+    aarch64,tune)
+      # -mcpu, also the default of this build, comes before it.
+      has -mcpu= || has -mtune= && continue
+      case $own_cpu,$own_options in
+	,* | *" arch="*) ;;
+	*) has -march= || continue ;;
+      esac
+      need="$need -mtune=<CPU of the target platform>" ;;
+    arm,tune)
+      has -mcpu= || has -mtune= && continue
+      need="$need -mtune=${own_cpu:-<cpu>}" ;;
+    i386,tune)
+      has -mtune= || has -mcpu= || has -march= && continue
+      need="$need -mtune=${own_cpu:-<cpu>}" ;;
+    i386,arch)
+      has -march= && continue
+      need="$need -march=<architecture>" ;;
+    *)
+      fail "its compiler has a default --with-$name that options cannot undo" ;;
   esac
-  fail "its compiler has a default --with-$name that options cannot undo"
 done
 a=`var "$dir/gcc" target_cpu_default`
 b=`var . target_cpu_default`

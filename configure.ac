@@ -3035,6 +3035,12 @@ case $with_prebuilt_gcc_build in
     if test x"$SYSROOT_CFLAGS_FOR_TARGET" = x; then
       SYSROOT_CFLAGS_FOR_TARGET="--sysroot=$with_sysroot"
     fi
+    # The recipes of make pass the flags in quotes, and make takes '#' for a
+    # comment.
+    case $with_prebuilt_gcc_flags in
+      *[[\'\"\$\`\\]]* | *"$as_nl"* | *@%:@*)
+	AC_MSG_ERROR([--with-prebuilt-gcc-flags must not contain quotes, '\$', '@%:@', backslashes or newlines]) ;;
+    esac
     if test x"$with_prebuilt_gcc_flags" != x; then
       SYSROOT_CFLAGS_FOR_TARGET="$SYSROOT_CFLAGS_FOR_TARGET $with_prebuilt_gcc_flags"
     fi
