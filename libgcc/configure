@@ -5413,7 +5413,32 @@ case ${host} in
 *-*-darwin*)
   case " ${tmake_file} " in
   *" t-darwin-ehs "*)
-    # libgcc_s.1.dylib re-exports its own libgcc_ehs, not libSystem.
+    # libgcc_s.1.dylib re-exports its own libgcc_ehs, not libSystem.  The
+    # unwinder of libgcc_ehs finds its tables with keymgr, whose functions
+    # some SDKs lack.
+    cat > conftest.c <<EOF
+extern void _keymgr_get_and_lock_processwide_ptr (void);
+extern void _keymgr_set_and_unlock_processwide_ptr (void);
+extern void _keymgr_unlock_processwide_ptr (void);
+void (*keymgr_syms[]) (void) = {
+  _keymgr_get_and_lock_processwide_ptr,
+  _keymgr_set_and_unlock_processwide_ptr,
+  _keymgr_unlock_processwide_ptr
+};
+EOF
+    if { ac_try='${CC-cc} -dynamiclib -nodefaultlibs -o conftest.dylib conftest.c -lSystem 1>&5'
+  { { eval echo "\"\$as_me\":${as_lineno-$LINENO}: \"$ac_try\""; } >&5
+  (eval $ac_try) 2>&5
+  ac_status=$?
+  $as_echo "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
+  test $ac_status = 0; }; }; then
+      :
+    else
+      { $as_echo "$as_me:${as_lineno-$LINENO}: libSystem lacks the keymgr functions, not building libgcc_ehs and libgcc_s.1.dylib" >&5
+$as_echo "$as_me: libSystem lacks the keymgr functions, not building libgcc_ehs and libgcc_s.1.dylib" >&6;}
+      tmake_file=`echo " ${tmake_file} " | sed -e 's/ t-darwin-ehs / /' -e 's, [^ ]*/t-darwin-ehs , ,' -e 's/ t-darwin-libgccs1 / /'`
+    fi
+    rm -f conftest.c conftest.dylib
     ;;
   *" t-darwin-libgccs1 "*)
     cat > conftest.c <<EOF

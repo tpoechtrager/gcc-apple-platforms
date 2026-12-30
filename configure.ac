@@ -3034,6 +3034,68 @@ case $with_prebuilt_gcc_build in
     ;;
 esac
 
+# The platform and minimum version of the Darwin target libraries, as
+# -mtargetos= takes them.  libgcc/config.host reads the option too.
+AC_ARG_WITH([targetos],
+  [AS_HELP_STRING([--with-targetos=<os><version>],
+		  [platform and minimum version of the Darwin target libraries, as for -mtargetos=])])
+if test "${with_targetos+set}" = set; then
+  case $target in
+    powerpc*-*-darwin*)
+      AC_MSG_ERROR([--with-targetos is not supported for PowerPC]) ;;
+    *-*-darwin*) ;;
+    *) AC_MSG_ERROR([--with-targetos is only for Darwin targets]) ;;
+  esac
+  if test x"$host" = x"$target"; then
+    AC_MSG_ERROR([--with-targetos is only for cross compilers])
+  fi
+  case $target_alias in
+    *-apple-macos* | *-apple-ios* | *-apple-tvos* | *-apple-watchos* \
+    | *-apple-xros* | *-apple-visionos*)
+      AC_MSG_ERROR([--with-targetos cannot be used with --target=$target_alias, which has a platform]) ;;
+  esac
+  targetos_os=`echo "$with_targetos" | sed 's/[[0-9]].*//'`
+  targetos_vers=`echo "$with_targetos" | sed -e 's/^[[a-z]]*//' -e 's/-.*//'`
+  targetos_env=`echo "$with_targetos" | sed -n 's/^[[^-]]*-//p'`
+  if test x"$targetos_os$targetos_vers${targetos_env:+-$targetos_env}" != x"$with_targetos"; then
+    AC_MSG_ERROR([--with-targetos=$with_targetos: not of the form <os><version>, <os><version>-simulator or <os><version>-macabi])
+  fi
+  case $targetos_os:$targetos_env in
+    macos: | ios: | ios:simulator | ios:macabi | tvos: | tvos:simulator \
+    | watchos: | watchos:simulator | xros: | xros:simulator \
+    | visionos: | visionos:simulator) ;;
+    *) AC_MSG_ERROR([--with-targetos=$with_targetos: unknown OS or environment]) ;;
+  esac
+  # One to three numbers up to 99 without leading zeros, the first not 0.
+  case .$targetos_vers. in
+    *[[!0-9.]]* | *..* | .0.* | *.0[[0-9]]* | *.[[0-9]][[0-9]][[0-9]]* | *.*.*.*.*.*)
+      AC_MSG_ERROR([--with-targetos=$with_targetos: the version must be N, N.N or N.N.N]) ;;
+  esac
+  case $target_cpu:$targetos_os:$targetos_env in
+    aarch64:* | aarch64_32:watchos: \
+    | x86_64*:macos: | x86_64*:*:simulator | x86_64*:ios:macabi \
+    | i?86:macos: | i?86:*:simulator \
+    | arm:ios: | armv6:ios: | armv7:ios: | armv7s:ios: | armv7k:watchos:) ;;
+    *) AC_MSG_ERROR([--with-targetos=$with_targetos: the platform does not exist for $target_cpu]) ;;
+  esac
+  if test $targetos_os = macos; then
+    case $targetos_vers in
+      10) AC_MSG_ERROR([--with-targetos=$with_targetos: macOS 10 needs a minor version]) ;;
+      10.[[0-4]] | 10.[[0-4]].* | [[1-9]] | [[1-9]].*)
+	AC_MSG_ERROR([--with-targetos=$with_targetos: macOS before 10.5 is not supported]) ;;
+      10.*)
+	if test $target_cpu = aarch64; then
+	  AC_MSG_ERROR([--with-targetos=$with_targetos: there is no macOS before 11.0 for $target_cpu])
+	fi ;;
+    esac
+  fi
+  case " $with_prebuilt_gcc_flags" in
+    *" -m"*-version-min=* | *" -mtargetos="*)
+      AC_MSG_ERROR([--with-targetos sets the platform and version, remove them from --with-prebuilt-gcc-flags]) ;;
+  esac
+  SYSROOT_CFLAGS_FOR_TARGET="${SYSROOT_CFLAGS_FOR_TARGET:+$SYSROOT_CFLAGS_FOR_TARGET }-mtargetos=$with_targetos"
+fi
+
 AC_ARG_WITH([debug-prefix-map],
   [AS_HELP_STRING([--with-debug-prefix-map='A=B C=D ...'],
 		  [map A to B, C to D ... in debug information])],

@@ -1,0 +1,4 @@
+# --with-targetos sets the minimum version of the target libraries.
+DARWIN_MIN_LIB_VERSION =
+DARWIN_MIN_CRT_VERSION =
+DARWIN_AARCH64_MIN_VERSION =

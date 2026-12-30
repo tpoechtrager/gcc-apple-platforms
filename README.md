@@ -605,6 +605,7 @@ make && make install
 - The environment variable of the deployment target (`IPHONEOS_DEPLOYMENT_TARGET`, `TVOS_DEPLOYMENT_TARGET`, `WATCHOS_DEPLOYMENT_TARGET`, `XROS_DEPLOYMENT_TARGET`) has to be set for the whole build, so that the runtime libraries get the platform. For a simulator, also set `SDKROOT` to the simulator SDK.
 - Mac Catalyst has no such variable: pass `-mtargetos=ios<version>-macabi` in `CFLAGS_FOR_TARGET`, `CXXFLAGS_FOR_TARGET` and `LDFLAGS_FOR_TARGET`, and use the macOS SDK.
 - The `EXTRA_TARGET_FLAGS` line overrides the macOS minimum versions that libgcc's Darwin makefiles add; use the option of the platform there.
+- `--with-targetos=ios15.0` (not in upstream GCC) sets the platform and minimum version of the runtime libraries instead: then neither the variable, the `-mtargetos=` flags nor the `EXTRA_TARGET_FLAGS` line are needed. The default of the compiler stays that of the triple.
 - `--enable-languages=c,c++,fortran` also builds gfortran, for iOS (arm64, armv7, armv7s, armv6) and the iOS Simulator (arm64, x86_64). libgfortran has `real(16)` through libquadmath on arm64 and the simulators, not on 32-bit ARM.
 
 ### Platform names in the triple
@@ -653,7 +654,7 @@ mkdir ios && cd ios
 make all-gcc && make install-gcc
 ```
 
-Then configure each further platform with its SDK. `$H` is the build tree of the compiler, as an absolute path. Give the same `--with-as`, `--with-ld` and `--with-dsymutil` paths as for the compiler, which has them built in:
+Then configure each further platform with its SDK. `$H` is the build tree of the compiler, as an absolute path. Give the same `--with-as`, `--with-ld` and `--with-dsymutil` paths as for the compiler, which has them built in. `--with-targetos` (not in upstream GCC) sets the platform and minimum version of the libraries, in the form of `-mtargetos=`:
 
 ```sh
 H=$PWD/ios
@@ -667,38 +668,46 @@ mkdir tvos && cd tvos
   --disable-libsanitizer --disable-libstdcxx-pch \
   --prefix=/opt/gcc-tvos \
   --with-prebuilt-gcc-build=$H \
-  --with-prebuilt-gcc-flags=-mtvos-version-min=15.0
-printf 'override EXTRA_TARGET_FLAGS += "%s" "%s"\n' \
-  DARWIN_MIN_LIB_VERSION=-mtvos-version-min=15.0 \
-  DARWIN_MIN_CRT_VERSION=-mtvos-version-min=15.0 >> Makefile
-make all-target && make install-target install-gcc-headers
+  --with-targetos=tvos15.0
+make all-target
 ```
 
-`/opt/gcc-tvos` then holds the libraries and headers of tvOS. Use them with the installed compiler in `/opt/gcc-ios`:
+Install them into a copy of the installed compiler, from which the files of its own platform are removed:
 
 ```sh
 T=aarch64-apple-darwin24
-V=$(/opt/gcc-ios/bin/$T-gcc -dumpfullversion)
-SDK=/path/to/AppleTVOS.sdk
-/opt/gcc-ios/bin/$T-g++ -mtvos-version-min=15.0 --sysroot=$SDK \
-  -nostdinc++ -isystem /opt/gcc-tvos/$T/include/c++/$V \
-  -isystem /opt/gcc-tvos/$T/include/c++/$V/$T \
-  -nostdinc -idirafter $SDK/usr/include -iframework $SDK/System/Library/Frameworks \
-  -B/opt/gcc-tvos/lib/gcc/$T/$V -B/opt/gcc-tvos/$T/lib/ \
-  -L/opt/gcc-tvos/$T/lib hello.cc
+cp -a /opt/gcc-ios /opt/gcc-tvos
+rm -rf /opt/gcc-tvos/lib/gcc/$T /opt/gcc-tvos/$T
+make install-target install-gcc-headers
 ```
 
-`-B` adds the GCC headers of tvOS. Without `-nostdinc`, the compiler also searches the fixed headers of its own SDK, before those of the tvOS SDK.
+This also removes the headers for GCC plugins (`lib/gcc/$T/<version>/plugin`), which a new installation of the libraries does not bring back.
+
+`/opt/gcc-tvos` is then a GCC for tvOS. Pass the platform and the SDK when you use it, because the default of the compiler does not change:
+
+```sh
+/opt/gcc-tvos/bin/$T-g++ -mtargetos=tvos15.0 --sysroot=/path/to/AppleTVOS.sdk hello.cc
+```
 
 The 32-bit ARM libraries can all come from one armv7 compiler. Keep `--target` of the architecture of the libraries, because libgcc chooses its files by it, and give the options that make the compiler like the one of that target:
 
-| `--target` | `--with-prebuilt-gcc-flags` |
-|---|---|
-| `armv6-apple-darwin<N>` | `"-march=armv6k+fp -mtune=arm1176jzf-s -marm -mios-version-min=4.2"` |
-| `armv7s-apple-darwin<N>` | `"-mcpu=swift"` |
-| `armv7k-apple-darwin<N>` | `"-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -mabi=aapcs16 -mwatchos-version-min=2.0"` |
+| `--target` | `--with-prebuilt-gcc-flags` | `--with-targetos` |
+|---|---|---|
+| `armv6-apple-darwin<N>` | `"-march=armv6k+fp -mtune=arm1176jzf-s -marm"` | `ios4.2` |
+| `armv7s-apple-darwin<N>` | `"-mcpu=swift"` | `ios6.0` |
+| `armv7k-apple-darwin<N>` | `"-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -mabi=aapcs16"` | `watchos2.0` |
 
 The other settings of the section on [32-bit ARM](#32-bit-arm) apply as well. arm64_32 needs a compiler of its own.
+
+The compiler looks for the libraries under its own target name. Where `--target` of the libraries differs from that of the compiler, as here, rename the directories after the installation (here for armv7k). Then pass the compiler the options of the table as well, the platform as `-mtargetos=`:
+
+```sh
+B=armv7-apple-darwin24 T=armv7k-apple-darwin24 P=/opt/gcc-armv7k
+V=$($P/bin/$B-gcc -dumpfullversion)
+mv $P/lib/gcc/$T $P/lib/gcc/$B
+mv $P/$T $P/$B
+mv $P/$B/include/c++/$V/$T $P/$B/include/c++/$V/$B
+```
 
 </blockquote>
 

@@ -15312,6 +15312,10 @@ prebuilt_gcc_flags=
 if test "x$with_prebuilt_gcc_build" != x && test "x$with_prebuilt_gcc_build" != xno; then
   prebuilt_gcc_build=$with_prebuilt_gcc_build
   prebuilt_gcc_flags=$with_prebuilt_gcc_flags
+  # For the check of prebuilt-gcc.sh: the top level adds this option too.
+  if test "x$with_targetos" != x; then
+    prebuilt_gcc_flags="${prebuilt_gcc_flags:+$prebuilt_gcc_flags }-mtargetos=$with_targetos"
+  fi
 fi
 
 
@@ -22015,7 +22019,7 @@ else
   lt_dlunknown=0; lt_dlno_uscore=1; lt_dlneed_uscore=2
   lt_status=$lt_dlunknown
   cat > conftest.$ac_ext <<_LT_EOF
-#line 22018 "configure"
+#line 22022 "configure"
 #include "confdefs.h"
 
 #if HAVE_DLFCN_H
@@ -22121,7 +22125,7 @@ else
   lt_dlunknown=0; lt_dlno_uscore=1; lt_dlneed_uscore=2
   lt_status=$lt_dlunknown
   cat > conftest.$ac_ext <<_LT_EOF
-#line 22124 "configure"
+#line 22128 "configure"
 #include "confdefs.h"
 
 #if HAVE_DLFCN_H

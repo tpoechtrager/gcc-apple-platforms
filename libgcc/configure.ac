@@ -539,7 +539,26 @@ case ${host} in
 *-*-darwin*)
   case " ${tmake_file} " in
   *" t-darwin-ehs "*)
-    # libgcc_s.1.dylib re-exports its own libgcc_ehs, not libSystem.
+    # libgcc_s.1.dylib re-exports its own libgcc_ehs, not libSystem.  The
+    # unwinder of libgcc_ehs finds its tables with keymgr, whose functions
+    # some SDKs lack.
+    cat > conftest.c <<EOF
+extern void _keymgr_get_and_lock_processwide_ptr (void);
+extern void _keymgr_set_and_unlock_processwide_ptr (void);
+extern void _keymgr_unlock_processwide_ptr (void);
+void (*keymgr_syms[[]]) (void) = {
+  _keymgr_get_and_lock_processwide_ptr,
+  _keymgr_set_and_unlock_processwide_ptr,
+  _keymgr_unlock_processwide_ptr
+};
+EOF
+    if AC_TRY_COMMAND([${CC-cc} -dynamiclib -nodefaultlibs -o conftest.dylib conftest.c -lSystem 1>&AS_MESSAGE_LOG_FD]); then
+      :
+    else
+      AC_MSG_NOTICE([libSystem lacks the keymgr functions, not building libgcc_ehs and libgcc_s.1.dylib])
+      tmake_file=`echo " ${tmake_file} " | sed -e 's/ t-darwin-ehs / /' -e 's, [[^ ]]*/t-darwin-ehs , ,' -e 's/ t-darwin-libgccs1 / /'`
+    fi
+    rm -f conftest.c conftest.dylib
     ;;
   *" t-darwin-libgccs1 "*)
     cat > conftest.c <<EOF
