@@ -2252,6 +2252,219 @@ merge_classes (enum x86_64_reg_class class1, enum x86_64_reg_class class2)
   return X86_64_SSE_CLASS;
 }
 
+#if TARGET_MACHO
+/* Return true if FIELD is a bit-field of integral type.  layout_decl
+   clears DECL_BIT_FIELD of an aligned bit-field whose size is the size
+   of an integer mode, but it keeps DECL_BIT_FIELD_TYPE.  Some front ends
+   also set DECL_BIT_FIELD for fields of aggregate type, which are not
+   bit-fields for the purpose of classification.  */
+
+static bool
+integral_bit_field_p (const_tree field)
+{
+  tree type = DECL_BIT_FIELD_TYPE (field);
+  return type != NULL_TREE && INTEGRAL_TYPE_P (type);
+}
+
+/* What Clang makes of a type of more than two eightbytes.  It describes
+   such a type by two classes only, so that the type is either one SSE
+   register or in memory.  These rules deliberately deviate from the psABI,
+   which puts a union with an array of several elements in memory, while
+   Clang gives such an array no class.  Follow Clang, because the objects of
+   both compilers have to work together.  */
+
+enum darwin_wide_class
+{
+  /* An array of several elements.  Clang gives it no class, so it does not
+     change the result of the union that contains it.  */
+  DARWIN_WIDE_NONE,
+  DARWIN_WIDE_SSE,
+  DARWIN_WIDE_MEMORY
+};
+
+static int classify_argument (machine_mode, const_tree,
+			      enum x86_64_reg_class [MAX_CLASSES], int,
+			      int &);
+
+/* The size of the widest vector register for an aggregate.  */
+
+static int
+darwin_native_vector_size (void)
+{
+  int size = TARGET_AVX512F ? 64 : TARGET_AVX ? 32 : 16;
+
+  /* Like Clang, go by the ISA of the translation unit, not by that of a
+     target attribute, but never use a register that the current function
+     does not have.  lto1 has no options of the translation unit, so only
+     those of the function apply there.  */
+  if (!in_lto_p && target_option_default_node)
+    {
+      HOST_WIDE_INT isa
+	= TREE_TARGET_OPTION (target_option_default_node)->x_ix86_isa_flags;
+      int unit = (isa & OPTION_MASK_ISA_AVX512F ? 64
+		  : isa & OPTION_MASK_ISA_AVX ? 32 : 16);
+      size = MIN (size, unit);
+    }
+  return size;
+}
+
+/* Classify TYPE of SIZE bytes, more than 16, at BIT_OFFSET from the start
+   of the outermost object being classified, like Clang does.  */
+
+static enum darwin_wide_class
+darwin_classify_wide (const_tree type, HOST_WIDE_INT size, int bit_offset,
+		      int &zero_width_bitfields)
+{
+  const int native = darwin_native_vector_size ();
+  const int compat = darwin_clang_abi_compat;
+  enum x86_64_reg_class subclasses[MAX_CLASSES];
+
+  if (size > 64)
+    return DARWIN_WIDE_MEMORY;
+
+  if (TREE_CODE (type) == ARRAY_TYPE)
+    {
+      tree elt_type = TREE_TYPE (type);
+      if (bit_offset % TYPE_ALIGN (TYPE_MAIN_VARIANT
+				   (strip_array_types (elt_type))))
+	return DARWIN_WIDE_MEMORY;
+      if (int_size_in_bytes (elt_type) != size || size > native)
+	return DARWIN_WIDE_NONE;
+      /* An array of one element is the element, but it has to fill the
+	 register by itself.  */
+      if (!TYPE_ATOMIC (elt_type)
+	  && darwin_classify_wide (elt_type, size, bit_offset,
+				   zero_width_bitfields) == DARWIN_WIDE_SSE)
+	return DARWIN_WIDE_SSE;
+      return DARWIN_WIDE_MEMORY;
+    }
+
+  if (!RECORD_OR_UNION_TYPE_P (type))
+    {
+      /* Only a vector is passed in one register.  */
+      if (size <= native
+	  && classify_argument (TYPE_MODE (type), type, subclasses,
+				bit_offset % 512, zero_width_bitfields) > 2)
+	return DARWIN_WIDE_SSE;
+      return DARWIN_WIDE_MEMORY;
+    }
+
+  if (size > native)
+    return DARWIN_WIDE_MEMORY;
+
+  /* Clang 12 and later do not require that each member of a union has the
+     size of the union.  */
+  const bool merge_union = (TREE_CODE (type) != RECORD_TYPE
+			    && !(compat != 0 && compat <= 11));
+  /* Whether the first eightbyte is SSE and whether the others are SSEUP.  */
+  bool sse = false, sseup = false;
+
+  for (tree field = TYPE_FIELDS (type); field; field = DECL_CHAIN (field))
+    {
+      if (TREE_CODE (field) != FIELD_DECL || DECL_PADDING_P (field))
+	continue;
+
+      tree field_type = TREE_TYPE (field);
+      if (field_type == error_mark_node)
+	continue;
+
+      if (integral_bit_field_p (field))
+	{
+	  /* An INTEGER class cannot be part of a vector register.  */
+	  if (DECL_NAME (field))
+	    return DARWIN_WIDE_MEMORY;
+	  continue;
+	}
+
+      /* A flexible array member.  */
+      if (!TYPE_SIZE (field_type))
+	return DARWIN_WIDE_MEMORY;
+
+      HOST_WIDE_INT field_size = int_size_in_bytes (field_type);
+      /* The type of a base class subobject can lack the tail padding.  */
+      if (RECORD_OR_UNION_TYPE_P (field_type))
+	field_size = ROUND_UP (field_size, TYPE_ALIGN_UNIT
+					     (TYPE_MAIN_VARIANT (field_type)));
+      HOST_WIDE_INT bit_pos = bit_offset + int_bit_position (field);
+      const bool base = DECL_FIELD_IS_BASE (field);
+
+      if (base)
+	{
+	  /* Since Clang 21, a base class that is not empty has to fill the
+	     register by itself.  */
+	  if ((compat == 0 || compat > 20)
+	      && field_size != size
+	      && !darwin_empty_field_p (field, true))
+	    return DARWIN_WIDE_MEMORY;
+	}
+      else
+	{
+	  if (!merge_union && field_size != size)
+	    return DARWIN_WIDE_MEMORY;
+	  if (bit_pos % TYPE_ALIGN (TYPE_MAIN_VARIANT
+				    (strip_array_types (field_type))))
+	    return DARWIN_WIDE_MEMORY;
+	}
+
+      if (field_size > 16)
+	{
+	  if (TYPE_ATOMIC (field_type))
+	    return DARWIN_WIDE_MEMORY;
+	  switch (darwin_classify_wide (field_type, field_size, bit_pos,
+					zero_width_bitfields))
+	    {
+	    case DARWIN_WIDE_NONE:
+	      break;
+	    case DARWIN_WIDE_SSE:
+	      sse = sseup = true;
+	      break;
+	    case DARWIN_WIDE_MEMORY:
+	      return DARWIN_WIDE_MEMORY;
+	    }
+	  continue;
+	}
+
+      if (TYPE_ATOMIC (strip_array_types (field_type)))
+	return DARWIN_WIDE_MEMORY;
+
+      int num = classify_argument (TYPE_MODE (field_type), field_type,
+				   subclasses, bit_pos % 512,
+				   zero_width_bitfields);
+      if (!num)
+	return DARWIN_WIDE_MEMORY;
+
+      /* A vector of 16 bytes keeps its classes at every offset.  */
+      if (num == 2
+	  && subclasses[0] == X86_64_SSE_CLASS
+	  && subclasses[1] == X86_64_SSEUP_CLASS)
+	{
+	  sse = sseup = true;
+	  continue;
+	}
+
+      /* Every other member must be SSE and lie in the first eightbyte.  */
+      for (int i = 0; i < num; i++)
+	switch (subclasses[i])
+	  {
+	  case X86_64_NO_CLASS:
+	    break;
+	  case X86_64_SSE_CLASS:
+	  case X86_64_SSEHF_CLASS:
+	  case X86_64_SSESF_CLASS:
+	  case X86_64_SSEDF_CLASS:
+	    if (bit_pos / 64 + i != 0)
+	      return DARWIN_WIDE_MEMORY;
+	    sse = true;
+	    break;
+	  default:
+	    return DARWIN_WIDE_MEMORY;
+	  }
+    }
+
+  return sse && sseup ? DARWIN_WIDE_SSE : DARWIN_WIDE_MEMORY;
+}
+#endif
+
 /* Classify the argument of type TYPE and mode MODE.
    CLASSES will be filled by the register class used to pass each word
    of the operand.  The number of words is returned.  In case the parameter
@@ -2299,6 +2512,23 @@ classify_argument (machine_mode mode, const_tree type,
       if (targetm.calls.must_pass_in_stack (arg))
 	return 0;
     }
+
+#if TARGET_MACHO
+  if (TARGET_64BIT && type && AGGREGATE_TYPE_P (type) && bytes > 16)
+    {
+      /* A packed union takes a vector register with any number of
+	 eightbytes, as in Clang.  */
+      if (bytes % 8 != 0 || bytes > 64
+	  || (darwin_classify_wide (type, bytes, bit_offset,
+				    zero_width_bitfields)
+	      != DARWIN_WIDE_SSE))
+	return 0;
+      classes[0] = X86_64_SSE_CLASS;
+      for (int i = 1; i < words; i++)
+	classes[i] = X86_64_SSEUP_CLASS;
+      return words;
+    }
+#endif
 
   if (type && (AGGREGATE_TYPE_P (type)
 	       || (TREE_CODE (type) == BITINT_TYPE && words > 1)))
@@ -2721,6 +2951,9 @@ classify_argument (machine_mode mode, const_tree type,
     case E_V16HImode:
     case E_V4DFmode:
     case E_V4DImode:
+#if TARGET_MACHO
+    case E_V2TImode:
+#endif
       classes[0] = X86_64_SSE_CLASS;
       classes[1] = X86_64_SSEUP_CLASS;
       classes[2] = X86_64_SSEUP_CLASS;
@@ -2734,6 +2967,9 @@ classify_argument (machine_mode mode, const_tree type,
     case E_V16SImode:
     case E_V32HImode:
     case E_V64QImode:
+#if TARGET_MACHO
+    case E_V4TImode:
+#endif
       classes[0] = X86_64_SSE_CLASS;
       classes[1] = X86_64_SSEUP_CLASS;
       classes[2] = X86_64_SSEUP_CLASS;
@@ -3115,6 +3351,21 @@ construct_container (machine_mode mode, machine_mode orig_mode,
 		tmpmode = OImode;
 		i += 3;
 		break;
+#if TARGET_MACHO
+	      /* A union in a ymm or zmm register that it does not fill.  */
+	      case 3:
+		gcc_assert (i == 0);
+		tmpmode = OImode;
+		i += 2;
+		break;
+	      case 5:
+	      case 6:
+	      case 7:
+		gcc_assert (i == 0);
+		tmpmode = XImode;
+		i += n - 1;
+		break;
+#endif
 	      case 8:
 		gcc_assert (i == 0
 			    && regclass[1] == X86_64_SSEUP_CLASS
@@ -3301,6 +3552,15 @@ function_arg_advance_64 (CUMULATIVE_ARGS *cum, machine_mode mode,
   if (!named && (VALID_AVX512F_REG_MODE (mode)
 		 || VALID_AVX256_REG_MODE (mode)))
     return 0;
+
+#if TARGET_MACHO
+  /* So is everything else that takes such a register, such as a BLKmode
+     aggregate or a vector of __int128.  */
+  enum x86_64_reg_class regclass[MAX_CLASSES];
+  if (!named
+      && classify_argument (mode, type, regclass, 0) > 2)
+    return 0;
+#endif
 
   if (!examine_argument (mode, type, 0, &int_nregs, &sse_nregs)
       && sse_nregs <= cum->sse_nregs && int_nregs <= cum->nregs)
@@ -3584,6 +3844,15 @@ function_arg_64 (const CUMULATIVE_ARGS *cum, machine_mode mode,
 		       ? X86_64_SSE_REGPARM_MAX
 		       : cum->sse_regno)
 		    : -1);
+
+#if TARGET_MACHO
+  /* Whatever takes a 256 or 512bit register is passed on the stack if it
+     is unnamed, not only the vector modes below.  */
+  enum x86_64_reg_class regclass[MAX_CLASSES];
+  if (!named
+      && classify_argument (mode, type, regclass, 0) > 2)
+    return NULL;
+#endif
 
   switch (mode)
     {
@@ -5366,6 +5635,9 @@ ix86_gimplify_va_arg (tree valist, tree type, gimple_seq *pre_p,
   rsize = CEIL (size, UNITS_PER_WORD);
 
   nat_mode = type_natural_mode (type, NULL, false);
+#if TARGET_MACHO
+  enum x86_64_reg_class regclass[MAX_CLASSES];
+#endif
   switch (nat_mode)
     {
     case E_V16HFmode:
@@ -5395,6 +5667,11 @@ ix86_gimplify_va_arg (tree valist, tree type, gimple_seq *pre_p,
     default:
       if (TARGET_MACHO && TYPE_EMPTY_P (type))
 	container = NULL_RTX;
+#if TARGET_MACHO
+      else if (classify_argument (nat_mode, type, regclass, 0) > 2)
+	/* See function_arg_64.  */
+	container = NULL_RTX;
+#endif
       else
 	container = construct_container (nat_mode, TYPE_MODE (type),
 					 type, 0, X86_64_REGPARM_MAX,
