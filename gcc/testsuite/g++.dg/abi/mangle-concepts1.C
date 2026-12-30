@@ -87,3 +87,5 @@ template void A2<int>::B<int>::f<int,int>();
 template<C auto N> void f7() {}
 // { dg-final { scan-assembler "_Z2f7ITnDk1CLi5EEvv" } }
 template void f7<5>();
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

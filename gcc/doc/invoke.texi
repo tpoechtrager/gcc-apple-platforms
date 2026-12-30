@@ -26233,10 +26233,13 @@ for the deployment target.  This is the default.  Use
 @item -fclang-abi-compat=@var{version}
 Follow the C++ ABI of the given version of Clang, as Clang's option of the
 same name does.  The only old version that is supported is @samp{4} (or
-@samp{4.0}), the ABI that the Clang of Xcode uses.  @samp{latest}, the
-default, and @samp{23} select the ABI of current Clang.  Other versions are
-rejected.  All object files that exchange C++ classes or templates have to use
-the same ABI, and libstdc++ and libgcc are built with the default.
+@samp{4.0}), the ABI that the Clang of Xcode uses.  @samp{latest},
+@samp{23} and @samp{23.0} select the ABI of current Clang.  Other versions are
+rejected.  The default is @samp{latest}, unless GCC was configured with
+@option{--with-clang-abi-compat}.  The option changes the ABI of C as well as
+of C++, for example of unions with vector members and of the alignment that
+@code{alignof} gives.  All object files that share such types have to use the
+same ABI, and libstdc++ and libgcc are built with the default.
 
 With @samp{4}, a class with a move constructor or move assignment operator is
 passed in registers as if it had none, and a copy constructor or copy

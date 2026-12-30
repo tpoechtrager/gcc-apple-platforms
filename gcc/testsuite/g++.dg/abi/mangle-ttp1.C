@@ -26,3 +26,5 @@ int main()
   h(b); // { dg-final { scan-assembler "_Z1hI1BEvT_IJLi42EEE" } }
   C<int>::j(b); // { dg-final { scan-assembler "_ZN1CIiE1jI1BEEvT_IJLi42EEE" } }
 }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

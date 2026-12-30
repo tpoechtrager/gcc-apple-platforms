@@ -11,3 +11,5 @@
 // { dg-final { scan-assembler "_Z2f2IiEvDTaztlT_EE" } }
 // { dg-final { scan-assembler "_Z2f3IiEvDTatT_E" } }
 // { dg-final { scan-assembler "_Z2f4IiEvDTaztlT_EE" } }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

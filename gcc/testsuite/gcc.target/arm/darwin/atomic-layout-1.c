@@ -46,3 +46,5 @@ int use (void) { return (int) gl + (int) gd; }
 
 /* { dg-final { scan-assembler "\\.(zerofill|comm|lcomm)\[^\n\]*_gl,8,3" } } */
 /* { dg-final { scan-assembler "\\.(zerofill|comm|lcomm)\[^\n\]*_gd,8,3" } } */
+
+/* { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } } */

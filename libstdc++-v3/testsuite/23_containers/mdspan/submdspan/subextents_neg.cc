@@ -46,3 +46,5 @@ static_assert(test_out_of_bounds(std::tuple{-1, 2}));            // { dg-error "
 // { dg-prune-output "static assertion failed" }
 // { dg-prune-output "__glibcxx_assert_fail" }
 // { dg-prune-output "non-constant condition" }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

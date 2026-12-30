@@ -22,3 +22,5 @@ void bar() {
   notdefined({});		// { dg-warning "calling convention" }
   baz();			// { dg-warning "calling convention" }
 }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

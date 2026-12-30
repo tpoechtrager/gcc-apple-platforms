@@ -49,3 +49,5 @@ main ()
 #endif
   return 0;
 }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

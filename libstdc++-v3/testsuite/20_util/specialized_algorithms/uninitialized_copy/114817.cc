@@ -37,3 +37,5 @@ int main()
   VERIFY( dst[0].val == src[0].val );
   VERIFY( dst[1].val == src[1].val );
 }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

@@ -102,3 +102,5 @@ void f26 (T<&fun> *) { }
 // { dg-final { scan-assembler "__Z3f26P1TIXadL_Z3funvEEE:" } }
 // { dg-final { scan-assembler "__Z2faITnDaXadsoiL_Z5arrayE4EEEvv:" } }
 // { dg-final { scan-assembler "__Z2fnIXcvPKiadL_Z6scalarEEEvv:" } }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }

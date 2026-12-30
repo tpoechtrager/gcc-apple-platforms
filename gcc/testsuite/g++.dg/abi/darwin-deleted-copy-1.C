@@ -72,3 +72,5 @@ M1 rm1 () { return gm1 (); }
 // { dg-final { scan-tree-dump {void fn2 \(struct N2 } "gimple" } }
 // { dg-final { scan-tree-dump {void fmoved \(struct Moved } "gimple" } }
 // { dg-final { scan-tree-dump-not {struct M1 & } "optimized" } }
+
+// { dg-additional-options "-fclang-abi-compat=latest" { target *-*-darwin* } }
