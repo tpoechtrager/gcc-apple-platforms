@@ -305,6 +305,7 @@ mkdir ios && cd ios
   --disable-libsanitizer --disable-libstdcxx-pch \
   --prefix=/opt/gcc-ios
 make all-gcc && make install-gcc
+cd ..
 ```
 
 Then configure each further platform with its SDK. `$H` is the build tree of the compiler, as an absolute path. Give the same `--with-as`, `--with-ld` and `--with-dsymutil` paths as for the compiler, which has them built in. `--with-targetos` (not in upstream GCC) sets the platform and minimum version of the libraries, in the form of `-mtargetos=`. The libraries get the default of `-fclang-abi-compat` of the compiler, and a `--with-clang-abi-compat` (not in upstream GCC) with another value stops the build:
@@ -450,7 +451,7 @@ Without a version option, environment variable or version in the target triple, 
 | iOS armv6 | iOS 4.2 |
 | tvOS | tvOS 9.0 |
 | watchOS | watchOS 2.0 |
-| watchOS arm64_32 | watchOS 5.0 |
+| watchOS arm64_32 | watchOS 5.0 for a `darwin<N>` target (also with `-arch arm64_32`), 2.0 for a watchOS target without a version, such as `arm64_32-apple-watchos` |
 | visionOS | visionOS 1.0 |
 | Mac Catalyst | 13.1 |
 | iOS and tvOS Simulator arm64 | 14.0 |

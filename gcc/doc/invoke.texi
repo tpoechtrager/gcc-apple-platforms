@@ -21569,7 +21569,9 @@ The @samp{ilp32} model is deprecated, except on Darwin.
 On Darwin (@samp{aarch64-*-darwin*}) targets, @samp{ilp32} selects arm64_32,
 the ABI of the Apple Watch with 32-bit pointers.  Compile and link with it,
 or with @option{-arch arm64_32}.  Where nothing else selects a platform, it
-is watchOS 5.0, or the version of the SDK if that is lower.  The compiler
+is watchOS 5.0, or the version of the SDK if that is lower.  A configured
+triple that names watchOS without a version, such as
+@samp{arm64_32-apple-watchos}, selects watchOS 2.0.  The compiler
 does not search the libraries of arm64_32 by itself unless it was configured
 for arm64_32.
 
