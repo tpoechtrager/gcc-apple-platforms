@@ -900,7 +900,8 @@ extern tree c_fully_fold (tree, bool, bool *, bool = false);
 extern tree c_wrap_maybe_const (tree, bool);
 extern tree c_common_truthvalue_conversion (location_t, tree);
 extern void c_apply_type_quals_to_decl (int, tree);
-extern tree c_sizeof_or_alignof_type (location_t, tree, bool, bool, int);
+extern tree c_sizeof_or_alignof_type (location_t, tree, bool, bool, int,
+				      bool = false);
 extern tree c_alignof_expr (location_t, tree);
 extern tree c_countof_type (location_t, tree);
 extern tree c_maxof_type (location_t, tree);

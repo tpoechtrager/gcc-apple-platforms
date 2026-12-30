@@ -345,3 +345,11 @@ along with GCC; see the file COPYING3.  If not see
 #undef X86_CUSTOM_FUNCTION_TEST
 #define X86_CUSTOM_FUNCTION_TEST \
   (flag_trampolines && flag_trampoline_impl == TRAMPOLINE_IMPL_HEAP) ? 0 : 1
+
+/* __alignof__ of an _Atomic complex type gives its ABI alignment, as in Clang,
+   which gives a complex type under _Atomic no preferred alignment.  */
+#define ALIGNOF_PREFERRED_ALIGNMENT(TYPE, ALIGN) \
+  (TYPE_ATOMIC (strip_array_types (TYPE))				\
+   && TREE_CODE (strip_array_types (TYPE)) == COMPLEX_TYPE		\
+   && !TYPE_USER_ALIGN (TYPE)						\
+   ? min_align_of_type (TYPE) * BITS_PER_UNIT : (ALIGN))

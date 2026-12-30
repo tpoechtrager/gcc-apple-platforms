@@ -22079,6 +22079,8 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 	  op1 = TREE_TYPE (op1);
 	bool std_alignof = (TREE_CODE (t) == ALIGNOF_EXPR
 			    && ALIGNOF_EXPR_STD_P (t));
+	bool alignas_p = (TREE_CODE (t) == ALIGNOF_EXPR
+			  && ALIGNOF_EXPR_ALIGNAS_P (t));
         if (!args)
 	  {
 	    /* When there are no ARGS, we are trying to evaluate a
@@ -22101,7 +22103,7 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
         if (TYPE_P (op1))
 	  r = cxx_sizeof_or_alignof_type (input_location,
 					  op1, TREE_CODE (t), std_alignof,
-					  complain & tf_error);
+					  complain & tf_error, alignas_p);
 	else
 	  r = cxx_sizeof_or_alignof_expr (input_location,
 					  op1, TREE_CODE (t), std_alignof,

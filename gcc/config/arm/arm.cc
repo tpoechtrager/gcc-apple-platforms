@@ -22596,7 +22596,12 @@ arm_darwin_preferred_alignment (tree type, unsigned int align)
   if (TYPE_USER_ALIGN (type))
     return align;
   if (TREE_CODE (type) == COMPLEX_TYPE)
-    type = TREE_TYPE (type);
+    {
+      /* Clang does not look through _Atomic here.  */
+      if (TYPE_ATOMIC (type))
+	return min_align_of_type (type) * BITS_PER_UNIT;
+      type = TREE_TYPE (type);
+    }
 
   tree mv = TYPE_MAIN_VARIANT (type);
   if (mv == long_long_integer_type_node

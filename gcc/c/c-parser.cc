@@ -4924,7 +4924,7 @@ c_parser_alignas_specifier (c_parser * parser)
       struct c_type_name *type = c_parser_type_name (parser);
       if (type != NULL)
 	ret = c_sizeof_or_alignof_type (loc, groktypename (type, NULL, NULL),
-					false, true, 1);
+					false, true, 1, /*alignas_p=*/true);
     }
   else
     ret = convert_lvalue_to_rvalue (loc,
