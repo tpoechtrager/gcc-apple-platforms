@@ -26245,7 +26245,9 @@ trivial.  The @code{packed} attribute applies to base classes too, and a class
 whose only members are unnamed bit-fields is empty.  32-bit ARM other than
 armv7k passes no empty class.  The names of constrained templates, of templates
 with @code{auto} parameters, of @code{__alignof__} and of some other
-expressions are mangled as in Clang 4.
+expressions are mangled as in Clang 4.  On x86_64, a union of more than 16
+bytes is passed in a vector register only if each of its members is as large as
+the union, and a base class does not have to fill that register.
 
 Some differences between Clang 4 and current Clang are not followed, among
 them that @code{alignof} returns the preferred alignment.
