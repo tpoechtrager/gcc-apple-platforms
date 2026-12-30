@@ -2134,6 +2134,7 @@ i[34567]86-*-darwin*)
 	with_arch_64=${with_arch_64:-core2}
 	tmake_file="${tmake_file} ${cpu_type}/t-darwin32-biarch t-slibgcc"
 	tm_file="${cpu_type}/darwin32-biarch.h ${tm_file} "
+	extra_options="${extra_options} ${cpu_type}/darwin.opt"
 	;;
 x86_64-*-darwin1[89]* | x86_64-*-darwin2*)
 	# Only 64b from now
@@ -2143,12 +2144,14 @@ x86_64-*-darwin1[89]* | x86_64-*-darwin2*)
 	# TODO: bump this for OS versions that require haswell.
 	with_arch=${with_arch:-core2}
 	tmake_file="${tmake_file} t-slibgcc"
+	extra_options="${extra_options} ${cpu_type}/darwin.opt"
 	;;
 x86_64-*-darwin*)
 	with_cpu=${with_cpu:-core2}
 	with_arch_64=${with_arch_64:-core2}
 	tmake_file="${tmake_file} ${cpu_type}/t-darwin64-biarch t-slibgcc"
 	tm_file="${cpu_type}/darwin64-biarch.h ${tm_file} "
+	extra_options="${extra_options} ${cpu_type}/darwin.opt"
 	;;
 i[34567]86-*-elfiamcu)
 	tm_file="${tm_file} i386/unix.h i386/att.h elfos.h newlib-stdint.h i386/iamcu.h"

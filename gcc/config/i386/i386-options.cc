@@ -3195,6 +3195,11 @@ ix86_option_override_internal (bool main_args_p,
      options.  */
   if (main_args_p)
     {
+#if TARGET_MACHO
+      opts->x_ix86_darwin_unit_vector_size
+	= (TARGET_AVX512F_P (opts->x_ix86_isa_flags) ? 64
+	   : TARGET_AVX_P (opts->x_ix86_isa_flags) ? 32 : 16);
+#endif
       opts->x_ix86_excess_precision
 	= opts->x_flag_excess_precision;
       opts->x_ix86_unsafe_math_optimizations

@@ -2408,17 +2408,9 @@ darwin_native_vector_size (void)
 
   /* Like Clang, go by the ISA of the translation unit, not by that of a
      target attribute, but never use a register that the current function
-     does not have.  lto1 has no options of the translation unit, so only
-     those of the function apply there.  */
-  if (!in_lto_p && target_option_default_node)
-    {
-      HOST_WIDE_INT isa
-	= TREE_TARGET_OPTION (target_option_default_node)->x_ix86_isa_flags;
-      int unit = (isa & OPTION_MASK_ISA_AVX512F ? 64
-		  : isa & OPTION_MASK_ISA_AVX ? 32 : 16);
-      size = MIN (size, unit);
-    }
-  return size;
+     does not have.  The size of the unit is streamed with the options of
+     each function, so that lto1 has it too.  */
+  return MIN (size, ix86_darwin_unit_vector_size);
 }
 
 /* Classify TYPE of SIZE bytes, more than 16, at BIT_OFFSET from the start
