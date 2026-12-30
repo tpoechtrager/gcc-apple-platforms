@@ -6425,6 +6425,7 @@ case ${target} in
 esac
 
 # --with-clang-abi-compat sets the default of -fclang-abi-compat=.
+clang_abi_compat=
 if test x${with_clang_abi_compat+set} = xset; then
 	case ${target} in
 	*-*-darwin*) ;;
@@ -6434,10 +6435,8 @@ if test x${with_clang_abi_compat+set} = xset; then
 		;;
 	esac
 	case ${with_clang_abi_compat} in
-	4 | 4.0)
-		tm_defines="$tm_defines DARWIN_CLANG_ABI_COMPAT_DEFAULT=4"
-		;;
-	latest | 23 | 23.0) ;;
+	4 | 4.0) clang_abi_compat=4 ;;
+	latest | 23 | 23.0) clang_abi_compat=latest ;;
 	*)
 		echo "--with-clang-abi-compat: invalid value" \
 		     "'${with_clang_abi_compat}', use '4' or 'latest'." 1>&2
@@ -6445,6 +6444,29 @@ if test x${with_clang_abi_compat+set} = xset; then
 		;;
 	esac
 fi
+# With --with-prebuilt-gcc-build the default is that of the compiler of DIR,
+# which builds the target libraries.
+case ${target} in
+*-*-darwin*)
+	if test x${with_prebuilt_gcc_build:-no} != xno \
+	   && test -f "${with_prebuilt_gcc_build}/gcc/Makefile"; then
+		dir_clang_abi_compat=`sed -n '/^tm_defines *=/s/.* DARWIN_CLANG_ABI_COMPAT_DEFAULT=\([^ ]*\).*/\1/p' "${with_prebuilt_gcc_build}/gcc/Makefile"`
+		: ${dir_clang_abi_compat:=latest}
+		if test x${clang_abi_compat} != x \
+		   && test x${clang_abi_compat} != x${dir_clang_abi_compat}; then
+			echo "--with-clang-abi-compat=${with_clang_abi_compat}:" \
+			     "the compiler of --with-prebuilt-gcc-build has" \
+			     "${dir_clang_abi_compat}." 1>&2
+			exit 1
+		fi
+		clang_abi_compat=${dir_clang_abi_compat}
+	fi
+	;;
+esac
+case ${clang_abi_compat} in
+"" | latest) ;;
+*) tm_defines="$tm_defines DARWIN_CLANG_ABI_COMPAT_DEFAULT=${clang_abi_compat}" ;;
+esac
 
 t=
 all_defaults="abi cpu cpu_32 cpu_64 arch arch_32 arch_64 tune tune_32 tune_64 schedule float mode fpu nan fp_32 odd_spreg_32 divide llsc mips-plt synci tls lxc1-sxc1 madd4 isa_spec compact-branches msa cmodel"

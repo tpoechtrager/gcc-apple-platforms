@@ -2874,6 +2874,9 @@ build would build: in the sources of the compiler, the host, the back end,
 the languages, the thread model, the @option{--with-as}, @option{--with-ld}
 and @option{--with-dsymutil} programs, or other settings of configure.  The
 system root may differ.
+On Darwin targets the new build takes the default of
+@option{-fclang-abi-compat=} from the compiler of @var{dir}, and
+@option{--with-clang-abi-compat} with another value is an error.
 
 @item --with-prebuilt-gcc-flags=@var{flags}
 Compiler options that are added to every command that compiles or links
