@@ -346,6 +346,7 @@ pack_ts_type_common_value_fields (struct bitpack_d *bp, tree expr)
      no streaming.  */
   bp_pack_value (bp, TYPE_PACKED (expr), 1);
   bp_pack_value (bp, TYPE_RESTRICT (expr), 1);
+  bp_pack_value (bp, TYPE_ATOMIC (expr), 1);
   bp_pack_value (bp, TYPE_USER_ALIGN (expr), 1);
   bp_pack_value (bp, TYPE_READONLY (expr), 1);
   unsigned vla_p;

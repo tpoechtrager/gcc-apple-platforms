@@ -372,6 +372,7 @@ unpack_ts_type_common_value_fields (struct bitpack_d *bp, tree expr)
      no streaming.  */
   TYPE_PACKED (expr) = (unsigned) bp_unpack_value (bp, 1);
   TYPE_RESTRICT (expr) = (unsigned) bp_unpack_value (bp, 1);
+  TYPE_ATOMIC (expr) = (unsigned) bp_unpack_value (bp, 1);
   TYPE_USER_ALIGN (expr) = (unsigned) bp_unpack_value (bp, 1);
   TYPE_READONLY (expr) = (unsigned) bp_unpack_value (bp, 1);
   TYPE_LANG_FLAG_0 (expr) = (unsigned) bp_unpack_value (bp, 1);
