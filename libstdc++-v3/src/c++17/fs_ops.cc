@@ -1320,6 +1320,30 @@ std::uintmax_t
 fs::remove_all(const path& p)
 {
   error_code ec;
+#if defined __APPLE__ && ! _GLIBCXX_HAVE_FDOPENDIR
+  if (p.empty())
+    return 0;
+  // Without fdopendir the iterator uses opendir, which follows an initial
+  // symlink.  Therefore, if remove_all is called on a symlink, the target is
+  // removed.  Call remove if we have a symlink.
+  auto p_status = symlink_status(p, ec);
+  if (!exists(p_status))
+    {
+      int err = ec.default_error_condition().value();
+      bool not_found = !ec || is_not_found_errno(err);
+      if (!not_found)
+	_GLIBCXX_THROW_OR_ABORT(filesystem_error("cannot remove all",
+						 p, ec));
+      return 0;
+    }
+  if (is_symlink(p_status))
+    {
+      if (!remove(p, ec))
+	_GLIBCXX_THROW_OR_ABORT(filesystem_error("cannot remove all",
+						 p, ec));
+      return 1;
+    }
+#endif
   uintmax_t count = 0;
   recursive_directory_iterator dir(p, directory_options{64|128}, ec);
   switch (ec.value()) // N.B. assumes ec.category() == std::generic_category()
@@ -1363,6 +1387,34 @@ fs::remove_all(const path& p)
 std::uintmax_t
 fs::remove_all(const path& p, error_code& ec)
 {
+#if defined __APPLE__ && ! _GLIBCXX_HAVE_FDOPENDIR
+  if (p.empty())
+    {
+      ec.clear();
+      return 0;
+    }
+  // Without fdopendir the iterator uses opendir, which follows an initial
+  // symlink.  Therefore, if remove_all is called on a symlink, the target is
+  // removed.  Call remove if we have a symlink.
+  auto p_status = symlink_status(p, ec);
+  if (!exists(p_status))
+    {
+      int err = ec.default_error_condition().value();
+      bool not_found = !ec || is_not_found_errno(err);
+      if (not_found)
+	{
+	  ec.clear();
+	  return 0;
+	}
+      return -1;
+    }
+  if (is_symlink(p_status))
+    {
+      if (remove(p, ec))
+	return 1;
+      return ec ? -1 : 0;
+    }
+#endif
   uintmax_t count = 0;
   recursive_directory_iterator dir(p, directory_options{64|128}, ec);
   switch (ec.value()) // N.B. assumes ec.category() == std::generic_category()
