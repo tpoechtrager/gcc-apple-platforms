@@ -4035,9 +4035,9 @@ arm_option_reconfigure_globals (void)
       arm_fp16_format = ARM_FP16_FORMAT_IEEE;
     }
 
-  /* Clang has __fp16 and _Float16 in the IEEE format on armv7k, which has the
-     conversion instructions.  */
-  if (arm_fp16_format == ARM_FP16_FORMAT_DEFAULT && TARGET_AAPCS16)
+  /* Clang has __fp16 and _Float16 in the IEEE format on every Apple platform,
+     also where libgcc converts them, and the headers of the SDKs use them.  */
+  if (arm_fp16_format == ARM_FP16_FORMAT_DEFAULT && TARGET_MACHO)
     arm_fp16_format = ARM_FP16_FORMAT_IEEE;
 
   if (arm_fp16_format == ARM_FP16_FORMAT_DEFAULT)
