@@ -1169,6 +1169,7 @@ AC_SUBST([am__untar])
 
 m4_include([../config/ax_pthread.m4])
 m4_include([../config/clang-plugin.m4])
+m4_include([../config/darwin-clock-gettime.m4])
 m4_include([../config/depstand.m4])
 m4_include([../config/gcc-plugin.m4])
 m4_include([../config/hwcaps.m4])

@@ -234,6 +234,17 @@ AC_CHECK_SIZEOF([void *])
 m4_include([plugin/configfrag.ac])
 
 # Check for functions needed.
+# On Darwin clock_gettime links for every deployment target, so the function
+# check below is not enough.
+case "$host" in
+  *-*-darwin*)
+    GCC_CHECK_DARWIN_CLOCK_GETTIME
+    if test $gcc_cv_darwin_clock_gettime = no; then
+      ac_cv_func_clock_gettime=no
+    fi
+    ;;
+esac
+
 AC_CHECK_FUNCS(getloadavg clock_gettime strtoull)
 AC_CHECK_FUNCS(aligned_alloc posix_memalign memalign _aligned_malloc)
 
