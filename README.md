@@ -20,7 +20,7 @@ On top of that, this fork adds:
   - Foundation, AppKit, Security, Network and XPC remain unsupported due to other GCC limitations (Objective-C generics, Clang attributes).
   - Enabled by default on Apple platforms. Other systems require a blocks runtime (`-fblocks -lBlocksRuntime`).
 - **Clang's attribute `using_if_exists`** for using-declarations in C++, which the libc++ headers of the Apple SDKs use.
-  - A name that is not found is no error. Unlike Clang, GCC keeps no placeholder: in a block or a class, a use of the name then finds a declaration of an enclosing scope.
+  - A name that is not found is no error. As in Clang, it hides declarations of enclosing scopes, and a use of it is an error.
 - **Built-in type traits in function signatures** such as `decltype(sizeof(__remove_pointer(T)))`, mangled as by Clang, on all targets.
 - **Native Darwin TLS** (`__thread`, `thread_local`) on all architectures.
   - ABI-compatible with Clang, including `_ZTW` wrappers, `_tlv_atexit` and DWARF locations.

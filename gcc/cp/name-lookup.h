@@ -434,6 +434,8 @@ enum class LOOK_want
   ANY_REACHABLE = 1 << 5,  /* Include reachable module declarations not
 			      normally visible to name lookup.  */
   KEEP_USING = 1 << 6,	   /* Don't strip USING_DECLs.  */
+  KEEP_UNRESOLVED = 1 << 7, /* Let lookup_member return the placeholder of a
+			       using_if_exists name that was not found.  */
 
   TYPE_NAMESPACE = TYPE | NAMESPACE,  /* Either NAMESPACE or TYPE.  */
 };

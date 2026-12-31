@@ -1630,6 +1630,10 @@ handle_using_decl (tree using_decl, tree t)
 {
   tree decl = USING_DECL_DECLS (using_decl);
 
+  /* A using_if_exists name that was not found.  */
+  if (USING_DECL_UNRESOLVED_P (using_decl))
+    return;
+
   gcc_assert (!processing_template_decl && decl);
 
   cp_emit_debug_info_for_using (decl, t);

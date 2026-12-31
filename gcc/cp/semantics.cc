@@ -4959,6 +4959,13 @@ finish_id_expression_1 (tree id_expression,
 
   if (id_expression == error_mark_node)
     return error_mark_node;
+  /* A using_if_exists name that was not found.  Returning an error also
+     prevents argument-dependent lookup, as in Clang.  */
+  else if (unresolved_using_p (decl))
+    {
+      diagnose_unresolved_using (location, decl);
+      return error_mark_node;
+    }
   /* If we have a template-id, then no further lookup is
      required.  If the template-id was for a template-class, we
      will sometimes have a TYPE_DECL at this point.  */

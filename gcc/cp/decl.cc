@@ -18871,6 +18871,16 @@ lookup_and_check_tag (enum tag_types tag_code, tree name,
     /* We found nothing.  */
     return NULL_TREE;
 
+  /* A using_if_exists name that was not found.  A declaration of the class
+     replaces it, anything else uses it.  */
+  if (unresolved_using_p (decl))
+    {
+      if (how != TAG_how::GLOBAL)
+	return NULL_TREE;
+      diagnose_unresolved_using (input_location, decl);
+      return error_mark_node;
+    }
+
   if (TREE_CODE (decl) == TREE_LIST)
     {
       auto_diagnostic_group d;

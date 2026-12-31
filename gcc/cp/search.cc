@@ -1251,6 +1251,10 @@ lookup_member (tree xbasetype, tree name, int protect, LOOK_want want,
   if (!rval)
     return NULL_TREE;
 
+  if (unresolved_using_p (rval)
+      && !bool (want & LOOK_want::KEEP_UNRESOLVED))
+    return NULL_TREE;
+
   /* [class.access]
 
      In the case of overloaded function names, access control is

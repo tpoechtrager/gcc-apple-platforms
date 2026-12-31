@@ -748,6 +748,13 @@ name_lookup::add_overload (tree fns)
 void
 name_lookup::add_value (tree new_val)
 {
+  /* The placeholder of a using_if_exists name loses against anything that is
+     found at the same level.  */
+  if (unresolved_using_p (new_val) && value)
+    return;
+  if (unresolved_using_p (value))
+    value = NULL_TREE;
+
   if (OVL_P (new_val) && (!value || OVL_P (value)))
     add_overload (new_val);
   else if (!value)
@@ -868,7 +875,9 @@ name_lookup::process_binding (tree scope, tree new_val, tree new_type)
 	  }
 	break;
       default:
-	if (bool (want & LOOK_want::TYPE_NAMESPACE))
+	if (bool (want & LOOK_want::TYPE_NAMESPACE)
+	    /* It hides types and namespaces too.  */
+	    && !unresolved_using_p (new_val))
 	  new_val = NULL_TREE;
       }
 
@@ -2126,7 +2135,8 @@ get_class_binding_direct (tree klass, tree name, LOOK_want want/*=NORMAL*/)
 	}
       else if (STAT_HACK_P (val))
 	val = want_type ? STAT_TYPE (val) : STAT_DECL (val);
-      else if (want_type && !DECL_DECLARES_TYPE_P (val))
+      else if (want_type && !DECL_DECLARES_TYPE_P (val)
+	       && !unresolved_using_p (val))
 	val = NULL_TREE;
     }
   else
@@ -2531,6 +2541,7 @@ member_vec_dedup (vec<tree, va_gc> *member_vec)
       tree to_type = NULL_TREE;
       tree to_using = NULL_TREE;
       tree marker = NULL_TREE;
+      tree unresolved = NULL_TREE;
       unsigned name_independent = ix;
 
       for (jx = ix; jx < len; jx++)
@@ -2559,6 +2570,11 @@ member_vec_dedup (vec<tree, va_gc> *member_vec)
 		continue;
 
 	      next = strip_using_decl (next);
+	      if (unresolved_using_p (next))
+		{
+		  unresolved = next;
+		  continue;
+		}
 	      if (TREE_CODE (next) == USING_DECL)
 		{
 		  to_using = next;
@@ -2596,6 +2612,11 @@ member_vec_dedup (vec<tree, va_gc> *member_vec)
 	  else
 	    current = stat_hack (current, to_type);
 	}
+
+      /* The placeholder of a using_if_exists name is only kept when nothing
+	 else has the name.  */
+      if (!current)
+	current = unresolved;
 
       for (unsigned kx = name_independent; kx > ix; --kx)
 	if (!current)
@@ -2857,6 +2878,12 @@ pop_local_binding (tree id, tree decl)
      for this identifier.  Remove that binding.  We don't have to
      clear HIDDEN_TYPE_BINDING_P, as the whole binding will be going
      away.  */
+
+  /* A declaration has replaced the placeholder of a using_if_exists name,
+     which is still on the list of the level.  */
+  if (unresolved_using_p (decl) && (!binding || binding->value != decl))
+    return;
+
   if (binding->value == decl)
     binding->value = NULL_TREE;
   else if (binding->type == decl)
@@ -2940,6 +2967,7 @@ strip_using_decl (tree decl, LOOK_want want/*=NORMAL*/)
   tree ctx;
   while (TREE_CODE (decl) == USING_DECL
 	 && !DECL_DEPENDENT_P (decl)
+	 && !USING_DECL_UNRESOLVED_P (decl)
 	 /* If KEEP_USING is set, don't strip USING_DECLs unless they name
 	    namespaces or are reflection-transparent.  */
 	 && (LIKELY (!bool (want & LOOK_want::KEEP_USING))
@@ -3002,6 +3030,17 @@ supplement_binding (cxx_binding *binding, tree decl)
 
   tree bval = binding->value;
   bool ok = true;
+
+  /* A declaration replaces the placeholder of a using_if_exists name, and
+     the placeholder does not replace a declaration.  */
+  if (unresolved_using_p (bval))
+    {
+      binding->value = decl;
+      return true;
+    }
+  if (bval && unresolved_using_p (decl))
+    return false;
+
   if (bval
       && TREE_CODE (bval) == TREE_LIST
       && name_independent_decl_p (TREE_VALUE (bval)))
@@ -4245,7 +4284,7 @@ pushdecl (tree decl, bool hiding)
 	  name_independent_p = name_independent_decl_p (decl);
 	}
 
-      if (old == error_mark_node)
+      if (old == error_mark_node || unresolved_using_p (old))
 	old = NULL_TREE;
 
       tree oldi, oldn;
@@ -5756,6 +5795,9 @@ do_nonmember_using_decl (name_lookup &lookup, bool fn_scope_p,
   tree type = *type_p;
   bool failed = false;
 
+  if (unresolved_using_p (value))
+    value = NULL_TREE;
+
   /* Shift the old and new bindings around so we're comparing class and
      enumeration names to each other.  */
   if (value && DECL_IMPLICIT_TYPEDEF_P (strip_using_decl (value)))
@@ -6309,13 +6351,16 @@ get_class_binding (tree name, cp_binding_level *scope)
   class_type = scope->this_entity;
 
   /* Get the type binding.  */
-  type_binding = lookup_member (class_type, name,
-				/*protect=*/2, /*want_type=*/true,
+  type_binding = lookup_member (class_type, name, /*protect=*/2,
+				LOOK_want::TYPE | LOOK_want::KEEP_UNRESOLVED,
 				tf_warning_or_error);
   /* Get the value binding.  */
-  value_binding = lookup_member (class_type, name,
-				 /*protect=*/2, /*want_type=*/false,
+  value_binding = lookup_member (class_type, name, /*protect=*/2,
+				 LOOK_want::KEEP_UNRESOLVED,
 				 tf_warning_or_error);
+  /* The type binding is only for types.  */
+  if (unresolved_using_p (type_binding))
+    type_binding = NULL_TREE;
 
   /* If we found either a type binding or a value binding, create a
      new binding object.  */
@@ -6521,6 +6566,18 @@ push_class_level_binding (tree name, tree x)
   return ok;
 }
 
+/* Diagnose a use at LOC of the placeholder DECL of a using_if_exists name
+   that was not found.  */
+
+void
+diagnose_unresolved_using (location_t loc, tree decl)
+{
+  auto_diagnostic_group d;
+  error_at (loc, "%qD was not declared: its using-declaration with "
+	    "%<using_if_exists%> found nothing", DECL_NAME (decl));
+  inform (DECL_SOURCE_LOCATION (decl), "using-declaration declared here");
+}
+
 /* Process and lookup a using decl SCOPE::lookup.name, filling in
    lookup.values & lookup.type.  Return a USING_DECL, or NULL_TREE on
    failure.  IF_EXISTS_P is true for the using_if_exists attribute, with
@@ -6712,16 +6769,31 @@ lookup_using_decl (tree scope, name_lookup &lookup, bool if_exists_p)
 	}
     }
 
+  /* A placeholder of another using-declaration does not count.  */
+  if (unresolved_using_p (lookup.value))
+    lookup.value = NULL_TREE;
+
   /* Did we find anything sane?  */
   if (dependent_p)
     ;
   else if (!lookup.value)
     {
-      /* Create no binding.  A use of the name is then diagnosed like any
-	 other use of an undeclared name.  */
       if (!if_exists_p)
-	error ("%qD has not been declared in %qD", lookup.name, scope);
-      return NULL_TREE;
+	{
+	  error ("%qD has not been declared in %qD", lookup.name, scope);
+	  return NULL_TREE;
+	}
+      /* Operators get no placeholder: overload resolution expects only
+	 functions under their names.  */
+      if (IDENTIFIER_ANY_OP_P (lookup.name) || UDLIT_OPER_P (lookup.name))
+	return NULL_TREE;
+
+      tree decl = build_lang_decl (USING_DECL, lookup.name, NULL_TREE);
+      USING_DECL_SCOPE (decl) = scope;
+      USING_DECL_IF_EXISTS_P (decl) = true;
+      USING_DECL_UNRESOLVED_P (decl) = true;
+      DECL_CONTEXT (decl) = current;
+      return decl;
     }
   else if (TREE_CODE (lookup.value) == TREE_LIST
 	   /* We can (independently) have ambiguous implicit typedefs.  */
@@ -7214,6 +7286,26 @@ push_using_decl_bindings (tree name, tree value)
   push_using_decl_bindings (nullptr, name, value);
 }
 
+/* Bind the name of USING_DECL, a placeholder of a using_if_exists name, in
+   the current namespace or block unless it has a declaration there.  */
+
+static void
+push_unresolved_using (tree using_decl)
+{
+  tree name = DECL_NAME (using_decl);
+
+  if (current_binding_level->kind == sk_namespace)
+    {
+      tree *slot = find_namespace_slot (current_namespace, name, true);
+      tree *mslot = get_fixed_binding_slot (slot, name,
+					    BINDING_SLOT_CURRENT, true);
+      if (!*mslot)
+	*mslot = using_decl;
+    }
+  else if (!find_local_binding (current_binding_level, name))
+    push_local_binding (name, using_decl, /*using=*/true);
+}
+
 /* Process a using declaration in non-class scope.  TYPENAME_P is true if
    the using decl had the typename keyword; this is important to record for
    a block-scope using declaration with a dependent scope (using a splice).
@@ -7233,6 +7325,14 @@ finish_nonmember_using_decl (tree scope, tree name, bool typename_p/*=false*/,
   tree using_decl = lookup_using_decl (scope, lookup, if_exists_p);
   if (!using_decl)
     return;
+
+  if (unresolved_using_p (using_decl))
+    {
+      if (current_binding_level->kind != sk_namespace)
+	add_decl_expr (using_decl);
+      push_unresolved_using (using_decl);
+      return;
+    }
 
   if (typename_p)
     USING_DECL_TYPENAME_P (using_decl) = true;
@@ -7359,6 +7459,9 @@ qualify_lookup (tree val, LOOK_want want)
 {
   if (val == NULL_TREE)
     return false;
+
+  if (unresolved_using_p (val))
+    return true;
 
   if (bool (want & LOOK_want::TYPE))
     {
@@ -7949,6 +8052,9 @@ lookup_qualified_name (tree scope, tree name, LOOK_want want, bool complain)
 	  /* If we have a known type overload, pull it out.  This can happen
 	     for using decls.  */
 	  t = maybe_strip_ovl (t, want);
+
+	  if (unresolved_using_p (t))
+	    t = NULL_TREE;
 	}
     }
   else if (cxx_dialect != cxx98 && TREE_CODE (scope) == ENUMERAL_TYPE)
