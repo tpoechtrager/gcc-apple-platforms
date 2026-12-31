@@ -2505,6 +2505,143 @@ write_local_name (tree function, const tree local_entity,
     }
 }
 
+/* Return the name that Clang gives the built-in trait KIND in a mangled
+   name, or NULL if Clang lacks the trait or cannot mangle it.  */
+
+static const char *
+clang_trait_name (cp_trait_kind kind)
+{
+  switch (kind)
+    {
+    /* libc++ uses this spelling with Clang and __remove_reference with
+       GCC.  Clang has only the former.  */
+    case CPTK_REMOVE_REFERENCE:
+      return "__remove_reference_t";
+
+    /* Clang mangles __is_literal_type under its other name.  */
+    case CPTK_IS_LITERAL_TYPE:
+      return "__is_literal";
+
+    /* Clang has __array_rank but does not mangle it.  */
+    case CPTK_RANK:
+    /* Clang does not have these.  */
+    case CPTK_BASES:
+    case CPTK_DIRECT_BASES:
+    case CPTK_IS_DEDUCIBLE:
+    case CPTK_IS_INVOCABLE:
+    case CPTK_IS_NOTHROW_INVOCABLE:
+    case CPTK_IS_STRUCTURAL:
+    case CPTK_TYPE_ORDER:
+      return NULL;
+
+    default:
+      return cp_traits[kind].name;
+    }
+}
+
+/* Write the built-in trait NAME as a vendor extension.  */
+
+static void
+write_trait_name (const char *name)
+{
+  write_char ('u');
+  write_unsigned_number (strlen (name));
+  write_identifier (name);
+}
+
+/* Return the type that the non-dependent built-in type trait TYPE stands
+   for.  */
+
+static tree
+resolve_trait_type (tree type)
+{
+  processing_template_decl_sentinel ptds;
+  tree result = finish_trait_type (TRAIT_TYPE_KIND (type),
+				   TRAIT_TYPE_TYPE1 (type),
+				   TRAIT_TYPE_TYPE2 (type), tf_none);
+  if (result == error_mark_node)
+    return type;
+  return cp_build_qualified_type (result, (cp_type_quals (result)
+					   | cp_type_quals (type)));
+}
+
+/* Mangle the dependent built-in type trait TYPE as Clang does:
+
+     <type> ::= u <source-name> <template-args>
+
+   Clang treats __type_pack_element as a built-in template.  */
+
+static void
+write_trait_type (tree type)
+{
+  cp_trait_kind kind = TRAIT_TYPE_KIND (type);
+  const char *name = clang_trait_name (kind);
+
+  if (!name)
+    error ("use of built-in trait %qT in function signature; "
+	   "use library traits instead", type);
+  else if (kind == CPTK_TYPE_PACK_ELEMENT)
+    {
+      tree id = get_identifier (name);
+      if (!find_substitution (id))
+	{
+	  write_source_name (id);
+	  add_substitution (id);
+	}
+      write_char ('I');
+      /* Clang converts a constant index to size_t.  */
+      tree index;
+      {
+	processing_template_decl_sentinel ptds (/*reset=*/false);
+	++processing_template_decl;
+	index = fold_non_dependent_expr (TRAIT_TYPE_TYPE1 (type), tf_none);
+      }
+      if (TREE_CODE (index) == INTEGER_CST)
+	index = fold_convert (size_type_node, index);
+      write_template_arg (index);
+      write_char ('J');
+      for (tree elt : tree_vec_range (TRAIT_TYPE_TYPE2 (type)))
+	write_template_arg (elt);
+      write_string ("EE");
+    }
+  else
+    {
+      write_trait_name (name);
+      write_char ('I');
+      write_type (TRAIT_TYPE_TYPE1 (type));
+      write_char ('E');
+    }
+}
+
+/* Mangle the dependent built-in trait expression EXPR as Clang does:
+
+     <expression> ::= u <source-name> <type>* E  */
+
+static void
+write_trait_expr (tree expr)
+{
+  const char *name = clang_trait_name (TRAIT_EXPR_KIND (expr));
+
+  if (!name)
+    {
+      error ("use of built-in trait %qE in function signature; "
+	     "use library traits instead", expr);
+      return;
+    }
+
+  write_trait_name (name);
+  write_type (TRAIT_EXPR_TYPE1 (expr));
+  if (tree type2 = TRAIT_EXPR_TYPE2 (expr))
+    {
+      if (TREE_CODE (type2) == TREE_VEC)
+	for (tree elt : tree_vec_range (type2))
+	  write_type (elt);
+      else
+	write_type (type2);
+    }
+  write_char ('E');
+}
+
 /* Non-terminals <type> and <CV-qualifier>.
 
      <type> ::= <builtin-type>
@@ -2544,6 +2681,14 @@ write_type (tree type)
 
   if (type == error_mark_node)
     return;
+
+  /* G++ keeps a built-in trait with non-dependent arguments in a template.
+     As Clang does, mangle the type that it stands for.  */
+  if (TREE_CODE (type) == TRAIT_TYPE
+      && !uses_template_parms (TRAIT_TYPE_TYPE1 (type))
+      && !(TRAIT_TYPE_TYPE2 (type)
+	   && uses_template_parms (TRAIT_TYPE_TYPE2 (type))))
+    type = resolve_trait_type (type);
 
   type = canonicalize_for_substitution (type);
   if (find_substitution (type))
@@ -2840,8 +2985,7 @@ write_type (tree type)
 	      break;
 
 	    case TRAIT_TYPE:
-	      error ("use of built-in trait %qT in function signature; "
-		     "use library traits instead", type);
+	      write_trait_type (type);
 	      break;
 
 	    case PACK_INDEX_TYPE:
@@ -3633,6 +3777,8 @@ write_expression (tree expr)
 	   && TREE_CODE (TREE_OPERAND (expr, 0)) == REAL_CST)
     write_template_arg_literal (fold_convert (TREE_TYPE (expr),
 					      TREE_OPERAND (expr, 0)));
+  else if (code == TRAIT_EXPR)
+    write_trait_expr (expr);
   else if (code == PARM_DECL && DECL_ARTIFICIAL (expr))
     {
       gcc_assert (id_equal (DECL_NAME (expr), "this"));
@@ -4203,11 +4349,6 @@ write_expression (tree expr)
 	{
 	  switch (code)
 	    {
-	    case TRAIT_EXPR:
-	      error ("use of built-in trait %qE in function signature; "
-		     "use library traits instead", expr);
-	      break;
-
 	    default:
 	      sorry ("mangling %C", code);
 	      break;
