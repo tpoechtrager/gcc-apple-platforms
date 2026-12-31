@@ -2646,6 +2646,13 @@ set_class_bindings (tree klass, int extra)
     {
       CLASSTYPE_MEMBER_VEC (klass) = member_vec;
       member_vec->qsort (member_name_cmp);
+
+      /* The module code builds the vector of a class template outside of any
+	 template, but member_vec_dedup makes a typename type of a dependent
+	 "using typename".  */
+      processing_template_decl_sentinel ptds (/*reset=*/false);
+      if (!processing_template_decl && uses_template_parms (klass))
+	++processing_template_decl;
       member_vec_dedup (member_vec);
     }
 
