@@ -1777,20 +1777,42 @@ AC_DEFUN([GLIBCXX_ENABLE_LIBSTDCXX_TIME], [
       darwin*)
         ac_has_nanosleep=yes
         ac_has_sched_yield=yes
-        case "${target_os}" in
-          darwin1[[6-9]]* | darwin2*)
-            # clock_gettime() is available from Darwin12.  32-bit ARM iOS
-            # and watchOS have it only from iOS 10 and watchOS 3, after
-            # most of the devices.
-            case "${host}" in
-              arm-* | armv*) ;;
-              *)
-                ac_has_clock_monotonic=yes
-                ac_has_clock_realtime=yes
-                ;;
-            esac
-            ;;
-        esac
+        # The target triple does not say which is the oldest system that the
+        # library has to run on, so ask the compiler.  clock_gettime() came
+        # with macOS 10.12, iOS 10, tvOS 10 and watchOS 3, and every
+        # visionOS has it.  Mac Catalyst has the macro of iOS.
+        AC_MSG_CHECKING([for clock_gettime in the deployment target])
+        AC_COMPILE_IFELSE([AC_LANG_PROGRAM(
+          [[#if defined __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__
+             #if __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ < 101200
+             #error no clock_gettime
+             #endif
+            #elif defined __ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__
+             #if __ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__ < 100000
+             #error no clock_gettime
+             #endif
+            #elif defined __ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__
+             #if __ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__ < 100000
+             #error no clock_gettime
+             #endif
+            #elif defined __ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__
+             #if __ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__ < 30000
+             #error no clock_gettime
+             #endif
+            #elif !defined __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__
+             #error unknown platform
+            #endif
+            #include <time.h>
+          ]],
+          [[
+            timespec tp;
+            clock_gettime(CLOCK_MONOTONIC, &tp);
+            clock_gettime(CLOCK_REALTIME, &tp);
+          ]])], [ac_has_darwin_clock_gettime=yes],
+          [ac_has_darwin_clock_gettime=no])
+        AC_MSG_RESULT($ac_has_darwin_clock_gettime)
+        ac_has_clock_monotonic=$ac_has_darwin_clock_gettime
+        ac_has_clock_realtime=$ac_has_darwin_clock_gettime
         ;;
       # VxWorks has nanosleep as soon as the kernel is configured with
       # INCLUDE_POSIX_TIMERS, which is normally/most-often the case.

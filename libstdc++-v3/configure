@@ -21486,20 +21486,57 @@ ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
       darwin*)
         ac_has_nanosleep=yes
         ac_has_sched_yield=yes
-        case "${target_os}" in
-          darwin1[6-9]* | darwin2*)
-            # clock_gettime() is available from Darwin12.  32-bit ARM iOS
-            # and watchOS have it only from iOS 10 and watchOS 3, after
-            # most of the devices.
-            case "${host}" in
-              arm-* | armv*) ;;
-              *)
-                ac_has_clock_monotonic=yes
-                ac_has_clock_realtime=yes
-                ;;
-            esac
-            ;;
-        esac
+        # The target triple does not say which is the oldest system that the
+        # library has to run on, so ask the compiler.  clock_gettime() came
+        # with macOS 10.12, iOS 10, tvOS 10 and watchOS 3, and every
+        # visionOS has it.  Mac Catalyst has the macro of iOS.
+        { $as_echo "$as_me:${as_lineno-$LINENO}: checking for clock_gettime in the deployment target" >&5
+$as_echo_n "checking for clock_gettime in the deployment target... " >&6; }
+        cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#if defined __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__
+             #if __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ < 101200
+             #error no clock_gettime
+             #endif
+            #elif defined __ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__
+             #if __ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__ < 100000
+             #error no clock_gettime
+             #endif
+            #elif defined __ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__
+             #if __ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__ < 100000
+             #error no clock_gettime
+             #endif
+            #elif defined __ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__
+             #if __ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__ < 30000
+             #error no clock_gettime
+             #endif
+            #elif !defined __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__
+             #error unknown platform
+            #endif
+            #include <time.h>
+
+int
+main ()
+{
+
+            timespec tp;
+            clock_gettime(CLOCK_MONOTONIC, &tp);
+            clock_gettime(CLOCK_REALTIME, &tp);
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_cxx_try_compile "$LINENO"; then :
+  ac_has_darwin_clock_gettime=yes
+else
+  ac_has_darwin_clock_gettime=no
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.$ac_ext
+        { $as_echo "$as_me:${as_lineno-$LINENO}: result: $ac_has_darwin_clock_gettime" >&5
+$as_echo "$ac_has_darwin_clock_gettime" >&6; }
+        ac_has_clock_monotonic=$ac_has_darwin_clock_gettime
+        ac_has_clock_realtime=$ac_has_darwin_clock_gettime
         ;;
       # VxWorks has nanosleep as soon as the kernel is configured with
       # INCLUDE_POSIX_TIMERS, which is normally/most-often the case.
@@ -53661,7 +53698,7 @@ $as_echo "$glibcxx_cv_libbacktrace_atomics" >&6; }
     CXXFLAGS='-O0 -S'
 
     cat > conftest.$ac_ext << EOF
-#line 53664 "configure"
+#line 53701 "configure"
 #include <stddef.h>
 int main()
 {
