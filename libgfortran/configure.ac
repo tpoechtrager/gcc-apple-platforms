@@ -324,6 +324,12 @@ case "$host" in
       : ${ac_cv_func_getentropy=no}
       : ${ac_cv_func_mkostemp=no}
     fi
+    # strndup has the same first versions as strnlen.
+    GCC_CHECK_DARWIN_DEPLOYMENT_TARGET([strnlen], 1070, 40300, 0, 0)
+    if test $gcc_cv_darwin_has_strnlen = no; then
+      : ${ac_cv_func_strndup=no}
+      : ${ac_cv_func_strnlen=no}
+    fi
     ;;
 esac
 

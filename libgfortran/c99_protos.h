@@ -28,6 +28,10 @@ see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see
 /* string functions */
 #ifndef HAVE_STRNLEN
 #define HAVE_STRNLEN 1
+/* <string.h> may declare strnlen although the system does not have it, as on
+   Darwin, so the replacement has a name of its own.  */
+#undef strnlen
+#define strnlen gf_strnlen
 extern size_t strnlen(const char *, size_t);
 #endif
 

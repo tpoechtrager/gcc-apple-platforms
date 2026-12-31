@@ -53,6 +53,9 @@ see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see
 
 #ifndef HAVE_STRNLEN
 #define HAVE_STRNLEN 1
+/* The name that c99_protos.h, which is not included here, gives it.  */
+#undef strnlen
+#define strnlen gf_strnlen
 size_t strnlen (const char *, size_t);
 
 size_t

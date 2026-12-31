@@ -107,6 +107,11 @@ strnlen (const char *s, size_t maxlen)
 
 
 #ifndef HAVE_STRNDUP
+/* <string.h> may declare strndup although the system does not have it, as on
+   Darwin, so the replacement has a name of its own.  */
+#undef strndup
+#define strndup gf_strndup
+
 static char *
 strndup (const char *s, size_t n)
 {
