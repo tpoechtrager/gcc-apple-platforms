@@ -368,7 +368,7 @@
           (any_fix:<VCONVERT>
             (match_operand:V_VLSF 2 "register_operand"))
           (match_operand:<VCONVERT> 3 "register_operand")))]
-  "TARGET_VECTOR && can_create_pseudo_p ()"
+  "TARGET_VECTOR && !TARGET_XTHEADVECTOR && can_create_pseudo_p ()"
   "#"
   "&& 1"
   [(const_int 0)]
@@ -410,7 +410,7 @@
 	  (any_fix:VWCONVERTI
 	    (match_operand:<VNCONVERT> 2 "register_operand"))
           (match_operand:VWCONVERTI 3 "register_operand")))]
-  "TARGET_VECTOR && can_create_pseudo_p ()"
+  "TARGET_VECTOR && !TARGET_XTHEADVECTOR && can_create_pseudo_p ()"
   "#"
   "&& 1"
   [(const_int 0)]
@@ -452,7 +452,7 @@
           (any_fix:<VNCONVERT>
             (match_operand:V_VLSF 2 "register_operand"))
           (match_operand:<VNCONVERT> 3 "register_operand")))]
-  "TARGET_VECTOR && can_create_pseudo_p ()"
+  "TARGET_VECTOR && !TARGET_XTHEADVECTOR && can_create_pseudo_p ()"
   "#"
   "&& 1"
   [(const_int 0)]
@@ -1561,38 +1561,6 @@
     DONE;
   }
   [(set_attr "type" "vmalu")])
-
-;; Optimization pattern for early break auto-vectorization
-;; vcond_mask_len (mask, ones, zeros, len, bias) + vlmax popcount
-;; -> non vlmax popcount (mask, len)
-(define_insn_and_split "*vcond_mask_len_popcount_<VB_VLS:mode><P:mode>"
-  [(set (match_operand:P 0 "register_operand")
-    (popcount:P
-     (unspec:VB_VLS [
-      (unspec:VB_VLS [
-       (match_operand:VB_VLS 1 "register_operand")
-       (match_operand:VB_VLS 2 "const_1_operand")
-       (match_operand:VB_VLS 3 "const_0_operand")
-       (match_operand 4 "autovec_length_operand")
-       (match_operand 5 "const_0_operand")] UNSPEC_SELECT_MASK)
-      (match_operand 6 "autovec_length_operand")
-      (const_int 1)
-      (reg:SI VL_REGNUM)
-      (reg:SI VTYPE_REGNUM)] UNSPEC_VPREDICATE)))]
-  "TARGET_VECTOR
-   && can_create_pseudo_p ()
-   && riscv_vector::get_vector_mode (Pmode, GET_MODE_NUNITS (<VB_VLS:MODE>mode)).exists ()"
-  "#"
-  "&& 1"
-  [(const_int 0)]
-  {
-    riscv_vector::emit_nonvlmax_insn (
-	code_for_pred_popcount (<VB_VLS:MODE>mode, Pmode),
-	riscv_vector::CPOP_OP,
-	operands, operands[4]);
-    DONE;
-  }
-  [(set_attr "type" "vector")])
 
 ;; vzext.vf2 + vsll = vwsll.
 (define_insn_and_split "*vwsll_zext1_<mode>"

@@ -3831,7 +3831,8 @@ hint_time_bonus (cgraph_node *node, const ipa_call_estimates &estimates)
 {
   sreal result = 0;
   ipa_hints hints = estimates.hints;
-  if (hints & (INLINE_HINT_loop_iterations | INLINE_HINT_loop_stride))
+  if (hints & (INLINE_HINT_loop_iterations | INLINE_HINT_loop_stride
+	       | INLINE_HINT_loop_not_looping))
     result += opt_for_fn (node->decl, param_ipa_cp_loop_hint_bonus);
 
   sreal bonus_for_one = opt_for_fn (node->decl, param_ipa_cp_loop_hint_bonus);
@@ -3841,6 +3842,9 @@ hint_time_bonus (cgraph_node *node, const ipa_call_estimates &estimates)
 
   if (hints & INLINE_HINT_loop_stride)
     result += estimates.loops_with_known_strides * bonus_for_one;
+
+  if (hints & INLINE_HINT_loop_not_looping)
+    result += estimates.loops_not_looping * bonus_for_one;
 
   return result;
 }
@@ -5191,12 +5195,19 @@ update_counts_for_self_gen_clones (cgraph_node *orig_node,
     {
       if (cs->callee->ultimate_alias_target () == orig_node)
 	{
+	  /* Count only edges whose caller and edge counts are IPA so DEN
+	     matches the exact set of edges divided below; skip division
+	     when DEN <= 1 since there is nothing to split.  */
 	  unsigned den = 0;
 	  for (cgraph_edge *e = cs; e; e = get_next_cgraph_edge_clone (e))
 	    if (e->callee->ultimate_alias_target () == orig_node
 		&& processed_edges.contains (e))
-	      den++;
-	  if (den > 0)
+	      {
+		gcc_checking_assert (e->count.compatible_p (e->caller->count));
+		if (e->caller->count.ipa_p () && e->count.ipa_p ())
+		  den++;
+	      }
+	  if (den > 1)
 	    for (cgraph_edge *e = cs; e; e = get_next_cgraph_edge_clone (e))
 	      if (e->callee->ultimate_alias_target () == orig_node
 		  && processed_edges.contains (e)
@@ -5206,6 +5217,7 @@ update_counts_for_self_gen_clones (cgraph_node *orig_node,
 		     modified by IPA code, but so far it does not seem
 		     to be worth the effort.  With local counts the profile
 		     will not propagate at IPA level.  */
+		  && e->caller->count.ipa_p ()
 		  && e->count.ipa_p ())
 		e->count /= den;
 	}
