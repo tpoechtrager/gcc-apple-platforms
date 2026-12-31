@@ -3,7 +3,7 @@
 template <int> struct A { };
 
 template <class T>
-int foo (A<__is_empty (T)>* = 0); // { dg-error "built-in trait" }
+int foo (A<__is_empty (T)>* = 0); // mangled as in Clang
 
 int main ()
 {

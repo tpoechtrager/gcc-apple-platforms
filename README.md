@@ -21,6 +21,7 @@ On top of that, this fork adds:
   - Enabled by default on Apple platforms. Other systems require a blocks runtime (`-fblocks -lBlocksRuntime`).
 - **Clang's attribute `using_if_exists`** for using-declarations in C++, which the libc++ headers of the Apple SDKs use.
   - A name that is not found is no error. Unlike Clang, GCC keeps no placeholder: in a block or a class, a use of the name then finds a declaration of an enclosing scope.
+- **Built-in type traits in function signatures** such as `decltype(sizeof(__remove_pointer(T)))`, mangled as by Clang, on all targets.
 - **Native Darwin TLS** (`__thread`, `thread_local`) on all architectures.
   - ABI-compatible with Clang, including `_ZTW` wrappers, `_tlv_atexit` and DWARF locations.
   - Older deployment targets (macOS < 10.7, iOS < 8, or < 9 on 32-bit ARM and in the iOS Simulator) fall back to emulated TLS with a warning instead of Clang's error.
