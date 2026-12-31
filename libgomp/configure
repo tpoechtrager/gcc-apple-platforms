@@ -15692,7 +15692,7 @@ case "$host" in
   *-*-darwin*)
     { $as_echo "$as_me:${as_lineno-$LINENO}: checking for clock_gettime in the deployment target" >&5
 $as_echo_n "checking for clock_gettime in the deployment target... " >&6; }
-if ${gcc_cv_darwin_clock_gettime+:} false; then :
+if ${gcc_cv_darwin_has_clock_gettime+:} false; then :
   $as_echo_n "(cached) " >&6
 else
   cat confdefs.h - <<_ACEOF >conftest.$ac_ext
@@ -15713,35 +15713,34 @@ else
        #if __ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__ < 30000
        #error no clock_gettime
        #endif
-      #elif !defined __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__
+      #elif defined __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__
+       #if __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__ < 0
+       #error no clock_gettime
+       #endif
+      #else
        #error unknown platform
       #endif
-      #include <time.h>
 
 int
 main ()
 {
-
-      struct timespec tp;
-      clock_gettime (CLOCK_MONOTONIC, &tp);
-      clock_gettime (CLOCK_REALTIME, &tp);
 
   ;
   return 0;
 }
 _ACEOF
 if ac_fn_c_try_compile "$LINENO"; then :
-  gcc_cv_darwin_clock_gettime=yes
+  gcc_cv_darwin_has_clock_gettime=yes
 else
-  gcc_cv_darwin_clock_gettime=no
+  gcc_cv_darwin_has_clock_gettime=no
 fi
 rm -f core conftest.err conftest.$ac_objext conftest.$ac_ext
 fi
-{ $as_echo "$as_me:${as_lineno-$LINENO}: result: $gcc_cv_darwin_clock_gettime" >&5
-$as_echo "$gcc_cv_darwin_clock_gettime" >&6; }
+{ $as_echo "$as_me:${as_lineno-$LINENO}: result: $gcc_cv_darwin_has_clock_gettime" >&5
+$as_echo "$gcc_cv_darwin_has_clock_gettime" >&6; }
 
-    if test $gcc_cv_darwin_clock_gettime = no; then
-      ac_cv_func_clock_gettime=no
+    if test $gcc_cv_darwin_has_clock_gettime = no; then
+      : ${ac_cv_func_clock_gettime=no}
     fi
     ;;
 esac

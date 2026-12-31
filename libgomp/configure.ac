@@ -241,9 +241,10 @@ fi
 # check below is not enough.
 case "$host" in
   *-*-darwin*)
-    GCC_CHECK_DARWIN_CLOCK_GETTIME
-    if test $gcc_cv_darwin_clock_gettime = no; then
-      ac_cv_func_clock_gettime=no
+    GCC_CHECK_DARWIN_DEPLOYMENT_TARGET([clock_gettime],
+      101200, 100000, 100000, 30000)
+    if test $gcc_cv_darwin_has_clock_gettime = no; then
+      : ${ac_cv_func_clock_gettime=no}
     fi
     ;;
 esac
