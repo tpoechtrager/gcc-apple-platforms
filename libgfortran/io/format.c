@@ -74,7 +74,7 @@ free_format_hash_table (gfc_unit *u)
     }
 }
 
-/* Traverse the format_data structure and reset the fnode counters.  */
+/* Traverse the format_data structure and reset its traversal state.  */
 
 static void
 reset_node (fnode *fn)
@@ -95,13 +95,16 @@ reset_node (fnode *fn)
     }
 }
 
-static void
-reset_fnode_counters (st_parameter_dt *dtp)
+void
+reset_format (st_parameter_dt *dtp)
 {
   fnode *f;
   format_data *fmt;
 
   fmt = dtp->u.p.fmt;
+  fmt->reversion_ok = 0;
+  fmt->saved_token = FMT_NONE;
+  fmt->saved_format = NULL;
 
   /* Clear this pointer at the head so things start at the right place.  */
   fmt->array.array[0].current = NULL;
@@ -131,8 +134,8 @@ format_hash (st_parameter_dt *dtp)
 }
 
 
-static void
-save_parsed_format (st_parameter_dt *dtp)
+static bool
+save_parsed_format (st_parameter_dt *dtp, bool async)
 {
   uint32_t hash;
   gfc_unit *u;
@@ -141,9 +144,14 @@ save_parsed_format (st_parameter_dt *dtp)
   u = dtp->u.p.current_unit;
 
   /* Index into the hash table.  We are simply replacing whatever is there
-     relying on probability.  */
+     relying on probability.  A queued statement may still use the format
+     an asynchronous statement would replace.  */
   if (u->format_hash_table[hash].hashed_fmt != NULL)
-    free_format_data (&u->format_hash_table[hash].hashed_fmt);
+    {
+      if (async)
+	return false;
+      free_format_data (&u->format_hash_table[hash].hashed_fmt);
+    }
   u->format_hash_table[hash].hashed_fmt = NULL;
 
   free (u->format_hash_table[hash].key);
@@ -151,6 +159,7 @@ save_parsed_format (st_parameter_dt *dtp)
 
   u->format_hash_table[hash].key_len = dtp->format_len;
   u->format_hash_table[hash].hashed_fmt = dtp->u.p.fmt;
+  return true;
 }
 
 
@@ -266,10 +275,11 @@ free_format_data (format_data **fmt)
   if (fmt == NULL || *fmt == NULL)
     return;
 
-  /* Free vlist descriptors in the fnode_array if one was allocated.  */
-  for (fnp = (*fmt)->array.array; fnp < &(*fmt)->array.array[FARRAY_SIZE] &&
-       fnp->format != FMT_NONE; fnp++)
-    if (fnp->format == FMT_DT)
+  /* Free the vlist descriptors of the DT nodes handed out.  */
+  for (fa = &(*fmt)->array; fa; fa = fa->next)
+    for (fnp = fa->array;
+	 fnp < &fa->array[FARRAY_SIZE] && fnp != (*fmt)->avail; fnp++)
+      if (fnp->format == FMT_DT)
 	{
 	  free (GFC_DESCRIPTOR_DATA(fnp->u.udf.vlist));
 	  free (fnp->u.udf.vlist);
@@ -1097,9 +1107,10 @@ parse_format_list (st_parameter_dt *dtp, bool *seen_dd)
 	}
       if (t == FMT_LPAREN)
         {
-	  /* Temporary buffer to hold the vlist values.  */
-	  GFC_INTEGER_4 temp[FARRAY_SIZE];
-	  int i = 0;
+	  /* The values go straight into the vlist, so that
+	     free_format_data frees them also after an error.  */
+	  gfc_full_array_i4 *vp = tail->u.udf.vlist;
+	  size_t i = 0, n = 0;
 	loop:
 	  t = format_lex (fmt);
 	  if (t != FMT_POSINT)
@@ -1107,19 +1118,19 @@ parse_format_list (st_parameter_dt *dtp, bool *seen_dd)
 	      fmt->error = posint_required;
 	      goto finished;
 	    }
-	  /* Save the positive integer value.  */
-	  temp[i++] = fmt->value;
+	  if (i == n)
+	    {
+	      n = n ? 2 * n : 8;
+	      GFC_DESCRIPTOR_DATA(vp)
+		= xrealloc (GFC_DESCRIPTOR_DATA(vp), n * sizeof (GFC_INTEGER_4));
+	    }
+	  GFC_DESCRIPTOR_DATA(vp)[i++] = fmt->value;
 	  t = format_lex (fmt);
 	  if (t == FMT_COMMA)
 	    goto loop;
 	  if (t == FMT_RPAREN)
 	    {
-	      /* We have parsed the complete vlist so initialize the
-	         array descriptor and save it in the format node.  */
-	      gfc_full_array_i4 *vp = tail->u.udf.vlist;
-	      GFC_DESCRIPTOR_DATA(vp) = xmalloc (i * sizeof(GFC_INTEGER_4));
-	      GFC_DIMENSION_SET(vp->dim[0],1, i, 1);
-	      memcpy (GFC_DESCRIPTOR_DATA(vp), temp, i * sizeof(GFC_INTEGER_4));
+	      GFC_DIMENSION_SET(vp->dim[0], 1, i, 1);
 	      break;
 	    }
 	  fmt->error = unexpected_element;
@@ -1356,10 +1367,11 @@ revert (st_parameter_dt *dtp)
   fmt->array.array[0].count = 0;
 }
 
-/* parse_format()-- Parse a format string.  */
+/* parse_format()-- Parse a format string.  ASYNC is true for an
+   asynchronous statement.  */
 
 void
-parse_format (st_parameter_dt *dtp)
+parse_format (st_parameter_dt *dtp, bool async)
 {
   format_data *fmt;
   bool format_cache_ok, seen_data_desc = false;
@@ -1367,21 +1379,20 @@ parse_format (st_parameter_dt *dtp)
   /* Don't cache for internal units and set an arbitrary limit on the
      size of format strings we will cache.  (Avoids memory issues.)
      Also, the format_hash_table resides in the current_unit, so
-     child_dtio procedures would overwrite the parent table  */
+     child_dtio procedures would overwrite the parent table.  */
   format_cache_ok = !is_internal_unit (dtp)
 		    && (dtp->u.p.current_unit->child_dtio == 0);
 
-  /* Lookup format string to see if it has already been parsed.  */
+  /* Lookup format string to see if it has already been parsed.
+     data_transfer_init_worker resets it.  */
   if (format_cache_ok)
     {
       dtp->u.p.fmt = find_parsed_format (dtp);
 
       if (dtp->u.p.fmt != NULL)
 	{
-	  dtp->u.p.fmt->reversion_ok = 0;
-	  dtp->u.p.fmt->saved_token = FMT_NONE;
-	  dtp->u.p.fmt->saved_format = NULL;
-	  reset_fnode_counters (dtp);
+	  /* The I/O thread may outlive the caller's format string.  */
+	  dtp->format = dtp->u.p.fmt->format_string;
 	  return;
 	}
     }
@@ -1405,11 +1416,8 @@ parse_format (st_parameter_dt *dtp)
   fmt->reversion_ok = 0;
   fmt->saved_format = NULL;
 
-  /* Initialize the fnode_array.  */
-
-  memset (&(fmt->array), 0, sizeof(fmt->array));
-
-  /* Allocate the first format node as the root of the tree.  */
+  /* Allocate the first format node as the root of the tree.  get_fnode
+     clears each later node as it hands it out.  */
 
   fmt->last = &fmt->array;
   fmt->last->next = NULL;
@@ -1425,9 +1433,7 @@ parse_format (st_parameter_dt *dtp)
   else
     fmt->error = "Missing initial left parenthesis in format";
 
-  if (format_cache_ok && !fmt->error)
-    save_parsed_format (dtp);
-  else
+  if (!format_cache_ok || fmt->error || !save_parsed_format (dtp, async))
     dtp->u.p.format_not_saved = 1;
 
   if (fmt->error)

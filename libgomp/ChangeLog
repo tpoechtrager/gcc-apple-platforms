@@ -1,3 +1,40 @@
+2026-12-28  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/129002
+	* testsuite/libgomp.fortran/associate5.f90: New test.
+	* testsuite/libgomp.fortran/associate6.f90: New test.
+	* testsuite/libgomp.fortran/associate7.f90: New test.
+	* testsuite/libgomp.oacc-fortran/associate3.f90: New test.
+	* testsuite/libgomp.oacc-fortran/associate4.f90: New test.
+
+2026-12-27  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR libfortran/129671
+	* testsuite/libgomp.fortran/async_io_16.f90: New test.
+
+2026-12-27  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR libfortran/129672
+	* testsuite/libgomp.fortran/async_io_15.f90: New test.
+	* testsuite/libgomp.fortran/async_io_3.f90: Expect error
+	termination.
+
+2026-12-26  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR libfortran/129673
+	* testsuite/libgomp.fortran/async_io_14.f90: New test.
+
+2026-12-26  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR libfortran/129674
+	* testsuite/libgomp.fortran/async_io_18.f90: New test.
+
+2026-12-24  John David Anglin  <danglin@gcc.gnu.org>
+
+	* acinclude.m4 (LIBGOMP_ENABLE_SYMVERS): Default enable_symvers to
+	no on hpux* and exclude hpux* from GNU symbol versioning extensions.
+	* configure: Regenerate.
+
 2026-12-23  Thomas Schwinge  <tschwinge@baylibre.com>
 
 	* config/accel/oacc-profiling.c: New.

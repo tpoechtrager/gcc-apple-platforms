@@ -642,15 +642,14 @@ th_memidx_classify_address_index (struct riscv_address_info *info, rtx x,
       shift = 0;
       offset = offset;
     }
-  /* (any_extend:DI (reg:SI)) */
+  /* A full-width index does not sign-extend its low word.  Only
+     zero extension can be folded into the indexed instruction.  */
   else if (TARGET_64BIT
-	   && (GET_CODE (offset) == SIGN_EXTEND
-	       || GET_CODE (offset) == ZERO_EXTEND)
+	   && GET_CODE (offset) == ZERO_EXTEND
 	   && GET_MODE (offset) == DImode
 	   && GET_MODE (XEXP (offset, 0)) == SImode)
     {
-      type = (GET_CODE (offset) == SIGN_EXTEND)
-	     ? ADDRESS_REG_REG : ADDRESS_REG_UREG;
+      type = ADDRESS_REG_UREG;
       shift = 0;
       offset = XEXP (offset, 0);
     }
@@ -667,12 +666,11 @@ th_memidx_classify_address_index (struct riscv_address_info *info, rtx x,
       shift = exact_log2 (INTVAL (XEXP (offset, 1)));
       offset = XEXP (offset, 0);
     }
-  /* (mult:DI (any_extend:DI (reg:SI)) (const_int scale)) */
+  /* (mult:DI (zero_extend:DI (reg:SI)) (const_int scale)) */
   else if (TARGET_64BIT
 	   && GET_CODE (offset) == MULT
 	   && GET_MODE (offset) == DImode
-	   && (GET_CODE (XEXP (offset, 0)) == SIGN_EXTEND
-	       || GET_CODE (XEXP (offset, 0)) == ZERO_EXTEND)
+	   && GET_CODE (XEXP (offset, 0)) == ZERO_EXTEND
 	   && GET_MODE (XEXP (offset, 0)) == DImode
 	   && REG_P (XEXP (XEXP (offset, 0), 0))
 	   && GET_MODE (XEXP (XEXP (offset, 0), 0)) == SImode
@@ -680,8 +678,7 @@ th_memidx_classify_address_index (struct riscv_address_info *info, rtx x,
 	   && pow2p_hwi (INTVAL (XEXP (offset, 1)))
 	   && IN_RANGE (exact_log2 (INTVAL (XEXP (offset, 1))), 1, 3))
     {
-      type = (GET_CODE (XEXP (offset, 0)) == SIGN_EXTEND)
-	     ? ADDRESS_REG_REG : ADDRESS_REG_UREG;
+      type = ADDRESS_REG_UREG;
       shift = exact_log2 (INTVAL (XEXP (offset, 1)));
       offset = XEXP (XEXP (offset, 0), 0);
     }
@@ -697,19 +694,17 @@ th_memidx_classify_address_index (struct riscv_address_info *info, rtx x,
       shift = INTVAL (XEXP (offset, 1));
       offset = XEXP (offset, 0);
     }
-  /* (ashift:DI (any_extend:DI (reg:SI)) (const_int shift)) */
+  /* (ashift:DI (zero_extend:DI (reg:SI)) (const_int shift)) */
   else if (TARGET_64BIT
 	   && GET_CODE (offset) == ASHIFT
 	   && GET_MODE (offset) == DImode
-	   && (GET_CODE (XEXP (offset, 0)) == SIGN_EXTEND
-	       || GET_CODE (XEXP (offset, 0)) == ZERO_EXTEND)
+	   && GET_CODE (XEXP (offset, 0)) == ZERO_EXTEND
 	   && GET_MODE (XEXP (offset, 0)) == DImode
 	   && GET_MODE (XEXP (XEXP (offset, 0), 0)) == SImode
 	   && CONST_INT_P (XEXP (offset, 1))
 	   && IN_RANGE (INTVAL (XEXP (offset, 1)), 0, 3))
     {
-      type = (GET_CODE (XEXP (offset, 0)) == SIGN_EXTEND)
-	     ? ADDRESS_REG_REG : ADDRESS_REG_UREG;
+      type = ADDRESS_REG_UREG;
       shift = INTVAL (XEXP (offset, 1));
       offset = XEXP (XEXP (offset, 0), 0);
     }
@@ -1163,8 +1158,6 @@ th_asm_output_opcode (FILE *asm_out_file, const char *p)
 	      get_attr_type (current_output_insn) == TYPE_VFCVTFTOI
 		? fputs ("th.vfcvt.xu.f.v", asm_out_file)
 		: fputs ("th.vfcvt.f.xu.v", asm_out_file);
-	      if (strstr (p, ".rtz") || strstr (p, ".rod"))
-		return p + 16;
 	      return p + 12;
 	    }
 	  else
@@ -1172,8 +1165,6 @@ th_asm_output_opcode (FILE *asm_out_file, const char *p)
 	      get_attr_type (current_output_insn) == TYPE_VFCVTFTOI
 		? fputs ("th.vfcvt.x.f.v", asm_out_file)
 		: fputs ("th.vfcvt.f.x.v", asm_out_file);
-	      if (strstr (p, ".rtz") || strstr (p, ".rod"))
-		return p + 15;
 	      return p + 11;
 	    }
 	}
@@ -1186,8 +1177,6 @@ th_asm_output_opcode (FILE *asm_out_file, const char *p)
 	      get_attr_type (current_output_insn) == TYPE_VFWCVTFTOI
 		? fputs ("th.vfwcvt.xu.f.v", asm_out_file)
 		: fputs ("th.vfwcvt.f.xu.v", asm_out_file);
-	      if (strstr (p, ".rtz") || strstr (p, ".rod"))
-		return p + 17;
 	      return p + 13;
 	    }
 	  else
@@ -1195,8 +1184,6 @@ th_asm_output_opcode (FILE *asm_out_file, const char *p)
 	      get_attr_type (current_output_insn) == TYPE_VFWCVTFTOI
 		? fputs ("th.vfwcvt.x.f.v", asm_out_file)
 		: fputs ("th.vfwcvt.f.x.v", asm_out_file);
-	      if (strstr (p, ".rtz") || strstr (p, ".rod"))
-		return p + 16;
 	      return p + 12;
 	    }
 	}
@@ -1209,8 +1196,6 @@ th_asm_output_opcode (FILE *asm_out_file, const char *p)
 	      get_attr_type (current_output_insn) == TYPE_VFNCVTFTOI
 		? fputs ("th.vfncvt.xu.f.v", asm_out_file)
 		: fputs ("th.vfncvt.f.xu.v", asm_out_file);
-	      if (strstr (p, ".rtz") || strstr (p, ".rod"))
-		return p + 17;
 	      return p + 13;
 	    }
 	  else
@@ -1218,8 +1203,6 @@ th_asm_output_opcode (FILE *asm_out_file, const char *p)
 	      get_attr_type (current_output_insn) == TYPE_VFNCVTFTOI
 		? fputs ("th.vfncvt.x.f.v", asm_out_file)
 		: fputs ("th.vfncvt.f.x.v", asm_out_file);
-	      if (strstr (p, ".rtz") || strstr (p, ".rod"))
-		return p + 16;
 	      return p + 12;
 	    }
 	}
@@ -1227,8 +1210,6 @@ th_asm_output_opcode (FILE *asm_out_file, const char *p)
       if (get_attr_type (current_output_insn) == TYPE_VFNCVTFTOF)
 	{
 	  fputs ("th.vfncvt.f.f.v", asm_out_file);
-	  if (strstr (p, ".rtz") || strstr (p, ".rod"))
-	    return p + 16;
 	  return p + 12;
 	}
 

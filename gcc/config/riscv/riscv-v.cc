@@ -39,6 +39,7 @@
 #include "stringpool.h"
 #include "attribs.h"
 #include "explow.h"
+#include "expmed.h"
 #include "memmodel.h"
 #include "emit-rtl.h"
 #include "tm_p.h"
@@ -2790,7 +2791,7 @@ expand_vector_init_merge_combine_sequence (rtx target,
   /* Generate mask.  */
   rtx mask = gen_reg_rtx (mmode);
   insn_code icode = code_for_pred_cmp_scalar (imode);
-  rtx index = gen_int_mode (leading_ndups - 1, builder.inner_int_mode ());
+  rtx index = gen_int_mode (leading_ndups - 1, GET_MODE_INNER (imode));
   rtx dup_rtx = gen_rtx_VEC_DUPLICATE (imode, index);
   /* vmsgtu.vi/vmsgtu.vx.  */
   rtx cmp = gen_rtx_fmt_ee (GTU, mmode, vid, dup_rtx);
@@ -5526,6 +5527,60 @@ expand_fold_extract_last (rtx *ops)
   emit_label (else_label);
   emit_move_insn (dst, default_value);
   emit_label (end_label);
+}
+
+/* Expand a vfirst with length.  */
+
+static rtx
+emit_cond_len_vfirst (rtx *ops)
+{
+  rtx mask = ops[1];
+  rtx pred = ops[2];
+  rtx len = ops[3];
+  machine_mode mode = GET_MODE (pred);
+
+  gcc_assert (ops[4] == const0_rtx);
+
+  rtx idx = gen_reg_rtx (Pmode);
+  insn_code icode = code_for_pred_ffs (mode, Pmode);
+  unsigned flags = CPOP_OP;
+  rtx ffs_ops[3];
+  if (vector_all_trues_mask_operand (mask, mode))
+    {
+      ffs_ops[0] = idx;
+      ffs_ops[1] = pred;
+    }
+  else
+    {
+      flags &= ~USE_ALL_TRUES_MASK_P;
+      ffs_ops[0] = idx;
+      ffs_ops[1] = force_reg (mode, mask);
+      ffs_ops[2] = pred;
+    }
+
+  if (is_vlmax_len_p (mode, len))
+    emit_vlmax_insn (icode, flags, ffs_ops);
+  else
+    emit_nonvlmax_insn (icode, flags, ffs_ops, len);
+
+  return idx;
+}
+
+/* Expand to vfirst.m.  */
+void
+expand_cond_len_index_first_active (rtx *ops)
+{
+  convert_move (ops[0], emit_cond_len_vfirst (ops), false);
+}
+
+/* Expand to vfirst.m as well and convert the result to true/false = 0/1.  */
+void
+expand_cond_len_any_active (rtx *ops)
+{
+  rtx idx = emit_cond_len_vfirst (ops);
+  rtx any = emit_store_flag_force (gen_reg_rtx (Pmode), GE, idx, const0_rtx,
+				   Pmode, 0, 1);
+  convert_move (ops[0], any, true);
 }
 
 /* Return true if the LMUL of comparison less than or equal to one.  */

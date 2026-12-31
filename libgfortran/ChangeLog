@@ -1,3 +1,106 @@
+2026-12-28  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	* io/format.c (free_format_data): Free the v-lists of the DT nodes
+	in every node block, up to fmt->avail.
+	(parse_format_list): Store the DT v-list values directly in the
+	v-list descriptor, growing it as needed.
+	(parse_format): Do not clear the first node block.
+
+2026-12-27  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR libfortran/128796
+	* io/transfer.c (transfer_array_inner): Drop dimensions of extent 1
+	and merge the leading dimensions that are contiguous in memory.
+
+2026-12-27  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	* io/list_read.c (next_char_internal): Return EOF for a zero-sized
+	array.
+	(eat_spaces): Do not look ahead in a zero-sized array.
+	(namelist_read): Report the end of file for an internal unit.
+
+2026-12-27  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	* io/list_read.c (eat_separator): Do not take a semicolon or comma
+	after a blank as a separator if the decimal mode does not allow it.
+	(l_push_char): Do not write past the end of the buffer.
+	(read_logical): Look for an object name only in a namelist read.
+	Free the line buffer after a null value or a comment.
+	(internal_unit_line): New function.
+	(namelist_read): Use it.
+	* io/unit.c (set_internal_unit): Reset the line and column numbers.
+
+2026-12-27  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR libfortran/129671
+	* io/format.c (reset_fnode_counters): Rename to ...
+	(reset_format): ... this.  Also reset the reversion state.  Make
+	it global.
+	(save_parsed_format): Add ASYNC argument.  Do not replace an
+	occupied slot for an asynchronous statement.  Return whether the
+	format was saved.
+	(parse_format): Add ASYNC argument.  Do not reset a cached format;
+	point the format string at the cached copy instead.
+	* io/format.h (parse_format): Update prototype.
+	(reset_format): Declare.
+	* io/transfer.c (data_transfer_init): Tell parse_format whether
+	the statement is asynchronous.
+	(data_transfer_init_worker): Reset a cached format.
+
+2026-12-27  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR libfortran/129672
+	* io/async.c: Include errno.h.
+	(free_async_unit): Free the error message.
+	(init_async_unit): Initialize it.
+	(async_wait): Restore the errno of the failed transfer and report the
+	error with generate_error.  Free the message.
+	* io/async.h (struct async_unit): Make the error message a copy.
+	Replace fatal_error with os_errno.
+	* runtime/error.c (generate_error_common): Record errno and a copy
+	of the message for an asynchronous error.
+
+2026-12-26  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR libfortran/129673
+	* io/async.c (async_io): Do not set the last good ID.
+	(async_drain): New function.
+	(collect_async_errors): Report the error through async_wait.
+	(async_wait_id): Likewise.  Check the ID only when there is no
+	error.
+	(async_wait): Drain the queue before reporting and clearing the
+	error.
+	* io/async.h (async_drain): Declare.
+	* io/close.c (st_close): Unlock the unit after an asynchronous
+	error.
+	* io/file_pos.c (st_backspace, st_endfile, st_rewind, st_flush):
+	Likewise.
+	* io/transfer.c (data_transfer_init): Mark the statement
+	asynchronous only when it is queued.
+	(finalize_transfer): Skip the namelist transfer after an error.
+	(st_write_done_worker): Do not truncate the file after an error.
+	(st_read_done, st_write_done): Wait for the queued statements.
+	* runtime/error.c (generate_error_common): Set the last good ID of
+	an asynchronous error, under the unit's lock.
+
+2026-12-26  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR libfortran/129674
+	* io/async.c (free_pdt): New function.
+	(update_pdt): Use it.
+	(async_io): Use it for a discarded statement.  Free the last queue
+	item of each batch.
+	(free_async_unit): Free the unit's statement copy.
+	* io/transfer.c (namelist_has_dtio): New function.
+	(data_transfer_init): Run a child data transfer statement and a
+	namelist transfer that uses defined I/O synchronously.
+	(st_read_done_worker): Free the buffers of a list-directed READ.
+
+2026-12-24  John David Anglin  <danglin@gcc.gnu.org>
+
+	* gfortran.map (GFORTRAN_LIBC_17): New version node inheriting
+	from GFORTRAN_C99_8; move strnlen here from GFORTRAN_17.
+
 2026-12-19  Suvarchal Kumar Cheedela  <suvarchal.cheedela@awi.de>
 	    Jerry DeLisle  <jvdelisle@gcc.gnu.org>
 
