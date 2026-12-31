@@ -588,6 +588,7 @@ extern GTY(()) tree cp_global_trees[CPTI_MAX];
       DECL_INVALID_OVERRIDER_P (in a FUNCTION_DECL)
       DECL_UNINSTANIATED_TEMPLATE_FRIEND_P (in TEMPLATE_DECL)
       parm_used_in_post_p (in PARM_DECL)
+      USING_DECL_IF_EXISTS_P (in USING_DECL)
    5: DECL_INTERFACE_KNOWN.
    6: DECL_THIS_STATIC (in VAR_DECL, FUNCTION_DECL or PARM_DECL)
       TYPE_DECL_ALIAS_P (in TYPE_DECL)
@@ -4037,6 +4038,10 @@ struct GTY(()) lang_decl {
 
 /* True if member using decl NODE refers to a non-inherited NODE.  */
 #define USING_DECL_UNRELATED_P(NODE) DECL_LANG_FLAG_2 (USING_DECL_CHECK (NODE))
+
+/* Nonzero for a using-declaration with the using_if_exists attribute.  A
+   dependent one needs it for the lookup at instantiation.  */
+#define USING_DECL_IF_EXISTS_P(NODE) DECL_LANG_FLAG_4 (USING_DECL_CHECK (NODE))
 
 /* True iff the CONST_DECL is a class-scope clone from C++20 using enum,
    created by handle_using_decl.  */
@@ -8870,6 +8875,7 @@ extern bool is_byte_access_type			(tree);
 extern bool is_byte_access_type_not_plain_char	(tree);
 extern const struct scoped_attribute_specs cxx_gnu_attribute_table;
 extern const struct scoped_attribute_specs std_attribute_table;
+extern const struct scoped_attribute_specs cxx_clang_attribute_table;
 extern const struct scoped_attribute_specs internal_attribute_table;
 extern tree make_ptrmem_cst			(tree, tree);
 extern tree cp_build_type_attribute_variant     (tree, tree);

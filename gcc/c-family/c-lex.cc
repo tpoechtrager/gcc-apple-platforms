@@ -407,6 +407,12 @@ c_common_has_attribute (cpp_reader *pfile, bool std_syntax)
 		result = 1;
 	      if (result)
 		attr_name = NULL_TREE;
+	      /* A using-declaration ignores gnu::using_if_exists, as Clang
+		 does.  */
+	      else if (c_dialect_cxx ()
+		       && is_attribute_p ("gnu", attr_ns)
+		       && is_attribute_p ("using_if_exists", attr_id))
+		attr_name = NULL_TREE;
 	      else
 		attr_name = build_tree_list (attr_ns, attr_id);
 	    }

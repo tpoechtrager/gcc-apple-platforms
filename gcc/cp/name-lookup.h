@@ -487,7 +487,7 @@ extern void set_decl_namespace (tree, tree, bool);
 extern void push_decl_namespace (tree);
 extern void pop_decl_namespace (void);
 extern void do_namespace_alias (location_t, tree, tree);
-extern tree do_class_using_decl (tree, tree);
+extern tree do_class_using_decl (tree, tree, bool = false);
 extern tree lookup_arg_dependent (tree, tree, vec<tree, va_gc> *,
 				  bool tentative = false);
 extern tree search_anon_aggr (tree, tree, bool = false);
@@ -504,7 +504,8 @@ extern bool decl_in_scope_p (tree);
 extern cxx_binding *outer_binding (tree, cxx_binding *, bool);
 extern void cp_emit_debug_info_for_using (tree, tree);
 
-extern void finish_nonmember_using_decl (tree scope, tree name);
+extern void finish_nonmember_using_decl (tree scope, tree name,
+					 bool if_exists_p = false);
 extern void finish_using_directive (tree target, tree attribs);
 void push_local_extern_decl_alias (tree decl);
 extern tree pushdecl (tree, bool hiding = false);

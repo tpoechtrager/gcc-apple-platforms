@@ -2826,7 +2826,9 @@ static tree cp_parser_qualified_namespace_specifier
 static void cp_parser_namespace_alias_definition
   (cp_parser *);
 static bool cp_parser_using_declaration
-  (cp_parser *, bool);
+  (cp_parser *, bool, tree = NULL_TREE);
+static bool cp_parser_using_prefix_attributes_p
+  (cp_parser *);
 static void cp_parser_using_directive
   (cp_parser *);
 static void cp_parser_using_enum
@@ -18138,6 +18140,15 @@ cp_parser_block_declaration (cp_parser *parser,
 	    cp_parser_commit_to_tentative_parse (parser);
 	  cp_parser_using_directive (parser);
 	}
+      /* A using-declaration with attributes before `using'.  */
+      else if (cp_parser_using_prefix_attributes_p (parser))
+	{
+	  if (statement_p)
+	    cp_parser_commit_to_tentative_parse (parser);
+	  tree attrs = cp_parser_attributes_opt (parser);
+	  cp_parser_using_declaration (parser,
+				       /*access_declaration_p=*/false, attrs);
+	}
       /* If the next token after attributes is `asm', then we have
 	 an asm-definition.  */
       else if (after_attr && after_attr->keyword == RID_ASM)
@@ -24803,16 +24814,87 @@ cp_parser_qualified_namespace_specifier (cp_parser* parser)
   return cp_parser_namespace_name (parser);
 }
 
+/* Return true if the next tokens are attributes that contain
+   using_if_exists, followed by a using-declaration.  */
+
+static bool
+cp_parser_using_prefix_attributes_p (cp_parser *parser)
+{
+  size_t n = 1;
+  for (;;)
+    {
+      size_t end = cp_parser_skip_attributes_opt (parser, n);
+      if (end == n)
+	break;
+      n = end;
+    }
+  if (n == 1 || !cp_lexer_nth_token_is_keyword (parser->lexer, n, RID_USING))
+    return false;
+
+  /* Not a using-directive, using-enum-declaration or alias-declaration.  */
+  if (cp_lexer_nth_token_is_keyword (parser->lexer, n + 1, RID_NAMESPACE)
+      || cp_lexer_nth_token_is_keyword (parser->lexer, n + 1, RID_ENUM)
+      || (cp_lexer_nth_token_is (parser->lexer, n + 1, CPP_NAME)
+	  && (cp_lexer_nth_token_is (parser->lexer, n + 2, CPP_EQ)
+	      || cp_nth_tokens_can_be_attribute_p (parser, n + 2))))
+    return false;
+
+  for (size_t i = 1; i < n; ++i)
+    {
+      cp_token *token = cp_lexer_peek_nth_token (parser->lexer, i);
+      if (token->type == CPP_NAME
+	  && is_attribute_p ("using_if_exists",
+			     canonicalize_attr_name (token->u.value)))
+	return true;
+    }
+  return false;
+}
+
+/* Check the attributes ATTRS of a using-declaration, which are at LOC.
+   Return true if using_if_exists is among them.  All others are ignored.  */
+
+static bool
+cp_parser_using_declaration_attributes (tree attrs, location_t loc)
+{
+  if (attrs == error_mark_node)
+    return false;
+
+  bool if_exists_p = false;
+  bool std_p = false;
+  for (tree a = attrs; a; a = TREE_CHAIN (a))
+    {
+      tree name = get_attribute_name (a);
+      std_p |= cxx11_attribute_p (a);
+      if (is_attribute_p ("using_if_exists", name)
+	  && (!cxx11_attribute_p (a)
+	      || is_attribute_namespace_p ("clang", a)))
+	{
+	  if (TREE_VALUE (a))
+	    error_at (loc, "%qE attribute does not take any arguments", name);
+	  if_exists_p = true;
+	}
+      else if (!attribute_ignored_p (a))
+	warning_at (loc, OPT_Wattributes, "%qE attribute ignored", name);
+    }
+
+  if (std_p)
+    pedwarn (loc, OPT_Wpedantic,
+	     "ISO C++ does not allow attributes on a using-declaration");
+
+  return if_exists_p;
+}
+
 /* Subroutine of cp_parser_using_declaration.  */
 
 static tree
-finish_using_decl (tree qscope, tree identifier, bool typename_p = false)
+finish_using_decl (tree qscope, tree identifier, bool typename_p = false,
+		   bool if_exists_p = false)
 {
   tree decl = NULL_TREE;
   if (at_class_scope_p ())
     {
       /* Create the USING_DECL.  */
-      decl = do_class_using_decl (qscope, identifier);
+      decl = do_class_using_decl (qscope, identifier, if_exists_p);
 
       if (check_for_bare_parameter_packs (decl))
 	return error_mark_node;
@@ -24824,7 +24906,7 @@ finish_using_decl (tree qscope, tree identifier, bool typename_p = false)
       finish_member_declaration (decl);
     }
   else
-    finish_nonmember_using_decl (qscope, identifier);
+    finish_nonmember_using_decl (qscope, identifier, if_exists_p);
   return decl;
 }
 
@@ -24838,11 +24920,14 @@ finish_using_decl (tree qscope, tree identifier, bool typename_p = false)
    access-declaration:
      qualified-id ;
 
-   */
+   As an extension, a using-declaration can have attributes after each
+   unqualified-id or ellipsis, and before `using'.  The caller parses the
+   latter into PREFIX_ATTRS; they apply to all names of the declaration.  */
 
 static bool
 cp_parser_using_declaration (cp_parser* parser,
-			     bool access_declaration_p)
+			     bool access_declaration_p,
+			     tree prefix_attrs)
 {
   cp_token *token;
   bool typename_p = false;
@@ -24851,6 +24936,12 @@ cp_parser_using_declaration (cp_parser* parser,
   tree qscope;
   int oldcount = errorcount;
   cp_token *diag_token = NULL;
+  bool prefix_if_exists_p = false;
+
+  if (prefix_attrs)
+    prefix_if_exists_p
+      = (cp_parser_using_declaration_attributes
+	 (prefix_attrs, cp_lexer_peek_token (parser->lexer)->location));
 
   if (access_declaration_p)
     {
@@ -24975,6 +25066,21 @@ cp_parser_using_declaration (cp_parser* parser,
 	}
     }
 
+  bool if_exists_p = prefix_if_exists_p;
+  location_t lookup_loc = input_location;
+  if (!access_declaration_p)
+    {
+      location_t attrs_loc = cp_lexer_peek_token (parser->lexer)->location;
+      tree attrs = cp_parser_attributes_opt (parser);
+      if (attrs)
+	{
+	  if_exists_p |= cp_parser_using_declaration_attributes (attrs,
+								attrs_loc);
+	  /* Diagnose a failed lookup at the name, not in the attributes.  */
+	  lookup_loc = token->location;
+	}
+    }
+
   /* The function we call to handle a using-declaration is different
      depending on what scope we are in.  */
   if (qscope == error_mark_node || identifier == error_mark_node)
@@ -24988,7 +25094,9 @@ cp_parser_using_declaration (cp_parser* parser,
 	      "a template-id may not appear in a using-declaration");
   else
     {
-      tree decl = finish_using_decl (qscope, identifier, typename_p);
+      iloc_sentinel ils (lookup_loc);
+      tree decl = finish_using_decl (qscope, identifier, typename_p,
+				     if_exists_p);
 
       if (decl == error_mark_node)
 	{
@@ -31203,6 +31311,15 @@ cp_parser_member_declaration (cp_parser* parser)
   /* Check for a template introduction.  */
   else if (cp_parser_template_declaration_after_export (parser, true))
     return;
+
+  /* A using-declaration with attributes before `using'.  */
+  if (cp_parser_using_prefix_attributes_p (parser))
+    {
+      tree attrs = cp_parser_attributes_opt (parser);
+      cp_parser_using_declaration (parser, /*access_declaration_p=*/false,
+				   attrs);
+      return;
+    }
 
   /* Check for a using-declaration.  */
   if (cp_lexer_next_token_is_keyword (parser->lexer, RID_USING))

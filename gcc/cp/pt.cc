@@ -16174,6 +16174,7 @@ tsubst_decl (tree t, tree args, tsubst_flags_t complain,
 	    len = TREE_VEC_LENGTH (name);
 
 	  r = make_tree_vec (len);
+	  int count = 0;
 	  for (int i = 0; i < len; ++i)
 	    {
 	      tree escope = (TREE_CODE (scope) == TREE_VEC
@@ -16182,19 +16183,35 @@ tsubst_decl (tree t, tree args, tsubst_flags_t complain,
 	      tree ename = (TREE_CODE (name) == TREE_VEC
 			    ? TREE_VEC_ELT (name, i)
 			    : name);
-	      tree elt = do_class_using_decl (escope, ename);
+	      tree elt = do_class_using_decl (escope, ename,
+					      USING_DECL_IF_EXISTS_P (t));
 	      if (!elt)
 		{
+		  /* With using_if_exists, a name that is not found declares
+		     no member.  Other failures have been diagnosed.  */
+		  if (USING_DECL_IF_EXISTS_P (t))
+		    continue;
 		  r = error_mark_node;
 		  break;
 		}
 	      TREE_PROTECTED (elt) = TREE_PROTECTED (t);
 	      TREE_PRIVATE (elt) = TREE_PRIVATE (t);
-	      TREE_VEC_ELT (r, i) = elt;
+	      TREE_VEC_ELT (r, count++) = elt;
 	    }
 
-	  if (!variadic_p && r != error_mark_node)
-	    r = TREE_VEC_ELT (r, 0);
+	  if (r != error_mark_node)
+	    {
+	      if (!variadic_p && count == 1)
+		r = TREE_VEC_ELT (r, 0);
+	      else if (count < len)
+		{
+		  /* The caller takes an empty vector as no declaration.  */
+		  tree found = make_tree_vec (count);
+		  for (int i = 0; i < count; ++i)
+		    TREE_VEC_ELT (found, i) = TREE_VEC_ELT (r, i);
+		  r = found;
+		}
+	    }
 	}
       else
 	{
@@ -19771,7 +19788,8 @@ tsubst_stmt (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 				"class, namespace, or enumeration", scope);
 		    return error_mark_node;
 		  }
-		finish_nonmember_using_decl (scope, DECL_NAME (decl));
+		finish_nonmember_using_decl (scope, DECL_NAME (decl),
+					     USING_DECL_IF_EXISTS_P (decl));
 	      }
 	    else
 	      {
@@ -21525,6 +21543,31 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
   switch (TREE_CODE (t))
     {
     case USING_DECL:
+      /* With using_if_exists, the instantiation of the class can lack the
+	 member.  The lookup of the name below would then silently find a
+	 declaration of an enclosing scope.  */
+      if (USING_DECL_IF_EXISTS_P (t)
+	  && DECL_CLASS_SCOPE_P (t)
+	  && !IDENTIFIER_CONV_OP_P (DECL_NAME (t)))
+	{
+	  tree ctx = tsubst (DECL_CONTEXT (t), args, complain, in_decl);
+	  if (ctx == error_mark_node)
+	    RETURN (error_mark_node);
+	  if (!dependent_type_p (ctx)
+	      && !any_dependent_bases_p (ctx)
+	      && !lookup_member (ctx, DECL_NAME (t), /*protect=*/0,
+				 /*want_type=*/false, tf_none))
+	    {
+	      if (complain & tf_error)
+		{
+		  auto_diagnostic_group d;
+		  error ("%qT has no member named %qD", ctx, DECL_NAME (t));
+		  inform (DECL_SOURCE_LOCATION (t),
+			  "using-declaration declared here");
+		}
+	      RETURN (error_mark_node);
+	    }
+	}
       t = DECL_NAME (t);
       /* Fall through.  */
     case IDENTIFIER_NODE:

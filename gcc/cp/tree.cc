@@ -46,6 +46,7 @@ static tree count_trees_r (tree *, int *, void *);
 static tree verify_stmt_tree_r (tree *, int *, void *);
 
 static tree handle_init_priority_attribute (tree *, tree, tree, int, bool *);
+static tree handle_using_if_exists_attribute (tree *, tree, tree, int, bool *);
 static tree handle_abi_tag_attribute (tree *, tree, tree, int, bool *);
 static tree handle_no_dangling_attribute (tree *, tree, tree, int, bool *);
 static tree handle_annotation_attribute (tree *, tree, tree, int, bool *);
@@ -5708,6 +5709,8 @@ static const attribute_spec cxx_gnu_attributes[] =
        affects_type_identity, handler, exclude } */
   { "init_priority",  1, 1, true,  false, false, false,
     handle_init_priority_attribute, NULL },
+  { "using_if_exists", 0, 0, false, false, false, false,
+    handle_using_if_exists_attribute, NULL },
   { "abi_tag", 1, -1, false, false, false, true,
     handle_abi_tag_attribute, NULL },
   { "no_dangling", 0, 1, false, true, false, false,
@@ -5761,6 +5764,18 @@ static const attribute_spec internal_attributes[] =
 const scoped_attribute_specs internal_attribute_table =
 {
   "internal ", { internal_attributes }
+};
+
+/* Table of C++ attributes also recognized in the clang:: namespace.  */
+static const attribute_spec cxx_clang_attributes[] =
+{
+  { "using_if_exists", 0, 0, false, false, false, false,
+    handle_using_if_exists_attribute, NULL },
+};
+
+const scoped_attribute_specs cxx_clang_attribute_table =
+{
+  "clang", { cxx_clang_attributes }
 };
 
 /* Handle an "init_priority" attribute; arguments as in
@@ -6029,6 +6044,18 @@ handle_no_dangling_attribute (tree *node, tree name, tree args, int,
       *no_add_attrs = true;
     }
 
+  return NULL_TREE;
+}
+
+/* Handle a "using_if_exists" attribute.  The parser reads those of a
+   using-declaration itself, so this one is on something else.  */
+
+static tree
+handle_using_if_exists_attribute (tree *, tree name, tree, int,
+				  bool *no_add_attrs)
+{
+  warning (OPT_Wattributes, "%qE attribute ignored", name);
+  *no_add_attrs = true;
   return NULL_TREE;
 }
 
