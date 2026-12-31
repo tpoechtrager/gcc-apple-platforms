@@ -1461,12 +1461,14 @@ std::uintmax_t
 fs::remove_all(const path& p)
 {
   error_code ec;
-#if _GLIBCXX_FILESYSTEM_IS_WINDOWS
+#if _GLIBCXX_FILESYSTEM_IS_WINDOWS \
+    || (defined __APPLE__ && ! _GLIBCXX_HAVE_FDOPENDIR)
   if (p.empty())
     return 0;
   // The current opendir implementation on Windows always follows an initial
-  // symlink.  Therefore, if remove_all is called on a symlink,
-  // the target is removed.  Call remove if we have a symlink.
+  // symlink, and so does opendir on Darwin, which is used without fdopendir.
+  // Therefore, if remove_all is called on a symlink, the target is removed.
+  // Call remove if we have a symlink.
   auto p_status = symlink_status(p, ec);
   if (!exists(p_status))
     {
@@ -1528,15 +1530,17 @@ fs::remove_all(const path& p)
 std::uintmax_t
 fs::remove_all(const path& p, error_code& ec)
 {
-#if _GLIBCXX_FILESYSTEM_IS_WINDOWS
+#if _GLIBCXX_FILESYSTEM_IS_WINDOWS \
+    || (defined __APPLE__ && ! _GLIBCXX_HAVE_FDOPENDIR)
   if (p.empty())
     {
       ec.clear();
       return 0;
     }
   // The current opendir implementation on Windows always follows an initial
-  // symlink.  Therefore, if remove_all is called on a symlink,
-  // the target is removed.  Call remove if we have a symlink.
+  // symlink, and so does opendir on Darwin, which is used without fdopendir.
+  // Therefore, if remove_all is called on a symlink, the target is removed.
+  // Call remove if we have a symlink.
   auto p_status = symlink_status(p, ec);
   if (!exists(p_status))
     {
