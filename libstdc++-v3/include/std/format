@@ -4993,7 +4993,7 @@ namespace __format
     };
 
 #if _GLIBCXX_EXTERN_TEMPLATE
-   // The defintion _M_handle_unrecognized is placed in format-inst.cc
+   // The defintion _M_handle_unrecognized is placed in format-arg-inst.cc
    // source file, to ensure that it will not be inlined by compiler.
    extern template basic_format_arg<format_context>::handle
      basic_format_arg<format_context>::_M_handle_unrecognized() const;

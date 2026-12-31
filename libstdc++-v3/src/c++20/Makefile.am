@@ -37,6 +37,7 @@ if ENABLE_EXTERN_TEMPLATE
 # XTEMPLATE_FLAGS = -fno-implicit-templates
 inst_sources = \
 	sstream-inst.cc \
+	format-arg-inst.cc \
 	format-inst.cc \
 	string-inst.cc \
 	$(extra_string_inst_sources)
