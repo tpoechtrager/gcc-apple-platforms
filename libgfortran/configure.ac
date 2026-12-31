@@ -313,6 +313,17 @@ case "${host}--x${with_newlib}" in
 esac
 
 # Check for library functions.
+# On Darwin clock_gettime links for every deployment target, so the function
+# check below is not enough.
+case "$host" in
+  *-*-darwin*)
+    GCC_CHECK_DARWIN_CLOCK_GETTIME
+    if test $gcc_cv_darwin_clock_gettime = no; then
+      ac_cv_func_clock_gettime=no
+    fi
+    ;;
+esac
+
 if test "${hardwire_newlib:-0}" -eq 1; then
    # We are being configured with a cross compiler.  AC_REPLACE_FUNCS
    # may not work correctly, because the compiler may not be able to
