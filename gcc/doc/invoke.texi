@@ -24184,7 +24184,8 @@ You can also set the fpu name at function level by using the @code{target("fpu="
 Specify the format of the @code{__fp16} half-precision floating-point type.
 Permissible names are @samp{none}, @samp{ieee}, and @samp{alternative};
 the default is @samp{none}, in which case the @code{__fp16} type is not
-defined.  @xref{Half-Precision}, for more information.
+defined.  The default on Apple platforms is @samp{ieee}, as in Clang.
+@xref{Half-Precision}, for more information.
 
 @opindex mstructure-size-boundary
 @item -mstructure-size-boundary=@var{n}
