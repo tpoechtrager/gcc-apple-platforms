@@ -26,9 +26,9 @@ along with GCC; see the file COPYING3.  If not see
 #undef SUBTARGET_INSERT_ATTRIBUTES
 #define SUBTARGET_INSERT_ATTRIBUTES darwin_insert_attributes
 
-/* The thread-local variables of Darwin, as Clang uses them.  Clang has them
-   for iOS simulators from 8.0 on for x86_64 (the table of the platforms) and
-   from 10.0 on for i386.  */
+/* The thread-local variables of Darwin, as Clang uses them.  x86_64 has them
+   for the iOS Simulator from 9.0 on (the table of the platforms), i386 from
+   10.0 on.  */
 #undef DARWIN_NATIVE_TLS_P
 #define DARWIN_NATIVE_TLS_P() true
 #undef DARWIN_TLS_MIN_VERSION

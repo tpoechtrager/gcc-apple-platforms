@@ -21,7 +21,7 @@ On top of that, this fork adds:
   - Enabled by default on Apple platforms. Other systems require a blocks runtime (`-fblocks -lBlocksRuntime`).
 - **Native Darwin TLS** (`__thread`, `thread_local`) on all architectures.
   - ABI-compatible with Clang, including `_ZTW` wrappers, `_tlv_atexit` and DWARF locations.
-  - Older deployment targets (macOS < 10.7, iOS < 8 or < 9 on 32-bit ARM) fall back to emulated TLS with a warning instead of Clang's error.
+  - Older deployment targets (macOS < 10.7, iOS < 8, or < 9 on 32-bit ARM and in the iOS Simulator) fall back to emulated TLS with a warning instead of Clang's error.
   - Supports `-femulated-tls` and `-fno-emulated-tls`.
 
 Targets of the port, in C and C++:
@@ -475,8 +475,8 @@ A version in the triple, as in `aarch64-apple-ios15.0`, replaces the default. Th
 - Pointers to nested functions: iOS does not allow code that is made at run time, so libgcc contains a page of finished trampolines that it maps with `vm_remap`, as libffi does.
 - A thread-local variable with an alignment above 16 bytes does not get it at run time, with Clang too.
 - Native Darwin TLS (`__thread`, `thread_local`) is ABI-compatible with Clang, including `_ZTW` wrappers, their calling convention and destructor registration via `_tlv_atexit`.
-  - Minimum deployment targets: macOS 10.7, iOS 8 (9 on 32-bit ARM, 10 on the i386 Simulator), tvOS 8 and watchOS 2.
-  - Emulated TLS: GCC falls back to emulation with a warning (`-Wemulated-tls`) on older targets. Clang rejects TLS there even with `-femulated-tls`. GCC supports this flag on all targets. Emulated variables cannot be shared with Clang's native TLS and have no DWARF location. Code built with `-femulated-tls` links against a libstdc++ with native TLS and the reverse, also when it uses `std::call_once`.
+  - Minimum deployment targets: macOS 10.7, iOS 8 (9 on 32-bit ARM and in the Simulator, 10 in the i386 Simulator), tvOS 8 and watchOS 2.
+  - Emulated TLS: GCC falls back to emulation with a warning (`-Wemulated-tls`) on older targets. Clang rejects TLS there even with `-femulated-tls`, except in the iOS Simulator 8, where it emits thread-local variables that ld64 rejects on x86_64. GCC supports this flag on all targets. Emulated variables cannot be shared with Clang's native TLS and have no DWARF location. Code built with `-femulated-tls` links against a libstdc++ with native TLS and the reverse, also when it uses `std::call_once`.
   - DWARF: Native TLS uses the same location expression as Clang (`DW_OP_const8u` or `DW_OP_const4u` with the descriptor address, followed by `DW_OP_form_tls_address`). Verified with `llvm-dwarfdump` and `dsymutil`, without debugger testing.
 - `__attribute__ ((alias ("f")))`, which makes a second name for the function `f`, is not supported, also not together with `weak`.
 - Profiling with `-pg` (gprof) does not work.

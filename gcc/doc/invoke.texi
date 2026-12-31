@@ -26275,11 +26275,12 @@ Use emulated thread-local storage instead of the thread-local variables
 of Darwin, the way Clang's @option{-femulated-tls} does.  The default is
 the thread-local variables, which are ABI compatible with Clang, where the
 deployment target has them: macOS 10.7 or later, iOS and tvOS 8 or later
-(iOS 9 or later for 32-bit ARM, and for the i386 iOS Simulator 10 or
-later), watchOS 2 or later, watchOS Simulator 3 or later, and the
-platforms that Clang does not restrict.  For an older deployment target the
-compiler uses emulated thread-local storage and warns at the first
-thread-local variable (@option{-Wemulated-tls}), unless
+(iOS 9 or later for 32-bit ARM and the iOS Simulator, and 10 or later for
+the i386 iOS Simulator), watchOS 2 or later, watchOS Simulator 3 or later,
+and the platforms that Clang does not restrict.  Clang also has them for
+the iOS Simulator 8, where the linker rejects them on x86_64.  For an older
+deployment target the compiler uses emulated thread-local storage and warns
+at the first thread-local variable (@option{-Wemulated-tls}), unless
 @option{-femulated-tls} is given.  With @option{-fno-emulated-tls} the
 thread-local variable is an error there, as in Clang.  The thread-local
 variables of Darwin are available for every architecture of the port.

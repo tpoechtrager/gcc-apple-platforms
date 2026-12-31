@@ -35,7 +35,9 @@ along with GCC; see the file COPYING3.  If not see
    blank, or NULL if the assembler cannot take one for it.  TLS_MIN is the
    earliest version of the platform that has thread-local variables for
    64-bit code, or NULL if every version has them.  Clang rejects
-   thread-local storage below this version.  */
+   thread-local storage below this version.  The iOS Simulator is an
+   exception: Clang has the variables there from 8.0 on, but ld64 rejects
+   them below 9.0 on x86_64.  */
 
 DEF_DARWIN_PLATFORM (IOS, 2, "ios", "", "-mios-version-min",
 		     mios_version_min_, darwin_ios_version_min,
@@ -48,7 +50,7 @@ DEF_DARWIN_PLATFORM (IOS_SIMULATOR, 7, "ios", "simulator",
 		     darwin_ios_simulator_version_min,
 		     NULL, "iphonesimulator",
 		     "__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__", NULL,
-		     "8.0")
+		     "9.0")
 DEF_DARWIN_PLATFORM (TVOS, 3, "tvos", "", "-mtvos-version-min",
 		     mtvos_version_min_, darwin_tvos_version_min,
 		     "TVOS_DEPLOYMENT_TARGET", "appletvos",
