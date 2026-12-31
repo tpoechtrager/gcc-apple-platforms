@@ -1172,11 +1172,15 @@ build_baselink (tree binfo, tree access_binfo, tree functions, tree optype)
 
    If nothing can be found return NULL_TREE and do not issue an error.
 
-   If non-NULL, failure information is written back to AFI.  */
+   If non-NULL, failure information is written back to AFI.
+
+   The placeholder of a using_if_exists name that was not found is returned
+   only if KEEP_UNRESOLVED.  */
 
 tree
 lookup_member (tree xbasetype, tree name, int protect, bool want_type,
-	       tsubst_flags_t complain, access_failure_info *afi /* = NULL */)
+	       tsubst_flags_t complain, access_failure_info *afi /* = NULL */,
+	       bool keep_unresolved /* = false */)
 {
   tree rval, rval_binfo = NULL_TREE;
   tree type = NULL_TREE, basetype_path = NULL_TREE;
@@ -1252,6 +1256,9 @@ lookup_member (tree xbasetype, tree name, int protect, bool want_type,
     }
 
   if (!rval)
+    return NULL_TREE;
+
+  if (unresolved_using_p (rval) && !keep_unresolved)
     return NULL_TREE;
 
   /* [class.access]

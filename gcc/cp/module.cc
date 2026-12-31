@@ -14983,6 +14983,11 @@ depset::hash::add_binding_entity (tree decl, WMB_Flags flags, void *data_)
   auto data = static_cast <add_binding_data *> (data_);
   decl = strip_using_decl (decl);
 
+  /* Placeholders of using_if_exists names are not exported from namespaces.
+     Importers then look for the name in enclosing scopes.  */
+  if (unresolved_using_p (decl))
+    return false;
+
   if (!(TREE_CODE (decl) == NAMESPACE_DECL && !DECL_NAMESPACE_ALIAS (decl)))
     {
       tree inner = decl;

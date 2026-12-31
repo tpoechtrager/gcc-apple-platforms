@@ -16175,6 +16175,7 @@ tsubst_decl (tree t, tree args, tsubst_flags_t complain,
 
 	  r = make_tree_vec (len);
 	  int count = 0;
+	  tree missing = NULL_TREE;
 	  for (int i = 0; i < len; ++i)
 	    {
 	      tree escope = (TREE_CODE (scope) == TREE_VEC
@@ -16196,8 +16197,16 @@ tsubst_decl (tree t, tree args, tsubst_flags_t complain,
 		}
 	      TREE_PROTECTED (elt) = TREE_PROTECTED (t);
 	      TREE_PRIVATE (elt) = TREE_PRIVATE (t);
-	      TREE_VEC_ELT (r, count++) = elt;
+	      if (unresolved_using_p (elt))
+		missing = elt;
+	      else
+		TREE_VEC_ELT (r, count++) = elt;
 	    }
+
+	  /* A placeholder only if no element of a pack expansion has the
+	     name.  */
+	  if (!count && missing && r != error_mark_node)
+	    TREE_VEC_ELT (r, count++) = missing;
 
 	  if (r != error_mark_node)
 	    {
@@ -19801,8 +19810,11 @@ tsubst_stmt (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 						      complain, in_decl));
 		/* We still need to push the bindings so that we can look up
 		   this name later.  */
-		push_using_decl_bindings (DECL_NAME (decl),
-					  USING_DECL_DECLS (decl));
+		if (unresolved_using_p (decl))
+		  finish_nonmember_using_decl (scope, DECL_NAME (decl), true);
+		else
+		  push_using_decl_bindings (DECL_NAME (decl),
+					    USING_DECL_DECLS (decl));
 	      }
 	  }
 	else if (is_capture_proxy (decl)
@@ -21587,6 +21599,13 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 
 	/* Look up the name.  */
 	decl = lookup_name (t);
+
+	if (unresolved_using_p (decl))
+	  {
+	    if (complain & tf_error)
+	      diagnose_unresolved_using (input_location, decl);
+	    RETURN (error_mark_node);
+	  }
 
 	/* By convention, expressions use ERROR_MARK_NODE to indicate
 	   failure, not NULL_TREE.  */

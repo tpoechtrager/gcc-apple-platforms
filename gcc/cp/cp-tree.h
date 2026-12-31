@@ -592,6 +592,7 @@ extern GTY(()) tree cp_global_trees[CPTI_MAX];
    5: DECL_INTERFACE_KNOWN.
    6: DECL_THIS_STATIC (in VAR_DECL, FUNCTION_DECL or PARM_DECL)
       TYPE_DECL_ALIAS_P (in TYPE_DECL)
+      USING_DECL_UNRESOLVED_P (in USING_DECL)
    7: DECL_THUNK_P (in a member FUNCTION_DECL)
       DECL_NORMAL_CAPTURE_P (in FIELD_DECL)
       DECL_DECLARED_CONSTINIT_P (in VAR_DECL)
@@ -4042,6 +4043,21 @@ struct GTY(()) lang_decl {
 /* Nonzero for a using-declaration with the using_if_exists attribute.  A
    dependent one needs it for the lookup at instantiation.  */
 #define USING_DECL_IF_EXISTS_P(NODE) DECL_LANG_FLAG_4 (USING_DECL_CHECK (NODE))
+
+/* Nonzero for a using-declaration with using_if_exists whose name was not
+   found.  It stands for the name in its scope and hides declarations of
+   enclosing scopes, and every use of it is an error.  Its USING_DECL_DECLS
+   is NULL_TREE.  */
+#define USING_DECL_UNRESOLVED_P(NODE) \
+  DECL_LANG_FLAG_6 (USING_DECL_CHECK (NODE))
+
+/* True if T is such a placeholder.  */
+
+inline bool
+unresolved_using_p (const_tree t)
+{
+  return t && TREE_CODE (t) == USING_DECL && USING_DECL_UNRESOLVED_P (t);
+}
 
 /* True iff the CONST_DECL is a class-scope clone from C++20 using enum,
    created by handle_using_decl.  */
@@ -8432,7 +8448,8 @@ extern tree lookup_field			(tree, tree, int, bool);
 extern tree lookup_fnfields			(tree, tree, int, tsubst_flags_t);
 extern tree lookup_member			(tree, tree, int, bool,
 						 tsubst_flags_t,
-						 access_failure_info *afi = NULL);
+						 access_failure_info *afi = NULL,
+						 bool keep_unresolved = false);
 extern tree lookup_member_fuzzy			(tree, tree, bool);
 extern tree locate_field_accessor		(tree, tree, bool);
 extern int look_for_overrides			(tree, tree);
@@ -9283,6 +9300,7 @@ extern void process_and_check_pending_immediate_escalating_fns ();
 extern bool is_invisiref_parm 			(const_tree);
 
 /* in name-lookup.cc */
+extern void diagnose_unresolved_using (location_t, tree);
 extern tree strip_using_decl                    (tree);
 extern void diagnose_name_conflict		(tree, tree);
 extern bool dependent_local_decl_p		(tree);
