@@ -416,11 +416,13 @@ c_common_has_attribute (cpp_reader *pfile, bool std_syntax)
 	      /* gnu::trivial_abi is in the attribute table just
 		 to error on it and suggest using [[clang::trivial_abi]]
 		 or __attribute__((trivial_abi)).  Don't advertise it.
-		 Ditto for gnu::no_specializations.  */
+		 Ditto for gnu::no_specializations.  A using-declaration
+		 ignores gnu::using_if_exists, as Clang does.  */
 	      else if (c_dialect_cxx ()
 		       && is_attribute_p ("gnu", attr_ns)
 		       && (is_attribute_p ("trivial_abi", attr_id)
-			   || is_attribute_p ("no_specializations", attr_id)))
+			   || is_attribute_p ("no_specializations", attr_id)
+			   || is_attribute_p ("using_if_exists", attr_id)))
 		attr_name = NULL_TREE;
 	      else
 		attr_name = build_tree_list (attr_ns, attr_id);

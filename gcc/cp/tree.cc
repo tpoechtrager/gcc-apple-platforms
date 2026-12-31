@@ -54,6 +54,7 @@ static tree handle_trivial_abi_attribute (tree *, tree, tree, int, bool *);
 static tree handle_gnu_trivial_abi_attribute (tree *, tree, tree, int, bool *);
 static tree handle_no_specializations_attribute (tree *, tree, tree, int,
 						 bool *);
+static tree handle_using_if_exists_attribute (tree *, tree, tree, int, bool *);
 static tree handle_gnu_no_specializations_attribute (tree *, tree, tree, int,
 						     bool *);
 
@@ -5882,6 +5883,8 @@ static const attribute_spec cxx_gnu_attributes[] =
     handle_gnu_no_specializations_attribute, NULL },
   { "trivial_abi", 0, 0, false, true, false, true,
     handle_gnu_trivial_abi_attribute, NULL },
+  { "using_if_exists", 0, 0, false, false, false, false,
+    handle_using_if_exists_attribute, NULL },
   { "structural_type", 0, 0, false, true, false, false,
     handle_structural_type_attribute, NULL }
 };
@@ -5944,6 +5947,8 @@ static const attribute_spec cxx_clang_attributes[] =
     handle_no_specializations_attribute, NULL },
   { "trivial_abi", 0, 0, false, true, false, true,
     handle_trivial_abi_attribute, NULL },
+  { "using_if_exists", 0, 0, false, false, false, false,
+    handle_using_if_exists_attribute, NULL },
 };
 
 const scoped_attribute_specs cxx_clang_attribute_table =
@@ -6298,6 +6303,18 @@ handle_annotation_attribute (tree *node, tree ARG_UNUSED (name),
       TREE_VALUE (args) = maybe_wrap_with_location (TREE_VALUE (args), loc);
     }
   ATTR_UNIQUE_VALUE_P (args) = 1;
+  return NULL_TREE;
+}
+
+/* Handle a "using_if_exists" attribute.  The parser reads those of a
+   using-declaration itself, so this one is on something else.  */
+
+static tree
+handle_using_if_exists_attribute (tree *, tree name, tree, int,
+				  bool *no_add_attrs)
+{
+  warning (OPT_Wattributes, "%qE attribute ignored", name);
+  *no_add_attrs = true;
   return NULL_TREE;
 }
 

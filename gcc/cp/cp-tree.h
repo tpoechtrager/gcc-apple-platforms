@@ -592,6 +592,7 @@ extern GTY(()) tree cp_global_trees[CPTI_MAX];
       DECL_UNINSTANIATED_TEMPLATE_FRIEND_P (in TEMPLATE_DECL)
       PARAM_USED_IN_POSTCONDITION_P (in PARM_DECL)
       LABEL_DECL_SWITCH_NAME (in LABEL_DECL)
+      USING_DECL_IF_EXISTS_P (in USING_DECL)
    5: DECL_INTERFACE_KNOWN.
    6: DECL_THIS_STATIC (in VAR_DECL, FUNCTION_DECL or PARM_DECL)
       TYPE_DECL_ALIAS_P (in TYPE_DECL)
@@ -4033,6 +4034,10 @@ struct GTY(()) lang_decl {
 
 /* True if member using decl NODE refers to a non-inherited NODE.  */
 #define USING_DECL_UNRELATED_P(NODE) DECL_LANG_FLAG_2 (USING_DECL_CHECK (NODE))
+
+/* Nonzero for a using-declaration with the using_if_exists attribute.  A
+   dependent one needs it for the lookup at instantiation.  */
+#define USING_DECL_IF_EXISTS_P(NODE) DECL_LANG_FLAG_4 (USING_DECL_CHECK (NODE))
 
 /* True iff the CONST_DECL is a class-scope clone from C++20 using enum,
    created by handle_using_decl.  */

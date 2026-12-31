@@ -32142,6 +32142,41 @@ all base classes and non-static data members have structural types or
 arrays thereof.  This attribute is primarily meant for standard library
 class templates which are declared to be structural types by fiat
 in C++26.
+
+@cindex @code{using_if_exists} attribute
+@item using_if_exists
+
+The @code{using_if_exists} attribute applies to a using-declaration.  When
+the name is not found in the scope that the declaration names, this is not
+an error and the declaration declares nothing.  It has no effect when the
+name is found.  The scope itself has to exist, and other errors such as an
+ambiguous name or an inaccessible member remain.  Libraries use it to
+import names that not every C library declares.
+
+The attribute is written after a name of the using-declaration, or before
+@code{using}, in which case it applies to all names of the declaration:
+
+@smallexample
+namespace std @{
+  using ::at_quick_exit __attribute__ ((using_if_exists));
+  [[clang::using_if_exists]] using ::timespec_get, ::aligned_alloc;
+@}
+@end smallexample
+
+@noindent
+It can be written as @code{__attribute__ ((using_if_exists))} or
+@code{[[clang::using_if_exists]]} for compatibility with the original
+implementation in Clang.  Other spellings are ignored with a warning.
+On other declarations, including inheriting constructors, the attribute
+is ignored with a warning.
+
+Unlike Clang, G++ does not keep a placeholder for a name that was not
+found.  A use of the name is diagnosed like that of any other undeclared
+name.  This also means that the using-declaration does not hide a
+declaration of the same name in an enclosing scope: in a block or a class,
+a use of the name then finds that declaration, where Clang gives an error.
+A later declaration of the name in the same scope is not a conflict.
+
 @end table
 
 @node Function Multiversioning

@@ -6516,10 +6516,11 @@ push_class_level_binding (tree name, tree x)
 
 /* Process and lookup a using decl SCOPE::lookup.name, filling in
    lookup.values & lookup.type.  Return a USING_DECL, or NULL_TREE on
-   failure.  */
+   failure.  IF_EXISTS_P is true for the using_if_exists attribute, with
+   which a name that is not found gives NULL_TREE and no error.  */
 
 static tree
-lookup_using_decl (tree scope, name_lookup &lookup)
+lookup_using_decl (tree scope, name_lookup &lookup, bool if_exists_p)
 {
   tree current = current_scope ();
   bool dependent_p = false;
@@ -6603,6 +6604,12 @@ lookup_using_decl (tree scope, name_lookup &lookup)
 	    }
 	  maybe_warn_cpp0x (CPP0X_INHERITING_CTORS);
 	  lookup.name = ctor_identifier;
+	  if (if_exists_p)
+	    {
+	      warning (OPT_Wattributes, "%qs attribute ignored on an "
+		       "inheriting constructor", "using_if_exists");
+	      if_exists_p = false;
+	    }
 	  CLASSTYPE_NON_AGGREGATE (current) = true;
     	}
 
@@ -6703,7 +6710,10 @@ lookup_using_decl (tree scope, name_lookup &lookup)
     ;
   else if (!lookup.value)
     {
-      error ("%qD has not been declared in %qD", lookup.name, scope);
+      /* Create no binding.  A use of the name is then diagnosed like any
+	 other use of an undeclared name.  */
+      if (!if_exists_p)
+	error ("%qD has not been declared in %qD", lookup.name, scope);
       return NULL_TREE;
     }
   else if (TREE_CODE (lookup.value) == TREE_LIST
@@ -6744,6 +6754,7 @@ lookup_using_decl (tree scope, name_lookup &lookup)
   USING_DECL_SCOPE (using_decl) = scope;
   USING_DECL_DECLS (using_decl) = lookup.value;
   DECL_DEPENDENT_P (using_decl) = dependent_p;
+  USING_DECL_IF_EXISTS_P (using_decl) = if_exists_p;
   DECL_CONTEXT (using_decl) = current;
   if (TYPE_P (current) && b_kind == bk_not_base)
     USING_DECL_UNRELATED_P (using_decl) = true;
@@ -6752,17 +6763,17 @@ lookup_using_decl (tree scope, name_lookup &lookup)
 }
 
 /* Process "using SCOPE::NAME" in a class scope.  Return the
-   USING_DECL created.  */
+   USING_DECL created.  IF_EXISTS_P is as for lookup_using_decl.  */
 
 tree
-do_class_using_decl (tree scope, tree name)
+do_class_using_decl (tree scope, tree name, bool if_exists_p/*=false*/)
 {
   if (name == error_mark_node
       || scope == error_mark_node)
     return NULL_TREE;
 
   name_lookup lookup (name);
-  return lookup_using_decl (scope, lookup);
+  return lookup_using_decl (scope, lookup, if_exists_p);
 }
 
 
@@ -7198,10 +7209,12 @@ push_using_decl_bindings (tree name, tree value)
 
 /* Process a using declaration in non-class scope.  TYPENAME_P is true if
    the using decl had the typename keyword; this is important to record for
-   a block-scope using declaration with a dependent scope (using a splice).  */
+   a block-scope using declaration with a dependent scope (using a splice).
+   IF_EXISTS_P is as for lookup_using_decl.  */
 
 void
-finish_nonmember_using_decl (tree scope, tree name, bool typename_p/*=false*/)
+finish_nonmember_using_decl (tree scope, tree name, bool typename_p/*=false*/,
+			     bool if_exists_p/*=false*/)
 {
   gcc_checking_assert (current_binding_level->kind != sk_class);
 
@@ -7210,7 +7223,7 @@ finish_nonmember_using_decl (tree scope, tree name, bool typename_p/*=false*/)
 
   name_lookup lookup (name);
 
-  tree using_decl = lookup_using_decl (scope, lookup);
+  tree using_decl = lookup_using_decl (scope, lookup, if_exists_p);
   if (!using_decl)
     return;
 
