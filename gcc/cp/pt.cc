@@ -1062,6 +1062,15 @@ maybe_diagnose_no_specializations (tree spec)
   if (!attr)
     return;
 
+  /* As Clang, accept a specialization that a system header writes, as libc++
+     does with its own templates.  Look at where a macro is expanded, so that
+     a system header macro does not hide a specialization of user code.  */
+  location_t loc
+    = linemap_resolve_location (line_table, DECL_SOURCE_LOCATION (spec),
+				LRK_MACRO_EXPANSION_POINT, NULL);
+  if (!warn_system_headers && in_system_header_at (loc))
+    return;
+
   auto_diagnostic_group d;
   escaped_string msg;
   tree args = TREE_VALUE (attr);

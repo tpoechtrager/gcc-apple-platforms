@@ -4353,6 +4353,10 @@ by default, and @option{-Wno-invalid-specialization} or
 @code{#pragma GCC ignored "-Winvalid-specializations"} can disable
 that diagnostics.
 
+As in Clang, a specialization that is written in a system header is
+accepted, unless @option{-Wsystem-headers} is given.  A specialization
+that user code writes through a macro of a system header is diagnosed.
+
 @opindex Wliteral-suffix
 @opindex Wno-literal-suffix
 @item -Wno-literal-suffix @r{(C++ and Objective-C++ only)}
