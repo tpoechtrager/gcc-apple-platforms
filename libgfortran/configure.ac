@@ -312,13 +312,16 @@ case "${host}--x${with_newlib}" in
 esac
 
 # Check for library functions.
-# On Darwin clock_gettime links for every deployment target, so the function
-# check below is not enough.
+# On Darwin these functions link for every deployment target, so the function
+# checks below are not enough.
 case "$host" in
   *-*-darwin*)
-    GCC_CHECK_DARWIN_CLOCK_GETTIME
-    if test $gcc_cv_darwin_clock_gettime = no; then
-      ac_cv_func_clock_gettime=no
+    GCC_CHECK_DARWIN_DEPLOYMENT_TARGET([clock_gettime],
+      101200, 100000, 100000, 30000)
+    if test $gcc_cv_darwin_has_clock_gettime = no; then
+      : ${ac_cv_func_clock_gettime=no}
+      : ${ac_cv_func_getentropy=no}
+      : ${ac_cv_func_mkostemp=no}
     fi
     ;;
 esac

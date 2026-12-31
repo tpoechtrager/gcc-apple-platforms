@@ -273,6 +273,42 @@ AC_CHECK_HEADERS([linux/random.h], [], [],
 
 AC_CHECK_HEADERS([xlocale.h])
 
+# On Darwin these functions link for every deployment target, so the function
+# checks below are not enough.
+case "$host" in
+  *-*-darwin*)
+    GCC_CHECK_DARWIN_DEPLOYMENT_TARGET([openat], 101000, 80000, 0, 0)
+    if test $gcc_cv_darwin_has_openat = no; then
+      : ${glibcxx_cv_openat=no}
+      : ${glibcxx_cv_unlinkat=no}
+      : ${glibcxx_cv_fdopendir=no}
+      : ${glibcxx_cv_fchmodat=no}
+    fi
+    GCC_CHECK_DARWIN_DEPLOYMENT_TARGET([utimensat],
+      101300, 110000, 110000, 40000)
+    if test $gcc_cv_darwin_has_utimensat = no; then
+      : ${glibcxx_cv_utimensat=no}
+    fi
+    GCC_CHECK_DARWIN_DEPLOYMENT_TARGET([aligned_alloc],
+      101500, 130000, 130000, 60000)
+    if test $gcc_cv_darwin_has_aligned_alloc = no; then
+      : ${ac_cv_func_aligned_alloc=no}
+      : ${ac_cv_func_timespec_get=no}
+    fi
+    GCC_CHECK_DARWIN_DEPLOYMENT_TARGET([quick_exit],
+      150000, 180000, 180000, 110000, 20000)
+    if test $gcc_cv_darwin_has_quick_exit = no; then
+      : ${ac_cv_func_at_quick_exit=no}
+      : ${ac_cv_func_quick_exit=no}
+    fi
+    # Only libSystem of macOS has it.  Elsewhere the link test fails.
+    GCC_CHECK_DARWIN_DEPLOYMENT_TARGET([__cxa_thread_atexit], 1090, 0, 0, 0)
+    if test $gcc_cv_darwin_has___cxa_thread_atexit = no; then
+      : ${ac_cv_func___cxa_thread_atexit=no}
+    fi
+    ;;
+esac
+
 # Only do link tests if native. Else, hardcode.
 if $GLIBCXX_IS_NATIVE; then
 

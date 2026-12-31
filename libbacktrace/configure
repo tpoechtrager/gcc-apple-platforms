@@ -14002,6 +14002,63 @@ $as_echo "#define HAVE_FCNTL 1" >>confdefs.h
 
 fi
 
+# The SDK declares strnlen also for a deployment target that does not have it.
+case "$host" in
+  *-*-darwin*)
+    { $as_echo "$as_me:${as_lineno-$LINENO}: checking for strnlen in the deployment target" >&5
+$as_echo_n "checking for strnlen in the deployment target... " >&6; }
+if ${gcc_cv_darwin_has_strnlen+:} false; then :
+  $as_echo_n "(cached) " >&6
+else
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#if defined __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__
+       #if __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ < 1070
+       #error no strnlen
+       #endif
+      #elif defined __ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__
+       #if __ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__ < 40300
+       #error no strnlen
+       #endif
+      #elif defined __ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__
+       #if __ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__ < 0
+       #error no strnlen
+       #endif
+      #elif defined __ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__
+       #if __ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__ < 0
+       #error no strnlen
+       #endif
+      #elif defined __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__
+       #if __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__ < 0
+       #error no strnlen
+       #endif
+      #else
+       #error unknown platform
+      #endif
+
+int
+main ()
+{
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"; then :
+  gcc_cv_darwin_has_strnlen=yes
+else
+  gcc_cv_darwin_has_strnlen=no
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.$ac_ext
+fi
+{ $as_echo "$as_me:${as_lineno-$LINENO}: result: $gcc_cv_darwin_has_strnlen" >&5
+$as_echo "$gcc_cv_darwin_has_strnlen" >&6; }
+
+    if test $gcc_cv_darwin_has_strnlen = no; then
+      : ${ac_cv_have_decl_strnlen=no}
+    fi
+    ;;
+esac
 ac_fn_c_check_decl "$LINENO" "strnlen" "ac_cv_have_decl_strnlen" "$ac_includes_default"
 if test "x$ac_cv_have_decl_strnlen" = xyes; then :
   ac_have_decl=1

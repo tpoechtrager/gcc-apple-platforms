@@ -424,6 +424,15 @@ if test "$have_fcntl" = "yes"; then
 	    [Define to 1 if you have the fcntl function])
 fi
 
+# The SDK declares strnlen also for a deployment target that does not have it.
+case "$host" in
+  *-*-darwin*)
+    GCC_CHECK_DARWIN_DEPLOYMENT_TARGET([strnlen], 1070, 40300, 0, 0)
+    if test $gcc_cv_darwin_has_strnlen = no; then
+      : ${ac_cv_have_decl_strnlen=no}
+    fi
+    ;;
+esac
 AC_CHECK_DECLS([strnlen, getpagesize])
 AC_CHECK_FUNCS(lstat readlink)
 
