@@ -9539,12 +9539,29 @@ coerce_template_parms (tree parms,
   variadic_args_p = pack_expansion_args_count (inner_args);
 
   nargs = inner_args ? NUM_TMPL_ARGS (inner_args) : 0;
+
+  /* The first parameter that needs an argument or a default argument.
+     A parameter pack can be empty, so skip the packs from NARGS on.  A fixed
+     pack is expanded from the outer arguments.  Keep it if the caller did
+     not pass them.  */
+  int next_parm = nargs;
+  for (; next_parm < nparms; ++next_parm)
+    {
+      tree parm = TREE_VEC_ELT (parms, next_parm);
+      if (parm == error_mark_node
+	  || !template_parameter_pack_p (TREE_VALUE (parm))
+	  || (TMPL_ARGS_DEPTH (args) == 1
+	      && fixed_parameter_pack_p (TREE_VALUE (parm))))
+	break;
+    }
+
   if ((nargs - variadic_args_p > nparms && !variadic_p)
       || (nargs < nparms - variadic_p
 	  && require_all_args
 	  && !variadic_args_p
-	  && (TREE_VEC_ELT (parms, nargs) != error_mark_node
-	      && !TREE_PURPOSE (TREE_VEC_ELT (parms, nargs)))))
+	  && next_parm < nparms
+	  && TREE_VEC_ELT (parms, next_parm) != error_mark_node
+	  && !TREE_PURPOSE (TREE_VEC_ELT (parms, next_parm))))
     {
     bad_nargs:
       if (complain & tf_error)
@@ -9723,8 +9740,7 @@ coerce_template_parms (tree parms,
 	     is also the number of non-defaulted arguments in NEW_INNER_ARGS.
 	     Record that.  */
 	  if (!NON_DEFAULT_TEMPLATE_ARGS_COUNT (new_inner_args))
-	    SET_NON_DEFAULT_TEMPLATE_ARGS_COUNT (new_inner_args,
-						 arg_idx - pack_adjust);
+	    SET_NON_DEFAULT_TEMPLATE_ARGS_COUNT (new_inner_args, parm_idx);
 	}
       else
 	break;
@@ -9755,7 +9771,9 @@ coerce_template_parms (tree parms,
       if (arg == error_mark_node)
 	lost++;
 
-      TREE_VEC_ELT (new_inner_args, arg_idx - pack_adjust) = arg;
+      /* ARG_IDX differs from PARM_IDX after a parameter pack that did not
+	 take exactly one argument.  */
+      TREE_VEC_ELT (new_inner_args, parm_idx) = arg;
     }
 
   if (missing || arg_idx < nargs - variadic_args_p)

@@ -183,6 +183,8 @@ These are not specific to Apple platforms, unless noted.
 | `#include <string>` with `-fgnu-tm` and C++17 (Darwin) | error |
 | Extended characters in the text of `#pragma mark`, as in headers of SceneKit and Vision | error in C++ |
 | The vectorizer splits a strided access into other types than it analyzed | internal compiler error |
+| A template-id without a call for a function template with a default argument after a parameter pack, such as `std::make_unique<X>` of libc++ | error |
+| Explicit arguments for a template with two parameter packs before a default argument | internal compiler error |
 
 #### Static libstdc++ in dylibs and bundles
 
