@@ -185,6 +185,7 @@ These are not specific to Apple platforms, unless noted.
 | The vectorizer splits a strided access into other types than it analyzed | internal compiler error |
 | A template-id without a call for a function template with a default argument after a parameter pack, such as `std::make_unique<X>` of libc++ | error |
 | Explicit arguments for a template with two parameter packs before a default argument | internal compiler error |
+| A system header such as one of libc++ uses an `unavailable` function or type, for example inside another `unavailable` function. Uses in your code stay errors. | error |
 
 #### Static libstdc++ in dylibs and bundles
 

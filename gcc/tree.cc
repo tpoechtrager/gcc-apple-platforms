@@ -13193,6 +13193,13 @@ error_unavailable_use (tree node, tree attr)
   if (node == 0)
     return;
 
+  /* As with warnings, say nothing about uses in system headers.  A macro of
+     a system header that is expanded elsewhere is a use there.  */
+  location_t loc
+    = expansion_point_location_if_in_system_header (input_location);
+  if (in_system_header_at (loc))
+    return;
+
   if (!attr)
     {
       if (DECL_P (node))
