@@ -230,8 +230,8 @@ struct GTY(()) c_parser {
      string representation.  */
   bool lex_number_as_string : 1;
 
-  /* In __builtin_available, whose versions are lexed as strings: 1 after
-     the name, 2 in the list.  */
+  /* In __builtin_available or @available, whose versions are lexed as
+     strings: 1 after the name, 2 in the list.  */
   unsigned availability_lex_state : 2;
 
   /* Objective-C specific parser/lexer information.  */
@@ -343,13 +343,15 @@ c_parser_set_error (c_parser *parser, bool err)
 static GTY (()) c_parser *the_parser;
 
 /* Track whether PARSER, which has just lexed TOKEN, is in the list of
-   __builtin_available.  */
+   __builtin_available or @available.  */
 
 static void
 c_lex_availability_state (c_parser *parser, const c_token *token)
 {
-  if (token->type == CPP_NAME
-      && C_RID_CODE (token->value) == RID_BUILTIN_AVAILABLE)
+  if ((token->type == CPP_NAME
+       && C_RID_CODE (token->value) == RID_BUILTIN_AVAILABLE)
+      || (token->type == CPP_AT_NAME
+	  && C_RID_CODE (token->value) == RID_AT_AVAILABLE))
     parser->availability_lex_state = 1;
   else if (parser->availability_lex_state == 1
 	   && token->type == CPP_OPEN_PAREN)
@@ -11299,8 +11301,8 @@ fail:
   return result;
 }
 
-/* Parse __builtin_available (list), where an entry of the list is "*" or
-   the name of a platform and a version.  */
+/* Parse __builtin_available (list) or @available (list), where an entry of
+   the list is "*" or the name of a platform and a version.  */
 
 static struct c_expr
 c_parser_availability_expression (c_parser *parser)
@@ -14177,6 +14179,7 @@ c_parser_postfix_expression (c_parser *parser)
 	    set_c_expr_source_range (&expr, loc, close_loc);
 	  }
 	  break;
+	case RID_AT_AVAILABLE:
 	case RID_BUILTIN_AVAILABLE:
 	  expr = c_parser_availability_expression (parser);
 	  break;

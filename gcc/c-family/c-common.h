@@ -208,6 +208,7 @@ enum rid
   RID_AT_FINALLY,  RID_AT_SYNCHRONIZED,
   RID_AT_OPTIONAL, RID_AT_REQUIRED, RID_AT_PROPERTY,
   RID_AT_SYNTHESIZE, RID_AT_DYNAMIC,
+  RID_AT_AVAILABLE,
   RID_AT_INTERFACE,
   RID_AT_IMPLEMENTATION,
 
@@ -1707,7 +1708,7 @@ extern void weak_decl_tls_model (tree);
 extern tree handle_deprecated_attribute (tree *, tree, tree, int, bool *);
 extern bool attribute_clang_form_p (const_tree);
 
-/* One entry of the list of __builtin_available.  */
+/* One entry of the list of __builtin_available or @available.  */
 struct c_availability_spec
 {
   location_t loc;

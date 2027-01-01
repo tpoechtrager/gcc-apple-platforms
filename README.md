@@ -23,7 +23,7 @@ On top of that, this fork adds:
   - A name that is not found is no error. As in Clang, it hides declarations of enclosing scopes, and a use of it is an error.
 - **Clang's attribute `exclude_from_explicit_instantiation`** for members of class templates, which libc++ puts on most of its functions.
   - An explicit instantiation skips these members. Without the attribute, the libc++ headers force all of them inline, even at `-O0`.
-- **Clang's `__builtin_available`**, which checks the version of the system at run time.
+- **Clang's `__builtin_available` and `@available`**, which check the version of the system at run time.
   - There is no warning for an unguarded call of a function that is newer than the deployment target (Clang's `-Wunguarded-availability`).
 - **Built-in type traits in function signatures** such as `decltype(sizeof(__remove_pointer(T)))`, mangled as by Clang, on all targets.
 - **Native Darwin TLS** (`__thread`, `thread_local`) on all architectures.
