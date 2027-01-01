@@ -47,6 +47,11 @@ static tree verify_stmt_tree_r (tree *, int *, void *);
 
 static tree handle_init_priority_attribute (tree *, tree, tree, int, bool *);
 static tree handle_using_if_exists_attribute (tree *, tree, tree, int, bool *);
+static tree handle_exclude_from_explicit_instantiation_attribute (tree *, tree,
+								  tree, int,
+								  bool *);
+static tree handle_gnu_exclude_from_explicit_instantiation_attribute
+  (tree *, tree, tree, int, bool *);
 static tree handle_abi_tag_attribute (tree *, tree, tree, int, bool *);
 static tree handle_no_dangling_attribute (tree *, tree, tree, int, bool *);
 static tree handle_annotation_attribute (tree *, tree, tree, int, bool *);
@@ -5711,6 +5716,8 @@ static const attribute_spec cxx_gnu_attributes[] =
     handle_init_priority_attribute, NULL },
   { "using_if_exists", 0, 0, false, false, false, false,
     handle_using_if_exists_attribute, NULL },
+  { "exclude_from_explicit_instantiation", 0, 0, false, false, false, false,
+    handle_gnu_exclude_from_explicit_instantiation_attribute, NULL },
   { "abi_tag", 1, -1, false, false, false, true,
     handle_abi_tag_attribute, NULL },
   { "no_dangling", 0, 1, false, true, false, false,
@@ -5771,6 +5778,8 @@ static const attribute_spec cxx_clang_attributes[] =
 {
   { "using_if_exists", 0, 0, false, false, false, false,
     handle_using_if_exists_attribute, NULL },
+  { "exclude_from_explicit_instantiation", 0, 0, false, false, false, false,
+    handle_exclude_from_explicit_instantiation_attribute, NULL },
 };
 
 const scoped_attribute_specs cxx_clang_attribute_table =
@@ -6057,6 +6066,61 @@ handle_using_if_exists_attribute (tree *, tree name, tree, int,
   warning (OPT_Wattributes, "%qE attribute ignored", name);
   *no_add_attrs = true;
   return NULL_TREE;
+}
+
+/* Handle an "exclude_from_explicit_instantiation" attribute.  It matters only
+   for members of class templates, see do_type_instantiation, and is accepted
+   without an effect on other functions, variables and classes.  */
+
+static tree
+handle_exclude_from_explicit_instantiation_attribute (tree *node, tree name,
+						      tree, int,
+						      bool *no_add_attrs)
+{
+  tree t = *node;
+  if (CLASS_TYPE_P (t))
+    t = TYPE_NAME (t);
+  else if (!VAR_OR_FUNCTION_DECL_P (t)
+	   && TREE_CODE (t) != PARM_DECL
+	   && TREE_CODE (t) != TEMPLATE_DECL)
+    {
+      warning (OPT_Wattributes, "%qE attribute ignored", name);
+      *no_add_attrs = true;
+      return NULL_TREE;
+    }
+
+  /* A local class has no explicit instantiations.  */
+  bool class_p = DECL_IMPLICIT_TYPEDEF_P (t);
+  if ((class_p || DECL_CLASS_SCOPE_P (t)) && decl_function_context (t))
+    {
+      if (class_p)
+	warning (OPT_Wattributes, "%qE attribute ignored on local class", name);
+      else
+	warning (OPT_Wattributes,
+		 "%qE attribute ignored on local class member", name);
+      *no_add_attrs = true;
+    }
+
+  return NULL_TREE;
+}
+
+/* Handle the attribute in the table of the gnu namespace.  That one is for
+   __attribute__ only, as Clang ignores the gnu:: spelling.  */
+
+static tree
+handle_gnu_exclude_from_explicit_instantiation_attribute (tree *node, tree name,
+							  tree args, int flags,
+							  bool *no_add_attrs)
+{
+  if (flags & ATTR_FLAG_CXX11)
+    {
+      warning (OPT_Wattributes, "%<gnu::%E%> attribute ignored", name);
+      *no_add_attrs = true;
+      return NULL_TREE;
+    }
+  return handle_exclude_from_explicit_instantiation_attribute (node, name, args,
+							      flags,
+							      no_add_attrs);
 }
 
 /* Perform checking for annotations.  */
