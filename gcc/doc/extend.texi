@@ -32191,6 +32191,37 @@ through a using-directive wins over it.  Operator names that are not found
 declare nothing.  A missing name in namespace scope is not exported from a
 module.
 
+@cindex @code{exclude_from_explicit_instantiation} attribute
+@item exclude_from_explicit_instantiation
+
+The @code{exclude_from_explicit_instantiation} attribute applies to member
+functions, static data members and member classes of class templates.  An
+explicit instantiation of the class template, declaration
+(@code{extern template}) or definition, skips such a member.  The member is
+instantiated implicitly where it is used, so a library does not have to
+provide it.  libc++ uses this for members that its binary does not export:
+
+@smallexample
+template<class T> struct S @{
+  __attribute__ ((visibility ("hidden"), exclude_from_explicit_instantiation))
+  int size () const @{ return 1; @}
+@};
+extern template struct S<char>;
+int f (S<char> &s) @{ return s.size (); @}  // S<char>::size is emitted here
+@end smallexample
+
+Virtual members are still emitted with the virtual table of an explicit
+instantiation definition.  The explicit instantiation of a single member,
+such as @code{template int S<char>::size () const;}, is not affected.  The
+attribute has no effect on other functions, variables and classes, and is
+ignored with a warning on local classes and their members.
+
+It can be written as
+@code{__attribute__ ((exclude_from_explicit_instantiation))} or
+@code{[[clang::exclude_from_explicit_instantiation]]} for compatibility with
+the original implementation in Clang.  Other spellings are ignored with a
+warning.
+
 @end table
 
 @node Function Multiversioning

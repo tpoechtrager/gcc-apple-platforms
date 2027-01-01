@@ -28876,13 +28876,19 @@ do_type_instantiation (tree t, tree storage, tsubst_flags_t complain)
 	 specialized in the translation unit containing the explicit
 	 instantiation, provided that the associated constraints, if
 	 any, of that member are satisfied by the template arguments
-	 of the explicit instantiation.  */
+	 of the explicit instantiation.
+
+     As in Clang, members with the attribute
+     exclude_from_explicit_instantiation are left out.  They are
+     instantiated implicitly where they are used.  */
   for (tree fld = TYPE_FIELDS (t); fld; fld = DECL_CHAIN (fld))
     if ((VAR_P (fld)
 	 || (TREE_CODE (fld) == FUNCTION_DECL
 	     && !static_p
 	     && user_provided_p (fld)))
 	&& DECL_TEMPLATE_INSTANTIATION (fld)
+	&& !lookup_attribute ("exclude_from_explicit_instantiation",
+			      DECL_ATTRIBUTES (fld))
 	&& constraints_satisfied_p (fld))
       {
 	mark_decl_instantiated (fld, extern_p);
@@ -28896,7 +28902,13 @@ do_type_instantiation (tree t, tree storage, tsubst_flags_t complain)
 
 	if (CLASS_TYPE_P (type) && CLASSTYPE_TEMPLATE_INFO (type)
 	    && !uses_template_parms (CLASSTYPE_TI_ARGS (type)))
-	  do_type_instantiation (type, storage, 0);
+	  {
+	    /* TYPE gets its attributes only when it is instantiated.  */
+	    tree tmpl = most_general_template (CLASSTYPE_TI_TEMPLATE (type));
+	    if (!lookup_attribute ("exclude_from_explicit_instantiation",
+				   TYPE_ATTRIBUTES (TREE_TYPE (tmpl))))
+	      do_type_instantiation (type, storage, 0);
+	  }
       }
 }
 
