@@ -534,6 +534,8 @@ These are not specific to Apple platforms, unless noted.
 | `__mt_alloc` of libstdc++ uses its freed thread records at exit | crash |
 | `#include <string>` with `-fgnu-tm` and C++17 (Darwin) | error |
 | Extended characters in the text of `#pragma mark`, as in headers of SceneKit and Vision | error in C++ |
+| A template-id without a call for a function template with a default argument after a parameter pack, such as `std::make_unique<X>` of libc++ | error |
+| Explicit arguments for a template with two parameter packs before a default argument | internal compiler error |
 
 #### Static libstdc++ in dylibs and bundles
 
