@@ -110,7 +110,8 @@ enum rid
   RID_EXTENSION, RID_IMAGPART, RID_REALPART, RID_LABEL,    RID_CHOOSE_EXPR,
   RID_TYPES_COMPATIBLE_P,      RID_BUILTIN_COMPLEX,	   RID_BUILTIN_SHUFFLE,
   RID_BUILTIN_SHUFFLEVECTOR,   RID_BUILTIN_CONVERTVECTOR,  RID_BUILTIN_TGMATH,
-  RID_BUILTIN_HAS_ATTRIBUTE,   RID_BUILTIN_ASSOC_BARRIER,  RID_BUILTIN_STDC,
+  RID_BUILTIN_HAS_ATTRIBUTE,   RID_BUILTIN_AVAILABLE,
+  RID_BUILTIN_ASSOC_BARRIER,  RID_BUILTIN_STDC,
   RID_BUILTIN_COUNTED_BY_REF,
   RID_DFLOAT32, RID_DFLOAT64, RID_DFLOAT128, RID_DFLOAT64X,
 
@@ -459,6 +460,7 @@ extern machine_mode c_default_pointer_mode;
 #define D_EXT_C_IN_CXX	0x80000  /* In C++, allow additional C keywords.  */
 #define D_EXT_CXX_IN_C	0x100000  /* In C, allow additional C++ keywords.  */
 #define D_BLOCKS	0x200000  /* Only with -fblocks.  */
+#define D_AVAILABILITY	0x400000  /* Only with TARGET_AVAILABILITY_CHECK.  */
 
 #define D_CXX_CONCEPTS_FLAGS D_CXXONLY | D_CXX_CONCEPTS
 #define D_CXX_CHAR8_T_FLAGS D_CXXONLY | D_CXX_CHAR8_T
@@ -1693,6 +1695,20 @@ extern void check_for_xor_used_as_pow (location_t lhs_loc, tree lhs_val,
 extern bool attribute_takes_identifier_p (const_tree);
 extern tree handle_deprecated_attribute (tree *, tree, tree, int, bool *);
 extern bool attribute_clang_form_p (const_tree);
+
+/* One entry of the list of __builtin_available.  */
+struct c_availability_spec
+{
+  location_t loc;
+  /* NULL_TREE for "*".  */
+  tree platform;
+  /* A STRING_CST with the spelling of the number, NULL_TREE for "*".  */
+  tree version;
+};
+
+extern tree c_build_availability_check (location_t,
+					const vec<c_availability_spec> &);
+extern bool c_availability_true_call_p (const_tree);
 extern tree handle_unused_attribute (tree *, tree, tree, int, bool *);
 extern tree handle_fallthrough_attribute (tree *, tree, tree, int, bool *);
 extern int parse_tm_stmt_attr (tree, int);

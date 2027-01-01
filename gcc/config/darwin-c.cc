@@ -18,6 +18,7 @@ You should have received a copy of the GNU General Public License
 along with GCC; see the file COPYING3.  If not see
 <http://www.gnu.org/licenses/>.  */
 
+#define INCLUDE_ALGORITHM
 #include "config.h"
 #include "system.h"
 #include "coretypes.h"
@@ -832,6 +833,219 @@ darwin_cpp_builtins (cpp_reader *pfile)
     }
 }
 
+/* The names of platforms that __builtin_available takes, as Clang does, and
+   the name that each of them stands for.  Only macos, ios, tvos, watchos,
+   xros, maccatalyst and anyappleos match a platform of the port.  */
+
+static const struct { const char *name, *platform; }
+darwin_availability_names[] = {
+  { "macos", "macos" }, { "macOS", "macos" },
+  { "macosx", "macos" }, { "macOSX", "macos" },
+  { "ios", "ios" }, { "iOS", "ios" },
+  { "tvos", "tvos" }, { "tvOS", "tvos" },
+  { "watchos", "watchos" }, { "watchOS", "watchos" },
+  /* "xros" is no name here.  */
+  { "visionos", "xros" }, { "visionOS", "xros" },
+  { "maccatalyst", "maccatalyst" }, { "macCatalyst", "maccatalyst" },
+  { "anyappleos", "anyappleos" }, { "anyAppleOS", "anyappleos" },
+  { "driverkit", "driverkit" }, { "DriverKit", "driverkit" },
+  { "ios_app_extension", "ios_app_extension" },
+  { "iOSApplicationExtension", "ios_app_extension" },
+  { "macos_app_extension", "macos_app_extension" },
+  { "macOSApplicationExtension", "macos_app_extension" },
+  { "tvos_app_extension", "tvos_app_extension" },
+  { "tvOSApplicationExtension", "tvos_app_extension" },
+  { "watchos_app_extension", "watchos_app_extension" },
+  { "watchOSApplicationExtension", "watchos_app_extension" },
+  { "maccatalyst_app_extension", "maccatalyst_app_extension" },
+  { "macCatalystApplicationExtension", "maccatalyst_app_extension" },
+  { "visionos_app_extension", "xros_app_extension" },
+  { "visionOSApplicationExtension", "xros_app_extension" },
+  { "android", "android" }, { "fuchsia", "fuchsia" }, { "ohos", "ohos" },
+  { "shadermodel", "shadermodel" }, { "ShaderModel", "shadermodel" },
+  { "swift", "swift" }
+};
+
+/* Read the version STR, which was written as PLATFORM's at LOC, into VERSION.
+   It is "major[.minor[.subminor]]", with "_" as another separator.  */
+
+static bool
+darwin_availability_version (location_t loc, const char *str,
+			     unsigned int version[3])
+{
+  const char *p = str;
+  char separator[3] = { 0, 0, 0 };
+  int count = 0;
+
+  version[0] = version[1] = version[2] = 0;
+  while (count < 3 && ISDIGIT (*p))
+    {
+      for (; ISDIGIT (*p); p++)
+	version[count] = version[count] * 10 + (*p - '0');
+      count++;
+      if (count == 3 || (*p != '.' && *p != '_'))
+	break;
+      separator[count] = *p++;
+      if (!ISDIGIT (*p))
+	count = 0;
+    }
+
+  if (!count || *p)
+    {
+      error_at (loc, "%qs is not a version of the form "
+		"%<major[.minor[.subminor]]%>", str);
+      return false;
+    }
+  if (count < 3 && !version[0] && !version[1])
+    {
+      error_at (loc, "the version %qs is zero", str);
+      return false;
+    }
+  if (count == 3 && separator[1] != separator[2])
+    warning_at (loc, OPT_Wattributes,
+		"version %qs mixes the separators %<.%> and %<_%>", str);
+  return true;
+}
+
+/* Turn VERSION of PLATFORM into the number that the system compares.  The
+   releases of 2025 have the version 26, which was announced as macOS 16,
+   iOS 19, visionOS 3 and watchOS 12.  As Clang does, take these numbers and
+   the later ones below 26 for 26 and later, and macOS 10.16 for 11.  */
+
+static void
+darwin_availability_canonical_version (const char *platform,
+				       unsigned int version[3])
+{
+  unsigned int first;
+  if (strcmp (platform, "macos") == 0)
+    first = 16;
+  else if (strcmp (platform, "ios") == 0 || strcmp (platform, "tvos") == 0)
+    first = 19;
+  else if (strcmp (platform, "xros") == 0)
+    first = 3;
+  else if (strcmp (platform, "watchos") == 0)
+    first = 12;
+  else
+    return;
+
+  if (first == 16 && version[0] == 10 && version[1] == 16 && !version[2])
+    {
+      version[0] = 11;
+      version[1] = 0;
+    }
+  else if (version[0] >= first && version[0] < 26)
+    version[0] += 26 - first;
+}
+
+/* Implement TARGET_AVAILABILITY_CHECK.  */
+
+static bool
+darwin_availability_check (const vec<c_availability_spec> &specs,
+			   unsigned int *args)
+{
+  const char *own = "macos";
+  bool catalyst = false;
+  if (darwin_platform_info)
+    {
+      catalyst = strcmp (darwin_platform_info->environment, "macabi") == 0;
+      own = catalyst ? "maccatalyst" : darwin_platform_info->os;
+    }
+
+  bool ok = true;
+  auto_vec<const char *> seen;
+  /* The versions for the platform itself, for iOS, which Mac Catalyst falls
+     back to, and for any platform of Apple.  */
+  unsigned int versions[3][3];
+  bool found[3] = { false, false, false };
+  for (const c_availability_spec &spec : specs)
+    {
+      if (!spec.platform)
+	continue;
+
+      const char *name = IDENTIFIER_POINTER (spec.platform);
+      const char *platform = NULL;
+      for (const auto &entry : darwin_availability_names)
+	if (strcmp (name, entry.name) == 0)
+	  platform = entry.platform;
+      if (!platform)
+	{
+	  error_at (spec.loc, "unrecognized platform name %qs", name);
+	  ok = false;
+	  continue;
+	}
+
+      unsigned int version[3];
+      if (!darwin_availability_version (spec.loc,
+					TREE_STRING_POINTER (spec.version),
+					version))
+	{
+	  ok = false;
+	  continue;
+	}
+      bool any = strcmp (platform, "anyappleos") == 0;
+      if (any && version[0] < 26)
+	{
+	  error_at (spec.loc, "the version of %<anyAppleOS%> must be 26.0 or "
+		    "later");
+	  ok = false;
+	  continue;
+	}
+
+      for (const char *other : seen)
+	if (strcmp (platform, other) == 0)
+	  {
+	    error_at (spec.loc, "platform %qs appears more than once", name);
+	    ok = false;
+	    break;
+	  }
+      seen.safe_push (platform);
+
+      int slot = (strcmp (platform, own) == 0 ? 0
+		  : catalyst && strcmp (platform, "ios") == 0 ? 1
+		  : any ? 2 : -1);
+      if (slot >= 0)
+	{
+	  found[slot] = true;
+	  memcpy (versions[slot], version, sizeof (version));
+	}
+    }
+  if (!ok)
+    return false;
+
+  args[0] = 0;
+  int slot = found[0] ? 0 : found[1] ? 1 : found[2] ? 2 : -1;
+  if (slot < 0)
+    return true;
+
+  /* The versions of Mac Catalyst are those of iOS.  */
+  const char *os = darwin_platform_info ? darwin_platform_info->os : "macos";
+  unsigned int *version = versions[slot];
+  darwin_availability_canonical_version (os, version);
+
+  unsigned int minimum[3] = { 0, 0, 0 };
+  const char *min = (darwin_platform_info ? darwin_platform_version_min
+		     : darwin_macosx_version_min);
+  if (!darwin_availability_version (UNKNOWN_LOCATION, min, minimum))
+    return false;
+  darwin_availability_canonical_version (os, minimum);
+
+  /* Not later than the deployment target: true.  */
+  if (std::lexicographical_compare (minimum, minimum + 3,
+				    version, version + 3))
+    {
+      /* The number of the platform in Mach-O.  A simulator and Mac Catalyst
+	 have the one of the device.  */
+      args[0] = (!darwin_platform_info ? 1
+		 : strcmp (os, "ios") == 0 ? 2
+		 : strcmp (os, "tvos") == 0 ? 3
+		 : strcmp (os, "watchos") == 0 ? 4 : 11);
+      args[1] = version[0];
+      args[2] = version[1];
+      args[3] = version[2];
+    }
+  return true;
+}
+
 /* Handle C family front-end options.  */
 
 static bool
@@ -950,6 +1164,9 @@ darwin_objc_declare_class_definition (const char *name)
 
 #undef TARGET_REGISTER_FEATURES
 #define TARGET_REGISTER_FEATURES darwin_register_features
+
+#undef  TARGET_AVAILABILITY_CHECK
+#define TARGET_AVAILABILITY_CHECK darwin_availability_check
 
 #undef  TARGET_HANDLE_C_OPTION
 #define TARGET_HANDLE_C_OPTION handle_c_option

@@ -1030,6 +1030,11 @@ c_gimplify_expr (tree *expr_p, gimple_seq *pre_p ATTRIBUTE_UNUSED,
 
     case CALL_EXPR:
       {
+	if (c_availability_true_call_p (*expr_p))
+	  {
+	    *expr_p = integer_one_node;
+	    return GS_OK;
+	  }
 	tree fndecl = get_callee_fndecl (*expr_p);
 	if (fndecl
 	    && fndecl_built_in_p (fndecl, BUILT_IN_CLZG, BUILT_IN_CTZG)

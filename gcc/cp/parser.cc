@@ -840,6 +840,25 @@ cp_lexer_attribute_state (cp_token& token, enum clang_attr_state attr_state)
   return attr_state;
 }
 
+/* Track whether the lexer, which has just lexed TOKEN, is in the list of
+   __builtin_available, whose versions are lexed as strings.  STATE is 1
+   after the name and 2 in the list.  */
+
+static int
+cp_lexer_availability_state (const cp_token &token, int state)
+{
+  if (token.type == CPP_KEYWORD && token.keyword == RID_BUILTIN_AVAILABLE)
+    return 1;
+  if (state == 1 && token.type == CPP_OPEN_PAREN)
+    return 2;
+  /* Anything else ends the list or is an error.  */
+  if (state == 2
+      && (token.type == CPP_NAME || token.type == CPP_NUMBER
+	  || token.type == CPP_COMMA || token.type == CPP_MULT))
+    return 2;
+  return 0;
+}
+
 /* Create a new main C++ lexer, the lexer that gets tokens from the
    preprocessor, and also create the main parser.  */
 
@@ -857,6 +876,7 @@ cp_lexer_new_main (void)
 
   cp_lexer *lexer = cp_lexer_alloc ();
   enum clang_attr_state attr_state = CA_NONE;
+  int availability_state = 0;
 
   /* Put the first token in the buffer.  */
   cp_token *tok = lexer->buffer->quick_push (token);
@@ -981,11 +1001,13 @@ cp_lexer_new_main (void)
 	cp_lexer_handle_early_pragma (lexer);
 
       attr_state = cp_lexer_attribute_state (*tok, attr_state);
+      availability_state
+	= cp_lexer_availability_state (*tok, availability_state);
       tok = vec_safe_push (lexer->buffer, cp_token ());
       unsigned int flags = C_LEX_STRING_NO_JOIN;
       /* If we are processing clang-style attribute args, lex numbers as
          potential version strings; NN .. NN.MM .. NN.MM.OO */
-      if (attr_state == CA_CA_ARGS)
+      if (attr_state == CA_CA_ARGS || availability_state == 2)
 	flags |= C_LEX_NUMBER_AS_STRING;
       cp_lexer_get_preprocessor_token (flags, tok);
     }
@@ -2668,6 +2690,8 @@ static cp_expr cp_parser_unary_expression
   (cp_parser *, cp_id_kind * = NULL, bool = false, bool = false, bool = false);
 static enum tree_code cp_parser_unary_operator
   (cp_token *);
+static tree cp_parser_availability_expression
+  (cp_parser *);
 static tree cp_parser_has_attribute_expression
   (cp_parser *);
 static tree cp_parser_new_expression
@@ -10441,6 +10465,9 @@ cp_parser_unary_expression (cp_parser *parser, cp_id_kind * pidk,
 	case RID_BUILTIN_HAS_ATTRIBUTE:
 	  return cp_parser_has_attribute_expression (parser);
 
+	case RID_BUILTIN_AVAILABLE:
+	  return cp_parser_availability_expression (parser);
+
 	case RID_NEW:
 	  return cp_parser_new_expression (parser);
 
@@ -10772,6 +10799,67 @@ cp_parser_unary_operator (cp_token* token)
     default:
       return ERROR_MARK;
     }
+}
+
+/* Parse __builtin_available (list), where an entry of the list is "*" or
+   the name of a platform and a version.  */
+
+static tree
+cp_parser_availability_expression (cp_parser *parser)
+{
+  location_t start_loc = cp_lexer_peek_token (parser->lexer)->location;
+  cp_lexer_consume_token (parser->lexer);
+
+  matching_parens parens;
+  if (!parens.require_open (parser))
+    return error_mark_node;
+
+  auto_vec<c_availability_spec> specs;
+  while (true)
+    {
+      cp_token *token = cp_lexer_peek_token (parser->lexer);
+      c_availability_spec spec = { token->location, NULL_TREE, NULL_TREE };
+      const char *expected = NULL;
+      if (token->type == CPP_NAME)
+	{
+	  spec.platform = token->u.value;
+	  cp_lexer_consume_token (parser->lexer);
+	  token = cp_lexer_peek_token (parser->lexer);
+	  if (token->type == CPP_NUMBER
+	      && TREE_CODE (token->u.value) == STRING_CST)
+	    {
+	      spec.version = token->u.value;
+	      cp_lexer_consume_token (parser->lexer);
+	    }
+	  else
+	    expected = "expected a version";
+	}
+      else if (token->type == CPP_MULT)
+	cp_lexer_consume_token (parser->lexer);
+      else
+	expected = "expected a platform name";
+      if (expected)
+	{
+	  cp_parser_error (parser, expected);
+	  cp_parser_skip_to_closing_parenthesis (parser, true, false, true);
+	  return error_mark_node;
+	}
+      specs.safe_push (spec);
+      if (cp_lexer_next_token_is_not (parser->lexer, CPP_COMMA))
+	break;
+      cp_lexer_consume_token (parser->lexer);
+    }
+
+  if (!parens.require_close (parser))
+    {
+      cp_parser_skip_to_closing_parenthesis (parser, true, false, true);
+      return error_mark_node;
+    }
+
+  location_t loc = make_location (start_loc, start_loc, parser->lexer);
+  cp_expr result (c_build_availability_check (loc, specs));
+  result.set_location (loc);
+  return result;
 }
 
 /* Parse a __builtin_has_attribute([expr|type], attribute-spec) expression.

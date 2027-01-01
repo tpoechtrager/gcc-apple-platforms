@@ -26,6 +26,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "system.h"
 #include "coretypes.h"
 #include "cp-tree.h"
+#include "c-family/c-target.h"
 #include "stringpool.h"
 #include "c-family/c-pragma.h"
 #include "c-family/c-objc.h"
@@ -262,6 +263,9 @@ init_reswords (void)
   if (flag_no_gnu_keywords)
     mask |= D_EXT | D_EXT11;
 
+  if (!targetcm.availability_check)
+    mask |= D_AVAILABILITY;
+
   /* The Objective-C keywords are all context-dependent.  */
   mask |= D_OBJC;
 
@@ -269,6 +273,9 @@ init_reswords (void)
   for (i = 0; i < num_c_common_reswords; i++)
     {
       if (c_common_reswords[i].disable & D_CONLY)
+	continue;
+      /* So that __has_builtin says no.  */
+      if (c_common_reswords[i].disable & mask & D_AVAILABILITY)
 	continue;
       if (!flag_allow_extra_keywords
 	  && c_common_reswords[i].disable & D_EXT_C_IN_CXX)

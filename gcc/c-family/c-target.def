@@ -38,6 +38,16 @@ DEFHOOK
  bool, (size_t code, const char *arg, int value),
  default_handle_c_option)
 
+/* Evaluate the list of __builtin_available.  */
+DEFHOOK
+(availability_check,
+ "Define this hook to support @code{__builtin_available}.\n\
+@var{specs} is the list of platforms and versions.  The hook sets @code{@var{args}[0]} to zero if the check is true, and otherwise\n\
+@var{args} to the four arguments of @code{__isPlatformVersionAtLeast}.  It\n\
+returns @code{false} after an error.",
+ bool, (const vec<c_availability_spec> &specs, unsigned int *args),
+ NULL)
+
 /* Targets may provide a string object type that can be used within
    and between C, C++, and Objective-C dialects.  */
 
