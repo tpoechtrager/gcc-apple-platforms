@@ -745,6 +745,8 @@ only available in the C (and related language) front ends, then you
 should use @code{TARGET_HANDLE_C_OPTION} instead.
 @end deftypefn
 
+@hook TARGET_AVAILABILITY_CHECK
+
 @hook TARGET_OBJC_CONSTRUCT_STRING_OBJECT
 
 @hook TARGET_OBJC_DECLARE_UNRESOLVED_CLASS_REFERENCE

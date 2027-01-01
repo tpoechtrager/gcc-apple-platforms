@@ -367,6 +367,7 @@ static constexpr hf_feature_info has_feature_table[] =
 struct visibility_flags visibility_options;
 
 static tree check_case_value (location_t, tree);
+static void c_init_availability_check (void);
 
 
 static void check_nonnull_arg (void *, tree, unsigned HOST_WIDE_INT);
@@ -438,6 +439,7 @@ const struct c_common_resword c_common_reswords[] =
   { "__auto_type",	RID_AUTO_TYPE,	D_CONLY },
   { "__builtin_addressof", RID_ADDRESSOF, D_CXXONLY },
   { "__builtin_assoc_barrier", RID_BUILTIN_ASSOC_BARRIER, 0 },
+  { "__builtin_available", RID_BUILTIN_AVAILABLE, D_AVAILABILITY },
   { "__builtin_bitcompressg", RID_BUILTIN_BITCOMPRESSG, 0 },
   { "__builtin_bitexpandg", RID_BUILTIN_BITEXPANDG, 0 },
   { "__builtin_bitreverseg", RID_BUILTIN_BITREVERSEG, 0 },
@@ -4963,6 +4965,7 @@ c_common_nodes_and_builtins (void)
     }
 
   c_define_builtins (va_list_ref_type_node, va_list_arg_type_node);
+  c_init_availability_check ();
 
   main_identifier_node = get_identifier ("main");
 
@@ -10915,6 +10918,83 @@ c_hardbool_type_attr_1 (tree type, tree *false_value, tree *true_value)
     *true_value = DECL_INITIAL (TREE_VALUE (TREE_CHAIN (TYPE_VALUES (type))));
 
   return attr;
+}
+
+/* The function that __builtin_available calls.  Its name is the keyword, so
+   that a program cannot refer to it, and its symbol is
+   __isPlatformVersionAtLeast.  */
+static GTY(()) tree availability_fndecl;
+
+/* Declare availability_fndecl.  */
+
+static void
+c_init_availability_check (void)
+{
+  if (!targetcm.availability_check)
+    return;
+
+  tree type = build_function_type_list (integer_type_node, unsigned_type_node,
+					unsigned_type_node, unsigned_type_node,
+					unsigned_type_node, NULL_TREE);
+  availability_fndecl
+    = add_builtin_function ("__builtin_available", type, 0, NOT_BUILT_IN,
+			    "__isPlatformVersionAtLeast", NULL_TREE);
+  TREE_NOTHROW (availability_fndecl) = 1;
+}
+
+/* Whether EXPR is a call that stands for a check which is always true: one
+   for the platform number zero, which does not exist.  */
+
+bool
+c_availability_true_call_p (const_tree expr)
+{
+  return (availability_fndecl
+	  && get_callee_fndecl (expr) == availability_fndecl
+	  && integer_zerop (CALL_EXPR_ARG (expr, 0)));
+}
+
+/* Build the expression for __builtin_available at LOC with the list
+   SPECS.  */
+
+tree
+c_build_availability_check (location_t loc,
+			    const vec<c_availability_spec> &specs)
+{
+  bool star = false;
+  for (const c_availability_spec &spec : specs)
+    if (!spec.platform)
+      {
+	if (star)
+	  {
+	    error_at (spec.loc, "%<*%> appears more than once");
+	    return error_mark_node;
+	  }
+	star = true;
+      }
+
+  /* The platform number, then the major, minor and subminor version.  */
+  unsigned int args[4];
+  if (!targetcm.availability_check (specs, args))
+    return error_mark_node;
+
+  if (!star)
+    {
+      error_at (loc, "missing %<*%> in the list of platforms");
+      return error_mark_node;
+    }
+
+  /* A check that is always true, with zero for all four, is a call as well,
+     so that it is no constant expression, as in Clang.  Gimplification
+     replaces it.  */
+  if (!args[0])
+    args[1] = args[2] = args[3] = 0;
+  tree call
+    = build_call_expr_loc (loc, availability_fndecl, 4,
+			   build_int_cstu (unsigned_type_node, args[0]),
+			   build_int_cstu (unsigned_type_node, args[1]),
+			   build_int_cstu (unsigned_type_node, args[2]),
+			   build_int_cstu (unsigned_type_node, args[3]));
+  return build2_loc (loc, NE_EXPR, boolean_type_node, call, integer_zero_node);
 }
 
 #include "gt-c-family-c-common.h"

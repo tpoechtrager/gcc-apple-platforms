@@ -40,6 +40,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "system.h"
 #include "coretypes.h"
 #include "target.h"
+#include "c-family/c-target.h"
 #include "function.h"
 #include "c-tree.h"
 #include "timevar.h"
@@ -140,6 +141,8 @@ c_parse_init (void)
     }
   if (!c_dialect_objc ())
     mask |= D_OBJC | D_CXX_OBJC;
+  if (!targetcm.availability_check)
+    mask |= D_AVAILABILITY;
 
   ridpointers = ggc_cleared_vec_alloc<tree> ((int) RID_MAX);
   for (i = 0; i < num_c_common_reswords; i++)
@@ -226,6 +229,10 @@ struct GTY(()) c_parser {
   /* True if we want to lex arbitrary number-like sequences as their
      string representation.  */
   bool lex_number_as_string : 1;
+
+  /* In __builtin_available, whose versions are lexed as strings: 1 after
+     the name, 2 in the list.  */
+  unsigned availability_lex_state : 2;
 
   /* Objective-C specific parser/lexer information.  */
 
@@ -335,6 +342,24 @@ c_parser_set_error (c_parser *parser, bool err)
 
 static GTY (()) c_parser *the_parser;
 
+/* Track whether PARSER, which has just lexed TOKEN, is in the list of
+   __builtin_available.  */
+
+static void
+c_lex_availability_state (c_parser *parser, const c_token *token)
+{
+  if (token->type == CPP_NAME
+      && C_RID_CODE (token->value) == RID_BUILTIN_AVAILABLE)
+    parser->availability_lex_state = 1;
+  else if (parser->availability_lex_state == 1
+	   && token->type == CPP_OPEN_PAREN)
+    parser->availability_lex_state = 2;
+  else if (parser->availability_lex_state != 2
+	   || (token->type != CPP_NAME && token->type != CPP_NUMBER
+	       && token->type != CPP_COMMA && token->type != CPP_MULT))
+    parser->availability_lex_state = 0;
+}
+
 /* Read in and lex a single token, storing it in *TOKEN.  If RAW,
    context-sensitive postprocessing of the token is not done.  */
 
@@ -347,8 +372,11 @@ c_lex_one_token (c_parser *parser, c_token *token, bool raw = false)
     {
       int lex_flags = parser->lex_joined_string ? 0 : C_LEX_STRING_NO_JOIN;
       lex_flags |= parser->lex_number_as_string ? C_LEX_NUMBER_AS_STRING : 0;
+      if (parser->availability_lex_state == 2)
+	lex_flags |= C_LEX_NUMBER_AS_STRING;
       token->type = c_lex_with_flags (&token->value, &token->location,
 				      &token->flags, lex_flags);
+      c_lex_availability_state (parser, token);
       token->id_kind = C_ID_NONE;
       token->keyword = RID_MAX;
       token->pragma_kind = PRAGMA_NONE;
@@ -11271,6 +11299,70 @@ fail:
   return result;
 }
 
+/* Parse __builtin_available (list), where an entry of the list is "*" or
+   the name of a platform and a version.  */
+
+static struct c_expr
+c_parser_availability_expression (c_parser *parser)
+{
+  location_t start = c_parser_peek_token (parser)->location;
+  c_parser_consume_token (parser);
+
+  struct c_expr result;
+  result.set_error ();
+  result.original_code = ERROR_MARK;
+  result.original_type = NULL;
+
+  matching_parens parens;
+  if (!parens.require_open (parser))
+    return result;
+
+  auto_vec<c_availability_spec> specs;
+  while (true)
+    {
+      c_token *token = c_parser_peek_token (parser);
+      c_availability_spec spec = { token->location, NULL_TREE, NULL_TREE };
+      if (token->type == CPP_NAME)
+	{
+	  spec.platform = token->value;
+	  c_parser_consume_token (parser);
+	  token = c_parser_peek_token (parser);
+	  if (token->type != CPP_NUMBER
+	      || TREE_CODE (token->value) != STRING_CST)
+	    {
+	      c_parser_error (parser, "expected a version");
+	      parens.skip_until_found_close (parser);
+	      return result;
+	    }
+	  spec.version = token->value;
+	  c_parser_consume_token (parser);
+	}
+      else if (token->type == CPP_MULT)
+	c_parser_consume_token (parser);
+      else
+	{
+	  c_parser_error (parser, "expected a platform name");
+	  parens.skip_until_found_close (parser);
+	  return result;
+	}
+      specs.safe_push (spec);
+      if (!c_parser_next_token_is (parser, CPP_COMMA))
+	break;
+      c_parser_consume_token (parser);
+    }
+
+  location_t end = c_parser_peek_token (parser)->location;
+  if (!parens.require_close (parser))
+    {
+      parens.skip_until_found_close (parser);
+      return result;
+    }
+
+  result.value = c_build_availability_check (start, specs);
+  set_c_expr_source_range (&result, start, end);
+  return result;
+}
+
 /* Parse the __builtin_has_attribute ([expr|type], attribute-spec)
    expression.  */
 
@@ -14084,6 +14176,9 @@ c_parser_postfix_expression (c_parser *parser)
 	    expr.value = objc_build_protocol_expr (id);
 	    set_c_expr_source_range (&expr, loc, close_loc);
 	  }
+	  break;
+	case RID_BUILTIN_AVAILABLE:
+	  expr = c_parser_availability_expression (parser);
 	  break;
 	case RID_AT_ENCODE:
 	  {

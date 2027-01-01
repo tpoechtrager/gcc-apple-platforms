@@ -22,6 +22,8 @@
 #ifndef GCC_C_TARGET_H
 #define GCC_C_TARGET_H
 
+struct c_availability_spec;
+
 #define DEFHOOKPOD(NAME, DOC, TYPE, INIT) TYPE NAME;
 #define DEFHOOK(NAME, DOC, TYPE, PARAMS, INIT) TYPE (* NAME) PARAMS;
 #define DEFHOOK_UNDOC DEFHOOK

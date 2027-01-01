@@ -18159,6 +18159,39 @@ C++ standard.
 This section documents miscellaneous built-in functions available in GCC.
 
 
+@defbuiltin{bool __builtin_available (@var{platform} @var{version}, @dots{}, *)}
+This built-in function, which is only available on Darwin, is the one of
+Clang.  It is true if the system that the program runs on has at least the
+version that the list gives for its platform, or if the list does not name
+that platform.
+
+@smallexample
+if (__builtin_available (macOS 15.4, iOS 18, *))
+  new_function ();
+@end smallexample
+
+The list has the platforms in any order and the @code{*}, which is required
+and stands for all platforms that are not named.  A platform must not appear
+twice.  The names are @code{macOS} (or @code{macos}, @code{macosx}),
+@code{iOS}, @code{tvOS}, @code{watchOS}, @code{visionOS},
+@code{macCatalyst} and @code{anyAppleOS}, as well as their lower-case forms.
+Mac Catalyst takes the version of @code{iOS} if @code{macCatalyst} is
+missing, and every platform the one of @code{anyAppleOS}, which must be 26.0
+or later, if its own name is missing.  A version is
+@var{major}[.@var{minor}[.@var{subminor}]].  As in Clang, macOS 10.16 means
+11, and the numbers that the releases of 2025 had before they were all
+numbered 26 (such as macOS 16 and iOS 19) and the later ones below 26 mean
+26 and later.
+
+If the version is not later than the deployment target, the result is true
+without a call.  Otherwise the program calls
+@code{__isPlatformVersionAtLeast} of libgcc, or of Clang's runtime library
+if Clang links it.  The result is never a constant expression.
+
+GCC has no warning like Clang's @option{-Wunguarded-availability} for calls
+without such a check of functions that are newer than the deployment target.
+@enddefbuiltin
+
 @defbuiltin{bool __builtin_has_attribute (@var{type-or-expression}, @var{attribute})}
 The @code{__builtin_has_attribute} function evaluates to an integer constant
 expression equal to @code{true} if the symbol or type referenced by

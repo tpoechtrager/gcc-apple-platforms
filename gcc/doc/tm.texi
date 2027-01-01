@@ -750,6 +750,13 @@ only available in the C (and related language) front ends, then you
 should use @code{TARGET_HANDLE_C_OPTION} instead.
 @end deftypefn
 
+@deftypefn {C Target Hook} bool TARGET_AVAILABILITY_CHECK (const vec<c_availability_spec> @var{&specs}, unsigned int *@var{args})
+Define this hook to support @code{__builtin_available}.
+@var{specs} is the list of platforms and versions.  The hook sets @code{@var{args}[0]} to zero if the check is true, and otherwise
+@var{args} to the four arguments of @code{__isPlatformVersionAtLeast}.  It
+returns @code{false} after an error.
+@end deftypefn
+
 @deftypefn {C Target Hook} tree TARGET_OBJC_CONSTRUCT_STRING_OBJECT (tree @var{string})
 Targets may provide a string object type that can be used within
 and between C, C++ and their respective Objective-C dialects.
