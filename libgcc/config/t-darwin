@@ -6,6 +6,9 @@ HOST_LIBGCC2_CFLAGS += $(DARWIN_MIN_LIB_VERSION)
 # and -Wemulated-tls would then fail the -Werror build.
 HOST_LIBGCC2_CFLAGS += -Wno-emulated-tls
 
+# The runtime part of __builtin_available, only in libgcc.a.
+LIB2ADD_ST += $(srcdir)/config/darwin-availability.c
+
 crt3.o: $(srcdir)/config/darwin-crt3.c
 	$(crt_compile) $(DARWIN_MIN_CRT_VERSION) -c $<
 
