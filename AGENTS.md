@@ -159,8 +159,8 @@ It is not part of this repository.
   `x86_64-apple-ios-simulator`.
 - `-mtargetos=` and the `-m<os>-version-min=` options select the platform.
   `gcc/config/darwin-platforms.def` lists them.
-- `-mcompact-unwind` is off by default: the driver passes `-no_compact_unwind`
-  to ld64, as upstream GCC does (PR41260). Do not change the default.
+- The driver does not pass `-no_compact_unwind` to ld64.
+  `darwin_output_eh_cie_extra` makes ld64 use the FDEs of GCC as they are.
 - x86_64 up to Darwin 22 builds the legacy `libgcc_s.1.dylib`
   (`t-darwin-libgccs1`) only if a configure test in libgcc links the unwinder
   registration functions from libSystem. The SDKs of macOS 15 and later do
