@@ -841,13 +841,15 @@ cp_lexer_attribute_state (cp_token& token, enum clang_attr_state attr_state)
 }
 
 /* Track whether the lexer, which has just lexed TOKEN, is in the list of
-   __builtin_available, whose versions are lexed as strings.  STATE is 1
-   after the name and 2 in the list.  */
+   __builtin_available or @available, whose versions are lexed as strings.
+   STATE is 1 after the name and 2 in the list.  */
 
 static int
 cp_lexer_availability_state (const cp_token &token, int state)
 {
-  if (token.type == CPP_KEYWORD && token.keyword == RID_BUILTIN_AVAILABLE)
+  if (token.type == CPP_KEYWORD
+      && (token.keyword == RID_BUILTIN_AVAILABLE
+	  || token.keyword == RID_AT_AVAILABLE))
     return 1;
   if (state == 1 && token.type == CPP_OPEN_PAREN)
     return 2;
@@ -10466,6 +10468,7 @@ cp_parser_unary_expression (cp_parser *parser, cp_id_kind * pidk,
 	  return cp_parser_has_attribute_expression (parser);
 
 	case RID_BUILTIN_AVAILABLE:
+	case RID_AT_AVAILABLE:
 	  return cp_parser_availability_expression (parser);
 
 	case RID_NEW:
@@ -10801,8 +10804,8 @@ cp_parser_unary_operator (cp_token* token)
     }
 }
 
-/* Parse __builtin_available (list), where an entry of the list is "*" or
-   the name of a platform and a version.  */
+/* Parse __builtin_available (list) or @available (list), where an entry of
+   the list is "*" or the name of a platform and a version.  */
 
 static tree
 cp_parser_availability_expression (cp_parser *parser)

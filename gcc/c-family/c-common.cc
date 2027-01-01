@@ -615,6 +615,8 @@ const struct c_common_resword c_common_reswords[] =
      an '@'.  */
   { "compatibility_alias", RID_AT_ALIAS,	D_OBJC },
   { "defs",		RID_AT_DEFS,		D_OBJC },
+  { "available",		RID_AT_AVAILABLE,
+					D_OBJC | D_AVAILABILITY },
   { "encode",		RID_AT_ENCODE,		D_OBJC },
   { "end",		RID_AT_END,		D_OBJC },
   { "implementation",	RID_AT_IMPLEMENTATION,	D_OBJC },
@@ -10954,8 +10956,8 @@ c_availability_true_call_p (const_tree expr)
 	  && integer_zerop (CALL_EXPR_ARG (expr, 0)));
 }
 
-/* Build the expression for __builtin_available at LOC with the list
-   SPECS.  */
+/* Build the expression for __builtin_available or @available at LOC with the
+   list SPECS.  */
 
 tree
 c_build_availability_check (location_t loc,

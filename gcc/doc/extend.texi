@@ -17768,10 +17768,12 @@ This section documents miscellaneous built-in functions available in GCC.
 
 
 @defbuiltin{bool __builtin_available (@var{platform} @var{version}, @dots{}, *)}
+@defbuiltinx{bool @@available (@var{platform} @var{version}, @dots{}, *)}
 This built-in function, which is only available on Darwin, is the one of
 Clang.  It is true if the system that the program runs on has at least the
 version that the list gives for its platform, or if the list does not name
-that platform.
+that platform.  @code{@@available} is the same in Objective-C and
+Objective-C++.
 
 @smallexample
 if (__builtin_available (macOS 15.4, iOS 18, *))
