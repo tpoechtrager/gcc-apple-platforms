@@ -200,15 +200,6 @@ along with GCC; see the file COPYING3.  If not see
 	       %:version-compare(< 3.1 mios-version-min= -lbundle1.o)}	\
 	     %{fgnu-tm: -lcrttms.o}}"
 
-/* The compact unwind information of Clang's objects is needed to unwind
-   through their frames, so armv7k does not pass -no_compact_unwind, which
-   darwin.h does for the targets that have GCC's unwind tables only.  ld64
-   makes the compact unwind information of the DWARF tables of GCC.  */
-#undef DARWIN_NOCOMPACT_UNWIND
-#define DARWIN_NOCOMPACT_UNWIND						\
-  "%{!mcompact-unwind:%{!mabi=aapcs16:%{!fuse-ld=lld:			\
-     %:version-compare(>= 10.6 mmacosx-version-min= -no_compact_unwind)}}}"
-
 /* Before iOS 5, the unwinder for SJLJ exceptions is in libgcc_s.1.dylib of the
    system.  Before iOS 7.0, libSystem has no __atomic_*_8 functions, and
    libatomic8_pre7.a of libgcc provides them (armv7k has none, and its

@@ -1,5 +1,5 @@
-/* Test the link of armv7k: it has no start file, no libgcc_s.1 (those of
-   iOS before 6 and 5), and the compact unwind information stays.  */
+/* Test the link of armv7k: it has no start file and no libgcc_s.1 (those of
+   iOS before 6 and 5).  */
 /* { dg-do link } */
 /* { dg-options "-arch armv7k -###" } */
 

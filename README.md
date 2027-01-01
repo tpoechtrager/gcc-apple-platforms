@@ -74,7 +74,7 @@ The general GCC README is in [README](README), iains' notes on his GCC 16 branch
 
 - **Native build** for arm64: a bootstrap in three stages, whose comparison succeeds.
 - **GCC's test suites** (gcc, g++, objc, obj-c++, libstdc++, libatomic, libitm): no failure that comes from this port. A few small fixes made afterwards were only tested with the cross compilers.
-- **Mixed programs** of GCC and Apple Clang objects, for arm64 and for x86_64 under Rosetta: calls, blocks, typeinfo, thread-local variables and C++ exceptions. Exceptions through frames of Clang need `-mcompact-unwind`, see [Good to know](#good-to-know).
+- **Mixed programs** of GCC and Apple Clang objects, for arm64 and for x86_64 under Rosetta: calls, blocks, typeinfo, thread-local variables and C++ exceptions.
 
 Not checked with GCC 17:
 
@@ -405,7 +405,6 @@ As Clang does, GCC predefines the `TARGET_OS_*` macros of the target, so `Target
 
 Options of the port that Clang does not have (workarounds):
 
-- `-mcompact-unwind` keeps the compact unwind information of the objects at link time. C++ exceptions through Clang frames need it.
 - `-mno-hidden-static-libstdc++` turns off the hidden link of a static libstdc++ into a dylib or bundle, see [below](#static-libstdc-in-dylibs-and-bundles).
 
 </blockquote>
@@ -486,7 +485,6 @@ A version in the triple, as in `aarch64-apple-ios15.0`, replaces the default. Th
 - `__attribute__ ((alias ("f")))`, which makes a second name for the function `f`, is not supported, also not together with `weak`.
 - Profiling with `-pg` (gprof) does not work.
 - Blocks: there is no ARC and no `__weak`, as GCC has no ARC. Some type signatures and block layouts differ from Clang.
-- C++ exceptions through frames compiled by Clang need `-mcompact-unwind` when `g++` links, or link with `clang++`.
 - `dsymutil` of LLVM 23 writes an empty dSYM for some C++ lambdas compiled by GCC: use `dsymutil --linker classic`, or `dsymutil` of LLVM 21.
 - armv6: iOS 4.2 does not support `@rpath`, so the shared runtime libraries are linked with `@loader_path` and have to be next to the program (or get another install name with `install_name_tool`).
 

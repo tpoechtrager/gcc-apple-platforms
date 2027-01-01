@@ -8,5 +8,5 @@ int main (void)
   return 0;
 }
 
-/* { dg-message " -lgcc -lSystem -lgcc_s.1 -latomic8_pre7 " "libraries" { target *-*-* } 0 } */
+/* { dg-message " -lgcc -lSystem -lgcc_s.1 -latomic8_pre7.?$" "libraries" { target *-*-* } 0 } */
 /* { dg-excess-errors "" } */

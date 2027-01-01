@@ -2,7 +2,7 @@
 // compact unwind information from the FDEs of GCC, it takes them for
 // functions without a frame.
 // { dg-do run { target *-*-darwin* } }
-// { dg-options "-fno-inline -mcompact-unwind" }
+// { dg-options "-fno-inline" }
 
 extern "C" void abort ();
 int n, destroyed;

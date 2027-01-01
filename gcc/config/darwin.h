@@ -430,19 +430,6 @@ extern GTY(()) int darwin_ms_struct;
 #define CPP_SPEC "%{static:%{!dynamic:-D__STATIC__}}%{!static:-D__DYNAMIC__}" \
 	" %{pthread:-D_REENTRANT} "
 
-/* This is a fix for PR41260 by passing -no_compact_unwind on darwin10 and
-   later until the assembler, linker and libunwind are able to deal with the
-   output from GCC.
-
-   FIXME: we should check that the linker supports the option.
-
-   The option removes the compact unwind information of the objects of Clang,
-   so -mcompact-unwind leaves it out.  */
-
-#define DARWIN_NOCOMPACT_UNWIND \
-"%{!mcompact-unwind:%{!fuse-ld=lld: \
-    %:version-compare(>= 10.6 mmacosx-version-min= -no_compact_unwind)}}"
-
 /* In Darwin linker specs we can put -lcrt0.o and ld will search the library
    path for crt0.o or -lcrtx.a and it will search for libcrtx.a.  As for
    other ports, we can also put xxx.{o,a}%s and get the appropriate complete
@@ -509,7 +496,6 @@ extern GTY(()) int darwin_ms_struct;
     DARWIN_PIE_SPEC \
     DARWIN_NOPIE_SPEC \
     DARWIN_RDYNAMIC \
-    DARWIN_NOCOMPACT_UNWIND \
     DARWIN_EXTRA_RPATH \
     DARWIN_RPATH_LINK \
     "}}}}}}} %<pie %<no-pie %<rdynamic %<X %<rpath %<nodefaultrpaths "
